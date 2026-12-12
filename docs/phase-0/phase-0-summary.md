@@ -1,12 +1,12 @@
 # FormPilot AI — Phase 0 Summary
 
-**Status:** Phase 0 documentation consolidated; Phase 1 Gate 1 complete; Gate 2 not started
+**Status:** Phase 0 documentation consolidated; Phase 1 Gate 1 complete; Gate 2 API foundation implemented locally (uncommitted)
 
-> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. U-03B is approved (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization and has not started. Gate 2, Gate 3, and Gate 4 remain unauthorized. Historical Phase 0 findings below remain unchanged.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. Gate 2 API foundation is implemented locally and uncommitted; review/commit authorization is pending. U-03B is approved (Fastify 5.12.9). Gate 3 and Gate 4 remain unauthorized. Historical Phase 0 findings below remain unchanged.
 **Version:** 1.0
 **Last updated:** 2026-12-13
 **Primary reference:** [`answer.md`](../../answer.md) v0.2
-**Implementation state:** Gate 1 foundation exists; no API, worker, queue, SQL, Supabase cloud, authentication, AI, or browser automation exists.
+**Implementation state:** Gate 1 foundation and the Gate 2 API foundation exist; no worker, queue, SQL, Supabase cloud, authentication login flow, AI, or browser automation exists.
 
 ---
 
@@ -127,7 +127,7 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 **Conditionally ready; staged.**
 
 - **Gate 1 — Repository/Toolchain:** complete at `8b48b81`; U-03A is approved. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
-- **Gate 2 — API Foundation:** U-03B is approved (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization. API skeleton, foundational tests, and API workspace/build/CI integration only.
+- **Gate 2 — API Foundation:** U-03B is approved (Fastify 5.12.9); Gate 2 API foundation is implemented locally and uncommitted. Review/commit authorization is pending. API skeleton, foundational tests, and API workspace/build/CI integration only.
 - **Gate 3 — Worker Foundation:** after U-03D and U-34 approval of shared job-token contract v1. Gate 3 may use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite.
 - **Gate 4 — Queue Integration:** after U-03C approval.
 - **Production hosting:** after U-03E approval; does not block local Gate 1.
@@ -169,4 +169,4 @@ Known limitations:
 
 ## 10. Next step
 
-Review the technical audit. Gate 1 is complete at `8b48b81`; U-03B is approved (Fastify 5.12.9). Next is separate explicit Gate 2 authorization. No Gate 2 implementation has started, and no code or cloud changes should begin before that authorization.
+Review the technical audit. Gate 1 is complete at `8b48b81`; U-03B is approved (Fastify 5.12.9). The Gate 2 API foundation is implemented locally and uncommitted. Next is review/commit authorization. Gate 3 and Gate 4 remain unauthorized.

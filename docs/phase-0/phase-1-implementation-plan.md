@@ -10,7 +10,7 @@
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Gate 1 implemented, committed, and pushed (`8b48b81`). U-03B approved (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization. Gates 2–4 not started. Gate 2 requires U-03B (approved); Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
+**Status:** Gate 1 implemented, committed, and pushed (`8b48b81`). Gate 2 API foundation implemented locally and uncommitted; review/commit authorization pending. U-03B approved (Fastify 5.12.9). Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
 
 ---
 
@@ -21,7 +21,7 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 | Gate | Scope | Required decision | Allowed work | Not allowed |
 |---|---|---|---|---|
 | **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); Gate 1 complete at `8b48b81` | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
-| **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests | **U-03B approved** (Fastify 5.12.9); separate Gate 2 authorization still required | API health/error/env/request-ID skeleton, auth principal/guards, API structured logging/redaction, API workspace/build/CI integration, API container | Product endpoints, schema, queue, worker or web changes, browser automation |
+| **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests (implemented locally; uncommitted) | **U-03B approved** (Fastify 5.12.9); review/commit authorization pending | API health/error/env/request-ID skeleton, auth principal/guards, API structured logging/redaction, API workspace/build/CI integration, API container | Product endpoints, schema, queue, worker or web changes, browser automation |
 | **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries | **U-03D** (worker runtime/hosting approach) **plus U-34 approved job-token contract v1** | Worker process/health, job-token verification, worker logging/redaction, mock issuer/fixtures, container boundary, no automation | Real browser automation, external sites, queue integration |
 | **Gate 4 — Queue Integration** | Durable queue wiring | **U-03C** (queue technology) | Queue producer/consumer skeleton, idempotency/lease tests, no product jobs | Product AI/submission jobs, migrations, cloud resources |
 | **Production hosting** | Selecting/provisioning production hosts | **U-03E** (production hosting provider) | Production topology decision and provisioning approval | Provisioning production before approval; blocking local Gate 1 work |
@@ -517,6 +517,6 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 ## Current implementation status
 
-Gate 1 is implemented, committed, and pushed at `8b48b81dc13b6d25f365c72ef27e2c2c5392e2ca`. Gate 1 CI and Security workflows passed. U-03B is approved as Fastify `5.12.9` under A-22. Gate 2 is planned but not authorized or started. U-03C, U-03D, U-03E, and U-34 remain unresolved.
+Gate 1 is implemented, committed, and pushed at `8b48b81dc13b6d25f365c72ef27e2c2c5392e2ca`. Gate 1 CI and Security workflows passed. Gate 2 API foundation is implemented locally and uncommitted; review/commit authorization is pending. U-03B is approved as Fastify `5.12.9` under A-22. Gate 3 and Gate 4 remain unauthorized. U-03C, U-03D, U-03E, and U-34 remain unresolved.
 
-No API, worker, queue, database schema, SQL, Supabase cloud, authentication, AI, or browser automation implementation exists. Historical Gate 1 implementation evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.
+The API foundation exists; no worker, queue, database schema, SQL, Supabase cloud, authentication login flow, AI, or browser automation implementation exists. Historical Gate 1 implementation evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.

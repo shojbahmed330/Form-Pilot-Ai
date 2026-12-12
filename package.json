@@ -10,9 +10,12 @@
     "pnpm": "12.27.0"
   },
   "scripts": {
-    "dev": "pnpm --filter @formpilot/web dev",
-    "build": "pnpm --filter @formpilot/web build",
+    "dev": "pnpm -r --parallel dev",
+    "dev:web": "pnpm --filter @formpilot/web dev",
+    "dev:api": "pnpm --filter @formpilot/api dev",
+    "build": "pnpm --filter @formpilot/web build && pnpm --filter @formpilot/api build",
     "preview": "pnpm --filter @formpilot/web preview",
+    "start:api": "pnpm --filter @formpilot/api start",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run && node --test scripts/*.test.mjs",

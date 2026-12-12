@@ -50,6 +50,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: API tests
+        run: pnpm --filter @formpilot/api test
+
       - name: Build
         run: pnpm build
 

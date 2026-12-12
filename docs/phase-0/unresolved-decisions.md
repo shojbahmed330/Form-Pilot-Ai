@@ -137,7 +137,7 @@ For each decision:
 Phase 1 is staged. Each gate needs explicit human approval.
 
 - **Gate 1 — Repository/Toolchain:** complete at commit `8b48b81`; U-03A is **Approved**. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
-- **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization. API skeleton, foundational tests, and API workspace/build/CI integration only.
+- **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 API foundation is implemented locally and uncommitted. Review/commit authorization is pending. API skeleton, foundational tests, and API workspace/build/CI integration only.
 - **Gate 3 — Worker Foundation:** requires **U-03D** (worker runtime/hosting approach) and **U-34** (approved/frozen shared job-token contract v1). May use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite. Isolated worker skeleton and security boundaries only.
 - **Gate 4 — Queue Integration:** requires **U-03C** (queue technology). Queue work waits for approval.
 - **Production hosting:** requires **U-03E**; does not block local Gate 1 work.

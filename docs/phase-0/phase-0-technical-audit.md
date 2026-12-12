@@ -1,13 +1,13 @@
 # FormPilot AI — Phase 0 Technical Audit and Remediation
 
-**Status:** Documentation remediation complete; Phase 1 Gate 1 implemented; Gate 2 not started
+**Status:** Documentation remediation complete; Phase 1 Gate 1 implemented; Gate 2 API foundation implemented locally (uncommitted)
 
-> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. U-03B is approved (Fastify 5.12.9); Gate 2 has not started and still requires separate explicit human authorization. Gate 2, Gate 3, and Gate 4 remain unauthorized. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and §14.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. Gate 2 API foundation is implemented locally and uncommitted; review/commit authorization is pending. U-03B is approved (Fastify 5.12.9). Gate 3 and Gate 4 remain unauthorized. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and §14.
 **Version:** 1.0
 **Date:** 2026-12-12
 **Baseline commit:** `b3ac53b049f8f8650974cba24e7c483ed955e43a`
 **Scope:** `docs/phase-0/`, `README.md`, and the appended remediation report in `answer.md`
-**Implementation state:** Gate 1 application foundation exists; no API, worker, queue, SQL, schema, Supabase cloud, authentication, AI, or browser automation exists.
+**Implementation state:** Gate 1 and Gate 2 API foundations exist; no worker, queue, SQL, schema, Supabase cloud, authentication login flow, AI, or browser automation exists.
 
 ---
 

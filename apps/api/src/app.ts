@@ -1,0 +1,79 @@
+import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import { noSessionResolver, type SessionResolver } from "./auth/session.js";
+import { ApiError, toErrorResponse } from "./http/errors.js";
+import {
+  buildHealthResponse,
+  buildReadinessResponse,
+  type ReadinessChecks,
+} from "./http/health.js";
+import { resolveRequestId } from "./http/request-id.js";
+import { createLoggerOptions } from "./observability/logger.js";
+
+export type AppDependencies = {
+  sessionResolver?: SessionResolver;
+  readinessChecks?: () => Promise<ReadinessChecks>;
+  logger?: NonNullable<FastifyServerOptions["logger"]>;
+  now?: () => Date;
+};
+
+const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
+
+export function buildApp(deps: AppDependencies = {}) {
+  const logger = deps.logger ?? createLoggerOptions("info");
+  const app = Fastify({
+    logger,
+    genReqId: (request) => resolveRequestId(request.headers["x-request-id"]),
+  });
+
+  app.decorate("services", {
+    sessionResolver: deps.sessionResolver ?? noSessionResolver,
+  });
+
+  app.addHook("onSend", async (request, reply, payload) => {
+    reply.header("x-request-id", request.id);
+    return payload;
+  });
+
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error.validation !== undefined) {
+      const validationError = new ApiError("validation_error", "Request validation failed.");
+      reply.status(validationError.status).send(validationError.toBody(request.id));
+      return;
+    }
+
+    const response = toErrorResponse(error, request.id);
+
+    if (response.statusCode >= 500) {
+      request.log.error({ errorName: error.name }, "Request failed");
+    }
+
+    reply.status(response.statusCode).send(response.body);
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    const error = new ApiError("not_found", "Route not found.");
+    reply.status(error.status).send(error.toBody(request.id));
+  });
+
+  app.get("/health", async (request, reply) => {
+    const now = deps.now === undefined ? new Date() : deps.now();
+    reply.send(buildHealthResponse(now, request.id));
+  });
+
+  app.get("/ready", async (request, reply) => {
+    try {
+      const checks = await (deps.readinessChecks ?? defaultReadinessChecks)();
+      const response = buildReadinessResponse(checks, request.id);
+      reply.status(response.status === "ready" ? 200 : 503).send(response);
+    } catch {
+      request.log.error({ errorName: "ReadinessCheckError" }, "Readiness check failed");
+      const response = buildReadinessResponse(
+        { process: "ok", dependencies: "degraded" },
+        request.id,
+      );
+      reply.status(503).send(response);
+    }
+  });
+
+  return app;
+}
