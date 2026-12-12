@@ -106,6 +106,7 @@
 | U-31 | Consent validity periods per purpose | Stale consent vs friction | Per-purpose duration; re-consent triggers | Phase 5 | Legal + product |
 | U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
 | U-33 | Service agreement template/versioning and document-storage legal basis | Contract vs consent; legal sufficiency | Contract for service; document storage contract or separate consent | Phase 2–5 | Legal |
+| U-34 | Shared job-token contract v1 approval | Gate 3 API/worker boundary | Approve/freeze contract; otherwise Gate 2 is a prerequisite | Phase 1 Gate 3 | Security + engineering |
 
 ## 5. Deferred
 
@@ -133,15 +134,17 @@ For each decision:
 5. Update status to Approved/Deferred.
 6. Update dependent docs (`architecture-decisions.md`, `rls-policy-matrix.md`, `api-contract.md`, etc.).
 
-## 7. Phase 1 blockers
+## 7. Phase 1 staged gates
 
-Phase 1 cannot start until at least:
+Phase 1 is staged. Each gate needs explicit human approval.
 
-- U-03A Node/package manager (browser/API hosting can remain open for production but must not block local build).
-- U-14 localization decision if it affects routing/layout.
-- Approval of P-11 monorepo and P-20/P-21/P-22 tooling proposals.
+- **Gate 1 — Repository/Toolchain:** requires **U-03A** (Node runtime + package manager). May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
+- **Gate 2 — API Foundation:** requires **U-03B** (API framework). API skeleton and foundational tests only.
+- **Gate 3 — Worker Foundation:** requires **U-03D** (worker runtime/hosting approach) and **U-34** (approved/frozen shared job-token contract v1). May use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite. Isolated worker skeleton and security boundaries only.
+- **Gate 4 — Queue Integration:** requires **U-03C** (queue technology). Queue work waits for approval.
+- **Production hosting:** requires **U-03E**; does not block local Gate 1 work.
 
-Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases.
+Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A–E remain unresolved until explicitly approved; proposed technologies are not approved by appearing in the plan.
 
 ## 8. Explicit non-decisions
 

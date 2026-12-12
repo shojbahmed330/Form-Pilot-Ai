@@ -202,7 +202,7 @@ Database migrations are separate, reviewed, and applied to disposable/staging fi
 - U-03B API framework.
 - U-03C queue technology.
 - U-03D worker runtime/hosting.
-- U-03E production hosting provider.
+- U-03E production hosting provider; it does not block local repository/toolchain foundation work.
 - U-08 legal/residency/DPA.
 - U-07 backup/retention.
 - U-20 MFA requirement.

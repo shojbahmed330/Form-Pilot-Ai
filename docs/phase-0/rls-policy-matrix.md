@@ -148,8 +148,11 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 | | D | — |
 | `approvals` | S | Staff assigned/owner/admin OR customer own |
 | | I | Server RPC only; must reference consumed `approval_request_id`, current snapshot, matching customer/application/integration; internal: assigned Reviewer and not preparer; customer: own link + active `external_submission` consent |
-| | U | Server revoke/expire only; no overwrite |
-| | D | — |
+| | U | Server event function only; updates status cache/revoked_at, never evidence fields |
+| | D | — (never delete evidence) |
+| `approval_events` | S | Staff assigned/owner/admin OR customer own via approval ownership |
+| | I | `SECURITY DEFINER` event function only; locks approval row, allocates `sequence_no`, inserts event and updates status cache in one transaction; worker events require authenticated job-token `job_id`/`actor_worker_id` matching the job lease; client actor input is not trusted |
+| | U/D | — (append-only; unique `(approval_id, sequence_no)` and `(approval_id, event_type)`) |
 | `application_status_history` | S | Same as parent application |
 | | I | API/server only |
 | | U/D | — (append-only) |
@@ -162,7 +165,7 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 | `organization_site_access` | S | `is_staff_member(tenant_id)` |
 | | I/U/D | `is_owner_or_admin(tenant_id)` |
 | `submission_attempts` | S | `is_owner_or_admin(tenant_id)` OR `is_assigned(tenant_id, customer_id, ARRAY['operator'])` via application; customer sees limited status via view |
-| | I/U | `SECURITY DEFINER` job function or service only |
+| | I/U | `SECURITY DEFINER` serialized authorization/submission function or service only; no client writes; `authorized` requires revalidated approvals/consent/snapshot/integration |
 | | D | — |
 
 ### 3.8 Jobs, AI, audit
@@ -188,6 +191,7 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
   - snapshot creation (server-only),
   - approval request/consume,
   - approval record,
+  - approval event emit (revoke/expire),
   - submission enqueue,
   - customer deletion request.
 - RPCs must re-check API-level authorization, not merely rely on RLS.
@@ -241,6 +245,22 @@ Additional:
 | Approval on stale snapshot | Denied |
 | Submission without active consent | Denied |
 | Expired approval | Denied |
+| Revoked approval authorizes submission | Denied |
+| Revocation committed before submission authorization | Denied; no `authorized` attempt |
+| Submission authorization after revocation | Denied by serialized transaction |
+| Revocation after external start | No rollback claim; attempt marked `needs_review` |
+| Blind retry of uncertain outcome | Denied; reconciliation required |
+| Direct client insert submission_attempts | Denied (server only) |
+| Revocation leaves pending job runnable | Denied; job cancelled/blocked |
+| Direct insert into approval_events | Denied (event function only) |
+| Update/delete approval event | Denied |
+| Duplicate created/revoked/expired event | Denied by unique constraint |
+| Concurrent revoke/expire | First wins; second returns conflict, no event |
+| Revoked then expired (or reverse) | Denied as contradictory lifecycle |
+| Event sequence gap/duplicate | Denied by unique `(approval_id, sequence_no)` |
+| Worker event without authenticated job token | Denied |
+| Client-supplied actor_worker_id spoof | Denied |
+| System event without request/job correlation | Denied |
 | Update/delete audit event | Denied |
 | Storage path cross-tenant | Denied |
 | Storage overwrite | Denied |

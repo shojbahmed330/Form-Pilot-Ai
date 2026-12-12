@@ -135,12 +135,13 @@ Before enqueue:
 3. Verify active consent and policy version.
 4. Verify both approvals are active, unexpired, and bound to the current snapshot hash, customer, application, and integration.
 5. Verify each approval references a consumed, single-use `approval_request_id` for the same snapshot/type/integration.
-6. Verify snapshot `integration_id` equals application `integration_id`; both null means custom form and submission is rejected.
-7. Verify integration is enabled for the tenant and ToS-approved.
-8. Verify no successful submission exists.
-9. Create job with idempotency key and the same binding fields.
+6. Verify the latest `approval_events` state is `active` and matches the status cache; reject revoked/expired approvals.
+7. Verify snapshot `integration_id` equals application `integration_id`; both null means custom form and submission is rejected.
+8. Verify integration is enabled for the tenant and ToS-approved.
+9. Verify no successful submission exists.
+10. Create job with idempotency key and the same binding fields.
 
-Immediately before action, the worker repeats checks 1–8 using its job token (tenant, customer, application, snapshot, integration, approval request IDs).
+Immediately before action, the worker repeats checks 1–9 using its job token (tenant, customer, application, snapshot, integration, approval request IDs).
 
 Replay prevention:
 
@@ -151,6 +152,102 @@ Replay prevention:
 - Any data **or integration** change creates a new snapshot and revokes approvals.
 - Cross-site reuse impossible because integration is bound to snapshot, request, and approval.
 - Custom-form approvals cannot be used for external submission.
+- Revoked/expired approval events block submission even if an old status cache says active.
+
+### 8.1 Approval evidence, current validity, and revocation history
+
+Three distinct concepts must not be conflated:
+
+| Layer | Storage | Rule |
+|---|---|---|
+| **Immutable approval evidence** | `approvals` evidence fields | Who approved, what snapshot/customer/application/integration, when, and expiry. Never overwritten or deleted. |
+| **Current validity** | `approvals.status`, `approvals.revoked_at` | Transactionally maintained cache: `active`, `revoked`, `expired`. Used for fast authorization checks; must match the latest event. |
+| **Revocation history** | `approval_events` | Append-only `created`, `revoked`, `expired` events with actor, reason, metadata, sequence number, timestamp. |
+
+Rules:
+
+1. Every approval creation appends a `created` event.
+2. Revocation appends `revoked`; expiry appends `expired`.
+3. Event ordering is `(sequence_no, created_at, id)`; `sequence_no` is monotonic per approval.
+4. The event function locks the `approvals` row `FOR UPDATE`, allocates `last_event_sequence + 1`, inserts the event, and updates the validity cache in one transaction.
+5. Duplicate `created`/`revoked`/`expired` events are rejected by unique constraints; `created` must exist before a terminal event.
+6. Concurrent revoke/expire attempts serialize on the approval row; the first committed terminal event wins, and the second returns a deterministic conflict with no event.
+7. Terminal states are mutually exclusive: revoked cannot later expire; expired cannot later be revoked.
+8. Direct client inserts/updates/deletes on approval events are denied; only the audited event function writes.
+9. **Revocation uses the same lock protocol as authorization:** lock all affected `applications` rows in ascending `id` order `FOR UPDATE`, then all affected approval rows in ascending approval `id` order `FOR UPDATE`, then affected job/submission-attempt rows in ascending `id` order. Append the event, update the status cache, cancel dependent jobs, and audit in the same transaction.
+10. Deadlock or serialization failure aborts the whole transaction; retry with bounded backoff (proposed: 3 attempts with jitter) or fail closed. Never commit a partial event/cache/job state.
+11. Running worker re-reads approval validity/events immediately before execution and aborts if revoked/expired.
+12. Already-submitted applications cannot be unsubmitted; record the event and use the incident flow.
+13. Revoked/expired approvals never authorize submission, even if a queued job still exists.
+14. Evidence is retained per audit policy; revocation never deletes the original approval.
+15. Actor identity is explicit: staff/customer use `actor_user_id`; worker uses `actor_worker_id` plus a tenant-scoped `job_id` derived from the authenticated job token, and `actor_worker_id` must match the token/lease owner; system events require a request/job correlation in redacted metadata. Client-supplied actor identity is never trusted.
+
+### 8.2 Submission authorization boundary
+
+The worker must not treat a status read as authorization. Authorization is a **serialized database transaction** before any external request.
+
+**Transaction and locking strategy (proposed):**
+
+1. Open a transaction with `SERIALIZABLE` isolation or explicit row locks.
+2. Lock all affected `applications` rows in **ascending application `id` order** `FOR UPDATE`.
+3. Lock all affected approval rows in **ascending approval `id` order** `FOR UPDATE` (never internal/customer order).
+4. Lock affected `jobs` and existing `submission_attempts` rows in ascending `id` order, after applications/approvals. A new attempt is inserted after these locks, not before.
+5. Re-read `approval_events`/status cache/expiry/consent/snapshot/integration inside the transaction.
+6. Verify the job, attempt, snapshot hash, integration, internal approval, and customer approval all match.
+7. Insert or transition `submission_attempts` to `authorized`, set `authorized_at`, and bind the exact evidence.
+8. Append the submission authorization audit event.
+9. Commit. Only after commit may the worker initiate the external request.
+
+**Deadlock/serialization:** on deadlock or serialization failure, abort and retry with bounded backoff (proposed: 3 attempts with jitter), or fail closed. No `authorized` row, external request, or audit success may be left from an aborted transaction. A failed retry is audited and surfaced as `needs_review`/error; it does not authorize submission.
+
+**Race outcomes:**
+
+- If revocation commits before the authorization transaction acquires locks, the transaction sees revoked/expired state and fails closed; no `authorized` row.
+- If authorization commits before revocation, the revocation cannot undo `authorized`; it must stop further actions, mark the attempt for reconciliation, and record the event.
+- A normal read immediately before submission is not sufficient; the lock/transaction is the serialization point.
+- Authorization and revocation share this order. Revocation locks all affected applications/approvals sorted by id, preventing opposite-order deadlocks.
+
+**Durable authorization record:** the `submission_attempts` row in `authorized` status with `authorized_at`, both approval IDs, snapshot hash, integration, and job ID is the database record that authorizes the attempt. It does **not** make the external website action atomic with the database. The external request may still fail or have an unknown outcome after the commit.
+
+**Crash boundary:** if a worker crashes after `authorized` but before `external_started_at` is committed, resumption is allowed only when no external request is known to have been issued. If there is any uncertainty, mark `needs_review` and reconcile before a new attempt.
+
+### 8.3 External action, cancellation, and uncertain outcomes
+
+The worker records `external_started_at` as **dispatch intent** immediately before issuing the external request. `external_request_issued_at` is a best-effort marker that the request was actually initiated; it is not proof of delivery. Confirmed submission requires `submitted` status plus `external_reference`, receipt, or equivalent site evidence.
+
+From the dispatch intent onward, the database cannot guarantee cancellation or rollback.
+
+| Condition | Required behavior | Job status | Submission status |
+|---|---|---|---|
+| Queued, not authorized | Cancel/block before any external action | `cancelled` | `cancelled` |
+| Running, before external action | Abort safely; release lease; no external request | `cancelled` | `cancelled` |
+| Revocation/consent revoked before authorization | Fail closed; no authorization record | `failed`/`cancelled` | `cancelled` |
+| External action already started | Stop further actions where technically possible; do not claim cancellation | `running` until outcome | `external_started` |
+| External outcome known success | Preserve receipt/evidence; no rollback claim | `succeeded` | `submitted` |
+| External outcome known failure | Record failure; retry only after reconciliation and a new authorization | `failed` | `failed` |
+| External outcome uncertain | Mark for manual review; no blind retry | `failed` (no retry) | `needs_review` |
+| Revocation after external start | Stop further actions; record known/failed/uncertain; incident handling | `failed`/`running` | `needs_review` |
+
+Rules:
+
+- Never blindly retry an uncertain submission.
+- Reconcile against the external site/receipts before any new attempt.
+- A new attempt requires a new job/idempotency key and a fresh authorization transaction.
+- Preserve evidence even when the outcome is failure or uncertainty.
+- Already-submitted actions cannot be rolled back; do not claim otherwise.
+- Do not claim exactly-once external submission unless the external service provides an idempotency/duplicate-protection guarantee. Otherwise treat the outcome as at-least-once/unknown.
+
+### 8.4 Crash recovery matrix
+
+| Crash point | What is known | Conservative recovery |
+|---|---|---|
+| `authorized` written; `external_started_at` not recorded | Authorization exists; no durable dispatch intent | Resume only if logs/evidence prove no request was issued; otherwise `needs_review` |
+| `external_started_at` recorded; `external_request_issued_at` not recorded | Dispatch intent exists; request may or may not have been sent | Reconcile; if not provable, `needs_review`; no blind retry |
+| Request issued; worker crashes before response | Request attempted; outcome unknown | `needs_review`; reconcile using external reference/account/site evidence |
+| Site accepted; receipt not persisted | External action may have succeeded | `needs_review`; reconcile with site; preserve any evidence; no duplicate attempt |
+| Outcome cannot be determined | Unknown external state | `needs_review`; explicit human review before any new attempt |
+
+Dispatch intent (`external_started_at`), actual request (`external_request_issued_at`), and confirmed submission (`submitted` + receipt/reference) are distinct. Only confirmed submission is treated as success. Reconciliation is required before any retry; a new attempt requires explicit approval and a new authorization.
 
 ## 9. State machine
 
@@ -176,6 +273,8 @@ Rules:
 - `failed` does not auto-retry submission without reconciliation.
 - `needs_review` is a manual-inspection state for timeouts, duplicate risk, or integration mismatch; it is not a retry state.
 - `cancelled` can occur before external action; after submission, use incident flow.
+- `submission_attempts` must be `authorized` before `external_started`; revocation before `authorized` blocks the attempt.
+- After `external_started`, a revoked approval cannot roll back the external action; stop further actions and reconcile.
 
 ## 10. Evidence
 
@@ -183,6 +282,7 @@ Record:
 
 - internal approval: reviewer, timestamp, snapshot hash, snapshot id, approval_request_id, integration_id, notes hash
 - customer approval: portal user, timestamp, snapshot hash, snapshot id, approval_request_id, integration_id, policy version, IP/UA hash, request token consumption
+- approval lifecycle: approval_events rows for created/revoked/expired, sequence, actor, reason
 - submission: job ID, worker ID, integration version, target URL, receipt/confirmation, screenshot hash, timestamps
 - audit events for every transition
 - redacted error details
@@ -194,6 +294,11 @@ Evidence retention is unresolved (U-23).
 | Failure | Behavior |
 |---|---|
 | Consent revoked | Abort; audit; quarantine output; notify staff/customer |
+| Approval revoked while job queued | Cancel/block job; audit; require new approval |
+| Approval revoked while worker running, before external action | Worker aborts safely; no external request; audit |
+| Approval revoked after external action started | Stop further actions if possible; mark `needs_review`; reconcile; no rollback claim |
+| Approval expired | Block; request new approval |
+| Approval event/cache mismatch | Critical block; audit; investigate |
 | Internal approval missing/expired | Block; return to review |
 | Customer approval missing/expired | Block; request new approval |
 | Snapshot hash mismatch | Critical block; audit; investigate |
@@ -218,12 +323,20 @@ Minimum events:
 - `approval.customer.recorded`
 - `approval.expired`
 - `approval.revoked`
+- `approval.event.created`
+- `approval.event.revoked`
+- `approval.event.expired`
 - `approval.invalidated` (data or integration change)
 - `submission.enqueued`
+- `submission.authorization.recorded`
+- `submission.external_started`
 - `submission.started`
 - `submission.succeeded`
 - `submission.failed`
 - `submission.cancelled`
+- `submission.cancelled_before_start`
+- `submission.outcome.uncertain`
+- `submission.reconciled`
 - `submission.duplicate_detected`
 - `consent.revoked` (when it affects submission)
 

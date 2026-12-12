@@ -411,7 +411,7 @@ Constraints: unique `(tenant_id, id)`; unique `(tenant_id, id, customer_id, appl
 | `consumed_at` | timestamptz | yes | Set when approval is recorded |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `token_hash`; partial unique `(snapshot_id, approval_type) WHERE status='pending'`; FK `(tenant_id, integration_id)` to `organization_site_access`; index `(tenant_id, snapshot_id, approval_type, status)`. A request is single-use: once `consumed_at` is set or status leaves `pending`, it cannot be approved again.
+Constraints: unique `token_hash`; unique `(tenant_id, id)`; partial unique `(snapshot_id, approval_type) WHERE status='pending'`; FK `(tenant_id, integration_id)` to `organization_site_access`; index `(tenant_id, snapshot_id, approval_type, status)`. A request is single-use: once `consumed_at` is set or status leaves `pending`, it cannot be approved again.
 
 ### 6.8 `approvals`
 
@@ -425,22 +425,27 @@ Constraints: unique `token_hash`; partial unique `(snapshot_id, approval_type) W
 | `snapshot_id` | uuid | no | Composite FK `(tenant_id, snapshot_id, customer_id, application_id)` |
 | `integration_id` | uuid | yes | Must equal snapshot/integration; null for custom forms |
 | `approval_type` | approval_type | no | internal_review/customer |
-| `status` | approval_status | no | active/revoked/expired |
+| `status` | approval_status | no | current-validity cache: active/revoked/expired; authoritative history in approval_events |
+| `last_event_sequence` | integer | no | Default 0; atomically advanced under row lock for `approval_events` |
 | `approved_by_member_id` | uuid | yes | Required for internal; null for customer |
 | `approved_by_customer_user_id` | uuid | yes | Required for customer; null for internal |
 | `approved_at` | timestamptz | no | |
 | `expires_at` | timestamptz | no | |
-| `revoked_at` | timestamptz | yes | |
+| `revoked_at` | timestamptz | yes | lifecycle cache; event history in approval_events |
 | `evidence_json` | jsonb | yes | Redacted evidence |
 
 Constraints:
+- unique `(tenant_id, id)` (for `approval_events` composite FK);
 - unique `approval_request_id` (one approval per request);
 - check exactly one approver per type;
 - partial unique `(snapshot_id, approval_type) WHERE status='active'`;
+- `last_event_sequence >= 0` and transactionally equal to the latest `approval_events.sequence_no`;
 - FK `(tenant_id, integration_id)` to `organization_site_access`;
 - trigger/transaction: request snapshot/type/customer/application/integration match the approval; snapshot `integration_id` equals application `integration_id`; request is `pending`, unexpired, unconsumed.
 
 **Binding summary:** an approval is bound to tenant, customer, application, snapshot, approval type, approver, target integration, and expiry. The snapshot hash is inside the immutable snapshot row; approvals reference the snapshot, not a mutable payload.
+
+**Immutability model:** the approval evidence fields (requester, approver, snapshot, customer, application, integration, type, approved_at, expires_at) are immutable. `status` and `revoked_at` are current-validity caches updated transactionally with `approval_events`; they are not the historical record. Revocation/expiry never deletes or rewrites evidence.
 
 ### 6.9 `application_annotations`
 
@@ -472,6 +477,40 @@ Constraints: index `(tenant_id, application_id, created_at)`; append-only in MVP
 | `created_at` | timestamptz | no | |
 
 Append-only.
+
+### 6.11 `approval_events`
+
+Append-only approval lifecycle history. The current status cache on `approvals` must be transactionally consistent with the latest event.
+
+| Column | Type | Null | Constraints / notes |
+|---|---|---|---|
+| `id` | uuid | no | PK |
+| `tenant_id` | uuid | no | FK organizations |
+| `approval_id` | uuid | no | Composite FK `(tenant_id, approval_id)` to `approvals(tenant_id, id)` |
+| `job_id` | uuid | yes | Composite FK `(tenant_id, job_id)` to `jobs(tenant_id, id)`; required for worker events |
+| `sequence_no` | integer | no | Monotonic per approval; starts at 1 |
+| `event_type` | approval_event_type | no | created/revoked/expired |
+| `actor_type` | approval_actor_type | no | staff/customer/system/worker |
+| `actor_user_id` | uuid | yes | Required for staff/customer; null for system/worker |
+| `actor_worker_id` | text | yes | Required for worker; authenticated worker instance ID, never client input |
+| `reason` | text | yes | Human-readable, non-sensitive |
+| `metadata_json` | jsonb | yes | Redacted; no document contents/PII |
+| `created_at` | timestamptz | no | |
+
+Constraints: unique `(approval_id, sequence_no)`; unique `(approval_id, event_type)` to prevent duplicate created/revoked/expired events; index `(tenant_id, approval_id, created_at)`; composite FK `(tenant_id, approval_id)` to `approvals(tenant_id, id)`; composite FK `(tenant_id, job_id)` to `jobs(tenant_id, id)`; check worker events require `job_id` + `actor_worker_id` and no `actor_user_id`, staff/customer require `actor_user_id`; append-only, no update/delete grants. Event ordering is `sequence_no`, then `created_at`, then `id`.
+
+**Concurrency and lifecycle rules:**
+
+1. The event function locks the `approvals` row `FOR UPDATE` before allocating `sequence_no`; it uses `last_event_sequence + 1` and updates `last_event_sequence` in the same transaction.
+2. The unique constraint `(approval_id, sequence_no)` is the backstop against races; a conflict aborts the transaction, not a partial write.
+3. Event insert and the `approvals.status`/`revoked_at` cache update occur in the same transaction. The cache must match the latest event.
+4. `created` must exist before `revoked` or `expired`; the function checks the event history.
+5. Concurrent revoke/expire attempts serialize on the approval row. The first committed terminal event wins; the second returns `409 invalid_approval_transition` and writes no event.
+6. Terminal states are mutually exclusive: a revoked approval cannot later receive `expired`; an expired approval cannot later receive `revoked`. Contradictory history is rejected.
+7. `actor_type=staff|customer` requires `actor_user_id`; `actor_type=worker` requires `actor_worker_id` and `job_id` derived from the authenticated job token, with null `actor_user_id`; `actor_worker_id` must match the token's worker instance and current job lease owner. `actor_type=system` may have both null but must include a request/job correlation in redacted metadata. Client-supplied actor identity is never trusted.
+8. Event authorization is tenant-scoped; the event function verifies tenant/approval/actor/job authority. No direct client insert/update/delete.
+
+**Revocation semantics:** appending `revoked` sets `approvals.status='revoked'` and `revoked_at`, preserves evidence, cancels dependent pending jobs, and prevents submission. Workers re-read current validity/events immediately before execution. An `expired` event behaves the same for authorization. Already-submitted applications cannot be unsubmitted; use the incident flow.
 
 ## 7. Integrations and submission
 
@@ -517,11 +556,15 @@ Constraints: unique `(tenant_id, integration_id)`.
 | `application_id` | uuid | no | Composite FK |
 | `snapshot_id` | uuid | no | Composite FK |
 | `integration_id` | uuid | no | Composite FK `(tenant_id, integration_id)` to `organization_site_access` |
-| `job_id` | uuid | no | Composite FK jobs |
+| `job_id` | uuid | no | Composite FK jobs; unique per tenant |
 | `internal_approval_id` | uuid | no | FK approvals; internal approval used |
 | `customer_approval_id` | uuid | no | FK approvals; customer approval used |
-| `status` | submission_status | no | queued/running/submitted/failed/cancelled/needs_review |
+| `status` | submission_status | no | pending_authorization/authorized/external_started/submitted/failed/cancelled/needs_review |
 | `approval_snapshot_hash` | text | no | Must equal snapshot hash |
+| `authorized_at` | timestamptz | yes | Set in the serialized authorization transaction; durable start record |
+| `external_started_at` | timestamptz | yes | Dispatch intent; set before issuing external request; not proof of delivery |
+| `external_request_issued_at` | timestamptz | yes | Best-effort actual request initiation; may be unknown after a crash |
+| `outcome_recorded_at` | timestamptz | yes | Confirmed/failed/uncertain outcome timestamp |
 | `external_reference` | text | yes | Confirmation ID |
 | `receipt_json` | jsonb | yes | Redacted |
 | `evidence_path` | text | yes | Screenshot/receipt object |
@@ -529,7 +572,11 @@ Constraints: unique `(tenant_id, integration_id)`.
 | `finished_at` | timestamptz | yes | |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `(tenant_id, idempotency_key)` via job; partial unique active attempt per application/snapshot; `internal_approval_id` and `customer_approval_id` must reference active approvals for the same snapshot/integration.
+Constraints: unique `(tenant_id, job_id)`; partial unique active attempt per `(tenant_id, application_id, snapshot_id)` for statuses `pending_authorization`, `authorized`, `external_started`, `submitted`, `needs_review`; `internal_approval_id` and `customer_approval_id` must reference active approvals for the same snapshot/integration at authorization time; `authorized_at` is immutable once set. Idempotency key lives on `jobs` and is unique per tenant; no second authorization for the same job.
+
+**Authorization record:** the `submission_attempts` row transitioned to `authorized` (with `authorized_at`, both approval IDs, snapshot hash, integration, job) is the durable database record that authorizes the attempt. It does not make the external website action atomic with the database. The worker sets `external_started_at` (dispatch intent) only after the authorization transaction commits, and `external_request_issued_at` only when it initiates the request. Neither proves delivery; confirmed submission requires receipt/reference evidence. If a crash leaves `authorized` without a known external send, reconcile before resuming.
+
+**Lock protocol:** authorization and revocation lock affected applications in ascending `id` order, then approval rows in ascending approval `id` order, then affected jobs/submission attempts in ascending `id` order. Deadlock/serialization failures retry with bounded backoff or fail closed; no partial authorization/event/cache state.
 
 ## 8. Jobs and AI
 
@@ -554,7 +601,9 @@ Constraints: unique `(tenant_id, idempotency_key)` via job; partial unique activ
 | `created_at` | timestamptz | no | |
 | `updated_at` | timestamptz | no | |
 
-Constraints: unique `(tenant_id, idempotency_key)`; index partial `(status, available_at) WHERE status='queued'`.
+Constraints: unique `(tenant_id, idempotency_key)`; unique `(tenant_id, id)` (for `approval_events` job FK); index partial `(status, available_at) WHERE status='queued'`.
+
+**Cancellation/retry rules:** `queued` cancels to `cancelled`; `running` before external action aborts to `cancelled`; after `submission_attempts.status='external_started'`, do not retry blindly; record outcome and use `needs_review` on the attempt. A known pre-start failure may return to `queued`; a confirmed success is `succeeded`; `dead` is terminal. `submission_attempts` and `job_status` are distinct; do not infer one from the other.
 
 ### 8.2 `job_attempts`
 
@@ -639,9 +688,11 @@ Insert-only; no update/delete grants.
 | `approval_type` | internal_review, customer |
 | `approval_request_status` | pending, approved, declined, expired, revoked |
 | `approval_status` | active, revoked, expired |
+| `approval_event_type` | created, revoked, expired |
+| `approval_actor_type` | staff, customer, system, worker |
 | `job_type` | ai_extract, ai_map, submit |
 | `job_status` | queued, running, succeeded, failed, cancelled, dead |
-| `submission_status` | queued, running, submitted, failed, cancelled, needs_review |
+| `submission_status` | pending_authorization, authorized, external_started, submitted, failed, cancelled, needs_review |
 | `integration_status` | draft, approved, disabled |
 
 ## 11. Cross-check requirement

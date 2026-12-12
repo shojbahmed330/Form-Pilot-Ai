@@ -68,6 +68,11 @@ Existing audit reports were not modified. The `answer.md` v0.2 baseline was pres
 13. **Document processing and retention states are separate enums** with defined transitions.
 14. **Application `needs_review` and job retry semantics are aligned** with their enums.
 15. **U-03 split into U-03A–E** so Phase 1 tooling decisions are explicit.
+16. **Approval lifecycle added:** append-only `approval_events` distinguishes immutable evidence, current validity, and revocation/expiry history; Phase 1 gates are staged.
+17. **Submission authorization boundary added:** serialized approval/application lock transaction writes `authorized` before external action; revocation after external start is reconciled, not claimed as rollback.
+18. **Job cancellation/uncertain outcome semantics defined:** queued/running-before-start cancellation, `needs_review` after uncertain external action, no blind retry.
+19. **Gate 3 shared job-token contract defined:** versioned claims, issuer/audience, key rotation, replay protection; U-34 approval required, Gate 2 prerequisite if contract is not frozen.
+20. **Revocation/authorization lock protocol aligned:** both lock applications then approvals in ascending ID order, with bounded retry/fail-closed; crash recovery distinguishes dispatch intent, issued request, and confirmed submission; worker event identity is job-bound.
 
 ## 5. Remaining unresolved decisions
 
@@ -82,6 +87,9 @@ Highest-impact:
 - **U-16:** solo-operator review.
 - **U-17:** approval expiry.
 - **U-19/U-23:** file limits and submission evidence retention.
+- **U-31:** consent validity periods.
+- **U-33:** service agreement template and document-storage legal basis.
+- **U-34:** shared job-token contract v1 approval (Gate 3).
 
 Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
@@ -114,21 +122,22 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
 ## 7. Phase 1 readiness
 
-**Conditionally ready.** Phase 1 can start only after:
+**Conditionally ready; staged.**
 
-1. Approval of the Phase 0 baseline (or a documented list of changes).
-2. Decision on U-03A Node/package manager (and preferably U-03B–E baseline).
-3. Acceptance of the monorepo and trust-boundary decisions (P-11, P-20–P-22).
-4. Confirmation that Phase 1 remains foundation-only (no product features, SQL, or cloud).
+- **Gate 1 — Repository/Toolchain:** after explicit approval of U-03A and the Phase 0 baseline. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
+- **Gate 2 — API Foundation:** after U-03B approval.
+- **Gate 3 — Worker Foundation:** after U-03D and U-34 approval of shared job-token contract v1. Gate 3 may use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite.
+- **Gate 4 — Queue Integration:** after U-03C approval.
+- **Production hosting:** after U-03E approval; does not block local Gate 1.
 
-Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
+Every gate requires explicit human approval. Node 24, pnpm 10, Fastify, Playwright, and pg-boss remain proposals until approved. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
 
 ## 8. Consistency review
 
 Performed:
 
 - All 19 original Phase 0 documents exist, plus the technical audit.
-- ERD, data dictionary, and RLS cover the same 32 tables.
+- ERD, data dictionary, and RLS cover the same 33 tables.
 - RLS predicates match the role matrix.
 - API authorization mirrors RLS and adds business-rule checks.
 - Consent gates appear in AI and worker workflows.
@@ -153,8 +162,8 @@ Known limitations:
 - No external website automation.
 - No credential access.
 - No application implementation files.
-- `answer.md` baseline preserved; remediation report appended.
-- Documentation changes committed/pushed as part of the remediation operation.
+- `answer.md` baseline preserved; prior remediation report remains.
+- Previous remediation committed at `0f03c0e`; current final consistency fixes remain uncommitted pending review.
 
 ## 10. Next step
 

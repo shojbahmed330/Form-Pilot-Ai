@@ -29,11 +29,13 @@ Method: asset/actor/trust-boundary analysis plus STRIDE-style scenarios. Severit
 | Consent evidence | High |
 | Service agreement acceptance evidence | High |
 | Approvals and snapshot hashes | High |
+| Approval lifecycle events | High |
 | Audit logs | High |
 | Staff/customer sessions | High |
 | External-site credentials/sessions | Critical |
 | AI prompts/outputs and provider keys | High |
 | Service-role/database keys | Critical |
+| Submission authorizations | High |
 | Submission receipts/evidence | High |
 
 ## 3. Actors
@@ -78,8 +80,8 @@ Method: asset/actor/trust-boundary analysis plus STRIDE-style scenarios. Severit
 | T08 | Elevation | Customer portal user reaches staff endpoints or another customer | Critical | Separate principals/guards; own-record RLS; no staff claims | Planned |
 | T09 | Spoofing | Staff forges customer consent or service-agreement acceptance | High | Portal-first consent/agreement; assisted evidence + witness/OTP; separate records; immutable; notification | Proposed |
 | T10 | Tampering | AI/submission runs after consent revocation | High | Gate at enqueue and execution; cancellation; consent epoch; worker recheck | Designed |
-| T11 | Elevation | Submission without required approvals | Critical | Approval service; snapshot/customer/application/integration binding; approval_request_id; worker denies by default | Designed |
-| T12 | Replay | Old approval reused after data change or for another site | High | Approval binds tenant + customer + application + snapshot + integration + type + approver + expiry; single-use approval_request_id | Designed |
+| T11 | Elevation | Submission without required approvals | Critical | Approval service; serialized authorization transaction; snapshot/customer/application/integration binding; approval_request_id; approval_events current state; worker denies by default | Designed |
+| T12 | Replay | Old approval reused after data change or for another site | High | Approval binds tenant + customer + application + snapshot + integration + type + approver + expiry; single-use approval_request_id; approval_events history | Designed |
 | T13 | Tampering | Prompt injection in a document manipulates extraction/exfiltration | High | Untrusted delimiters; no tools/URLs; strict schema; source citations; review; injection tests | Planned |
 | T14 | Information disclosure | PII sent to AI without consent/DPA or retained improperly | High | Consent gate; minimization/redaction; DPA/ZDR; region; no training | Unresolved vendor |
 | T15 | Tampering | AI hallucination produces false submitted values | High | Source required; confidence thresholds; reviewer + customer approval; no inference of missing PII | Designed |
@@ -108,6 +110,9 @@ Method: asset/actor/trust-boundary analysis plus STRIDE-style scenarios. Severit
 | T38 | Information disclosure | Export contains another customer's data | Critical | Tenant/customer-scoped export query, tests, audit, rate limits | Planned |
 | T39 | Tampering | Snapshot/approval/application integration mismatch | Critical | `integration_id` on snapshot/request/approval; composite FKs; trigger validation; worker recheck; custom-form null rule | Designed |
 | T40 | Compliance | Service agreement treated as AI/submission consent | High | Separate `service_agreements`; consent gates per purpose; legal review; no inferred consent | Proposed |
+| T41 | Tampering | Approval revoked/expired but queued or running job still submits | Critical | Append-only `approval_events`; shared ascending-id lock protocol for authorization/revocation; revocation before authorization blocks; after external start stop further actions, mark uncertain, reconcile; no blind retry | Designed |
+| T42 | Repudiation | Uncertain external outcome blindly retried, duplicating submission | Critical | `needs_review`; crash-boundary reconciliation; new authorization/idempotency key; evidence preserved | Designed |
+| T43 | Spoofing | Forged/replayed worker job token authorizes a job | High | Asymmetric signing, issuer/audience, `kid` rotation, short expiry, `jti` replay tracking, tenant/job claim + `approval_events.job_id` binding, fail closed | Planned |
 
 ## 6. Agency-specific abuse cases
 
@@ -134,8 +139,8 @@ Method: asset/actor/trust-boundary analysis plus STRIDE-style scenarios. Severit
 
 | Rank | Threats |
 |---|---|
-| Critical | T03, T05, T07, T08, T11, T17, T19, T20, T23, T34, T38, T39 |
-| High | T01, T02, T04, T06, T09, T10, T12, T13, T14, T15, T16, T18, T21, T22, T24, T25, T26, T28, T29, T31, T32, T33, T35, T36, T37, T40 |
+| Critical | T03, T05, T07, T08, T11, T17, T19, T20, T23, T34, T38, T39, T41, T42 |
+| High | T01, T02, T04, T06, T09, T10, T12, T13, T14, T15, T16, T18, T21, T22, T24, T25, T26, T28, T29, T31, T32, T33, T35, T36, T37, T40, T43 |
 | Medium | T27, T30 |
 
 ## 8. Residual risks
@@ -155,7 +160,10 @@ Method: asset/actor/trust-boundary analysis plus STRIDE-style scenarios. Severit
 | Two-tenant/two-customer RLS | T05, T06, T08, T38 |
 | Role escalation/last owner | T07, T32, T37 |
 | Consent forgery/revocation races | T09, T10 |
-| Approval bypass/replay/TOCTOU | T03, T11, T12, T34 |
+| Approval bypass/replay/TOCTOU | T03, T11, T12, T34, T41 |
+| Approval revocation/job cancellation | T41 |
+| Uncertain outcome/retry | T42 |
+| Worker job-token forgery/replay | T43 |
 | Snapshot hash/integration binding | T03, T12, T36, T39 |
 | Service agreement/consent separation | T09, T40 |
 | Prompt injection/PII minimization | T13, T14, T15, T35 |

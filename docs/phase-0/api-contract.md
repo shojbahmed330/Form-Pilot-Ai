@@ -219,6 +219,8 @@ Customer responses must not include internal notes, staff identities beyond a di
 
 Job token binds job, tenant, customer, application, snapshot, snapshot hash, approval request IDs, integration, and expiry. Worker cannot call staff/customer endpoints.
 
+**Shared job-token contract v1:** `iss=formpilot-api`, `aud=formpilot-worker`, `sub=job_id`, `jti`, `token_version=1`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `integration_id`, `approval_request_ids`, `approval_ids`, `job_type`, `scope`, `kid`, short `exp`. API signs asymmetrically; worker verifies JWKS/`kid`, issuer, audience, expiry, and claims. Unknown `kid`, wrong audience/issuer, expired token, or claim mismatch fails closed. `jti` is replay-tracked. Worker does not implement RBAC or issue tokens; DB authorization transaction remains authoritative. If the contract is not approved/frozen, Gate 3 requires Gate 2 first.
+
 ## 9. Authorization matrix summary
 
 | Resource | Owner | Admin | Operator | Reviewer | Customer |

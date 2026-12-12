@@ -266,6 +266,7 @@ These are corrected in the documents. No product architecture decision was chang
 - **U-19/U-23:** file limits and submission evidence retention.
 - **U-31:** consent validity.
 - **U-33:** service agreement template/versioning and document-storage legal basis.
+- **U-34:** shared job-token contract v1 approval (Gate 3).
 
 No recommendation above is an approval.
 
@@ -282,14 +283,15 @@ No recommendation above is an approval.
 
 ## 7. Phase 1 readiness assessment
 
-**Conditionally ready.** Phase 1 may start only after:
+**Conditionally ready; staged.**
 
-1. This remediation is reviewed/approved.
-2. U-03A (Node/package manager) is decided.
-3. U-03B–E are either decided or explicitly deferred without blocking the local foundation.
-4. Phase 1 remains foundation-only: no product features, SQL, migrations, or cloud resources.
+1. Gate 1 (Repository/Toolchain) may start after U-03A approval and Phase 0 review. It may create repo structure, workspace config, shared config, a minimal web shell, basic CI, and env/test scaffolding.
+2. Gate 2 (API Foundation) requires U-03B.
+3. Gate 3 (Worker Foundation) requires U-03D plus U-34 approval of a frozen shared job-token contract v1; Gate 3 may use a mock issuer, otherwise Gate 2 is a prerequisite.
+4. Gate 4 (Queue Integration) requires U-03C.
+5. Production hosting requires U-03E; it does not block Gate 1.
 
-Phase 1 is **blocked** from production and from Phase 2 schema work until database decisions and legal review progress.
+Every gate requires explicit human approval. U-03A–E remain unresolved; Node 24, pnpm 10, Fastify, Playwright, and pg-boss are proposals. Phase 1 is **blocked** from production and Phase 2 schema work until database and legal decisions progress.
 
 ## 8. Work not performed
 
@@ -315,28 +317,36 @@ Phase 1 is **blocked** from production and from Phase 2 schema work until databa
 | Composite FKs/transactional validation specified | Documented |
 | Data/integration change invalidates approval | Documented |
 | Internal/customer approvals separate | Preserved |
+| Approval evidence/validity/revocation history separated | Documented |
+| Phase 1 gates staged | Documented |
 | Document processing/retention states split | Documented |
 | Application `needs_review` / job retry aligned | Documented |
 | Service agreement separated from consent | Documented |
 | Legal basis marked unresolved | Documented |
 | U-03 split into A–E | Documented |
 | README/package manager consistency | Fixed |
-| ERD/data dictionary/RLS table sets align | Passed: 32/32/32 |
+| ERD/data dictionary/RLS table sets align | Passed: 33/33/33 |
 | Links and secret scan | Passed: 0 broken links, 0 secret-pattern hits |
 | Git diff reviewed | Passed: documentation-only; `git diff --check` clean except CRLF warnings |
-| Documentation committed/pushed | Completed after validation; see commit SHA in `answer.md` report |
+| Documentation committed/pushed | Previous remediation at `0f03c0e`; current final fixes uncommitted pending review |
 
 ## 10. Validation results
 
 | Check | Result |
 |---|---|
 | Original 19 documents present | 19/19 present; 20 total including this audit |
-| ERD/data dictionary/RLS table sets | 32 tables in each; no set differences |
+| ERD/data dictionary/RLS table sets | 33 tables in each; no set differences |
 | Duplicate entity catalog rows | 0 |
+| Mermaid/relationship catalog | 45/45; no duplicates |
+| Approval actor identity | Worker events require authenticated `job_id`/`actor_worker_id`; client actor input rejected |
 | Relative Markdown links | 0 broken |
 | Application/job state alignment | `needs_review` present; job retry uses `queued` |
 | Document state alignment | All processing/retention states present in enums |
 | Approval request states | pending/approved/declined/expired/revoked present |
+| Approval lifecycle | `approval_events` created/revoked/expired; current validity cache; append-only |
+| Submission authorization | Serialized `authorized` attempt before external start; uncertain outcomes `needs_review` |
+| Gate 3 token contract | U-34 shared versioned claims; Gate 2 prerequisite if not frozen |
+| Phase 1 gates | Staged Gate 1–4 + production hosting; U-03A–E unresolved |
 | Approval binding markers | `approval_request_id`, `customer_id`, `integration_id`, single-use, custom-form documented |
 | Consent separation | `service_access` appears only in explanatory/audit text, not the enum |
 | README package manager | pnpm provisional; no standalone `npm install`; no app-exists claim |
@@ -348,3 +358,23 @@ Phase 1 is **blocked** from production and from Phase 2 schema work until databa
 | Supabase/cloud/deployment | Not accessed |
 
 **Limitation:** This is static documentation validation. It is not a runtime test, penetration test, or legal review.
+
+## 11. Final consistency amendment — 2026-12-12
+
+The following three post-audit fixes were applied without rewriting prior findings:
+
+1. **Phase 1 staged gates:** Gate 1 requires U-03A; Gate 2 U-03B; Gate 3 U-03D plus U-34 (job-token contract); Gate 4 U-03C; U-03E gates production hosting only. Every gate requires explicit approval. Proposed technologies remain proposals.
+2. **Approval request relationship:** added `APPROVAL_REQUESTS ||--o| APPROVALS : creates` and a relationship-catalog row (1:0..1, restrict delete, `(tenant_id, approval_request_id)`).
+3. **Approval lifecycle:** added append-only `approval_events` (created/revoked/expired), with current validity transactionally maintained, immutable evidence, revocation job cancellation, and worker revalidation. Threat T41 added.
+
+Validation after these fixes: 33 tables align across ERD/data dictionary/RLS; 0 duplicate entity rows; 0 broken links; 0 secret-pattern hits; no implementation files changed. These changes remain uncommitted pending human review.
+
+## 12. Final four architecture-consistency corrections — 2026-12-12
+
+1. **Submission approval/revocation boundary:** added a serialized authorization transaction (application + approval row locks) that writes `submission_attempts.status='authorized'` with `authorized_at` before any external request. Revocation committed first blocks authorization; revocation after `external_started` cannot roll back the external action and must reconcile.
+2. **Job cancellation/uncertain outcomes:** defined queued, running-before-start, external-started, uncertain, and confirmed outcomes. Uncertain outcomes use `needs_review`, no blind retry, and reconciliation before any new authorization.
+3. **Approval event concurrency:** added `approvals.last_event_sequence`; event function locks the approval row, allocates `sequence_no`, inserts the event, and updates the status cache in one transaction. Terminal states are mutually exclusive; concurrent revoke/expire has a deterministic winner.
+4. **Gate 3 token contract:** Gate 3 requires U-03D plus U-34 approval/freeze of the shared job-token contract v1 (issuer/audience, claims, short expiry, `kid` rotation, `jti` replay protection, fail-closed verification). Gate 3 may use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite.
+5. **Lock protocol/crash recovery/actor identity:** authorization and revocation share application→approval ascending-id locks with bounded retry/fail-closed. Added a five-case crash-recovery matrix distinguishing dispatch intent, issued request, and confirmed submission. `approval_events.job_id` binds worker events to an authenticated tenant-scoped job; client actor input is never trusted.
+
+No table count change (33). Mermaid/catalog relationships remain aligned at 45/45. These changes remain uncommitted pending human review.

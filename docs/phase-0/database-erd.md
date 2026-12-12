@@ -62,6 +62,10 @@ erDiagram
 
     APPLICATION_SNAPSHOTS ||--o{ APPROVAL_REQUESTS : requests
     APPLICATION_SNAPSHOTS ||--o{ APPROVALS : requires
+    APPROVAL_REQUESTS ||--o| APPROVALS : creates
+    APPROVALS ||--o{ APPROVAL_EVENTS : emits
+    ORGANIZATIONS ||--o{ APPROVAL_EVENTS : records
+    JOBS ||--o{ APPROVAL_EVENTS : authenticates
     ORGANIZATION_SITE_ACCESS ||--o{ APPLICATIONS : enables
     ORGANIZATION_SITE_ACCESS ||--o{ APPLICATION_SNAPSHOTS : targets
     ORGANIZATION_SITE_ACCESS ||--o{ APPROVAL_REQUESTS : targets
@@ -69,6 +73,7 @@ erDiagram
 
     JOBS ||--o{ JOB_ATTEMPTS : retries
     JOBS ||--o{ SUBMISSION_ATTEMPTS : executes
+    APPROVALS ||--o{ SUBMISSION_ATTEMPTS : authorizes
 
     SITE_INTEGRATIONS ||--o{ ORGANIZATION_SITE_ACCESS : granted
     SITE_INTEGRATIONS ||--o{ SUBMISSION_ATTEMPTS : targets
@@ -88,6 +93,8 @@ erDiagram
 | `organizations` | `jobs` | 1:N | Retain per audit policy | `tenant_id` |
 | `organizations` | `ai_runs` | 1:N | Retain metadata; minimize PII | `tenant_id` |
 | `organizations` | `audit_events` | 1:N | Append-only; retain per policy | `tenant_id` |
+| `organizations` | `organization_site_access` | 1:N | Revoke on tenant disable | `tenant_id` |
+| `organization_members` | `customer_assignments` | 1:N | Cascade on member removal | `(tenant_id, member_id)` |
 | `customers` | `customer_portal_users` | 1:N (1 primary MVP) | Revoke on customer deletion | `(tenant_id, customer_id)` |
 | `customers` | `customer_assignments` | 1:N | Cascade on customer hard delete | `(tenant_id, customer_id)` |
 | `customers` | `customer_profile_fields` | 1:N | Cascade on hard delete | `(tenant_id, customer_id)` |
@@ -110,6 +117,10 @@ erDiagram
 | `applications` | `submission_attempts` | 1:N | Retain evidence | `(tenant_id, application_id)` |
 | `application_snapshots` | `approval_requests` | 1:N | Retain; expire/consume | `(tenant_id, snapshot_id, customer_id, application_id)` |
 | `application_snapshots` | `approvals` | 1:N | Immutable once recorded | `(tenant_id, snapshot_id, customer_id, application_id)` |
+| `approval_requests` | `approvals` | 1:0..1 | Restrict; preserve approval evidence | `(tenant_id, approval_request_id)` |
+| `approvals` | `approval_events` | 1:N | Restrict; append-only history | `(tenant_id, approval_id)` |
+| `organizations` | `approval_events` | 1:N | Retain per audit policy | `tenant_id` |
+| `jobs` | `approval_events` | 1:N | Restrict; worker event identity | `(tenant_id, job_id)` |
 | `organization_site_access` | `applications` | 1:N | Restrict; custom forms have null integration | `(tenant_id, integration_id)` |
 | `organization_site_access` | `application_snapshots` | 1:N | Restrict; integration must stay enabled | `(tenant_id, integration_id)` |
 | `organization_site_access` | `approval_requests` | 1:N | Restrict | `(tenant_id, integration_id)` |
@@ -147,7 +158,8 @@ erDiagram
 | `application_values` | Field values with provenance |
 | `application_snapshots` | Immutable approval candidate; binds application, customer, and target integration |
 | `approval_requests` | Single-use approval invitations; binds snapshot, customer, application, integration |
-| `approvals` | Internal/customer approval records; references the originating approval request |
+| `approvals` | Immutable approval grant evidence; references the originating approval request |
+| `approval_events` | Append-only created/revoked/expired history; current status is transactionally maintained; worker events bind `job_id` |
 | `application_status_history` | Append-only status transitions |
 | `site_integrations` | Global allowlisted site specification |
 | `organization_site_access` | Tenant enablement of an integration |
@@ -185,6 +197,8 @@ queued → running → succeeded
 queued/running → cancelled
 ```
 
+Retry is allowed only for failures before `submission_attempts.status='external_started'`. After an external request starts, an uncertain outcome is recorded on the submission attempt as `needs_review`; the job is not retried until reconciliation and a new authorization. `succeeded`, `cancelled`, and `dead` are terminal.
+
 ### 5.3 Consent
 
 ```text
@@ -198,12 +212,44 @@ revoked/expired → granted (new record, new policy version)
 pending → approved | declined | expired | revoked
 ```
 
+### 5.5 Approval evidence and validity
+
+```text
+approval created → active → revoked | expired
+```
+
+Rules:
+- The `approvals` row is immutable grant evidence.
+- `approvals.status` is a transactionally maintained current-validity cache.
+- Event allocation locks the approval row, increments `last_event_sequence`, inserts the event, and updates the cache in one transaction.
+- Every transition appends an `approval_events` row (`created`, `revoked`, `expired`).
+- `created` must exist before `revoked`/`expired`; terminal states are mutually exclusive (revoked cannot expire; expired cannot be revoked).
+- Revoked/expired approvals never authorize submission.
+- Revocation cancels dependent pending jobs; workers revalidate immediately before action.
+
+### 5.6 Submission attempt and authorization
+
+```text
+pending_authorization → authorized → external_started → submitted
+                                  ↘ cancelled          ↘ failed | needs_review
+```
+
+Rules:
+- `authorized` is written in a serialized transaction that locks affected applications, then approvals in ascending `id` order, and rechecks consent/approvals/snapshot/integration.
+- `external_started_at` is dispatch intent; `external_request_issued_at` is best-effort actual initiation; `submitted` requires receipt/reference evidence.
+- The authorization row binds job, attempt, snapshot hash, integration, internal approval, and customer approval.
+- The external request starts only after the authorization transaction commits.
+- Revocation committed before authorization blocks `authorized`.
+- Revocation after `external_started` cannot roll back the external action; stop further actions, record outcome, and use `needs_review` when uncertain.
+- `needs_review` is not retryable without reconciliation.
+
 ## 6. Immutability and audit
 
 - `document_versions`: no updates after insert; new file = new version.
 - `form_template_versions`: immutable after publish; draft edits create a new version.
 - `application_snapshots`: immutable; hash stored; no updates.
-- `approvals`: append-only; revocation is a new status record/event, not an overwrite of evidence.
+- `approvals`: immutable grant evidence; `status`/`revoked_at` are current-validity caches, not history. Revocation appends `approval_events`; evidence fields are never overwritten.
+- `approval_events`: append-only; no update/delete grants.
 - `audit_events`: insert-only; no update/delete grants.
 - `application_status_history`: append-only.
 
@@ -221,6 +267,8 @@ pending → approved | declined | expired | revoked
 | `application_snapshots` | unique `(tenant_id, id, customer_id, application_id)` |
 | `approval_requests` | `(tenant_id, snapshot_id, approval_type, status)`, `token_hash` unique, partial unique pending request |
 | `approvals` | unique `approval_request_id`; partial unique `(snapshot_id, approval_type) WHERE status='active'` |
+| `approval_events` | unique `(approval_id, sequence_no)`, unique `(approval_id, event_type)`, index `(tenant_id, created_at desc)` |
+| `submission_attempts` | unique `(tenant_id, job_id)`; partial unique active attempt per application/snapshot |
 | `jobs` | `(status, available_at)` partial, `(tenant_id, idempotency_key)` unique |
 | `audit_events` | `(tenant_id, created_at desc)`, `(tenant_id, target_type, target_id)` |
 

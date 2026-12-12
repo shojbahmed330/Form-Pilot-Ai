@@ -10,9 +10,59 @@
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Not started. Requires approval of U-03A–E and the Phase 0 baseline.
+**Status:** Not started. Gate 1 requires explicit approval of U-03A and the Phase 0 baseline. Gate 2 requires U-03B; Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
 
 ---
+
+## Staged approval gates
+
+Every gate requires **explicit human approval**. A proposed technology is not approved because it appears in this plan.
+
+| Gate | Scope | Required decision | Allowed work | Not allowed |
+|---|---|---|---|---|
+| **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A** (Node runtime + package manager) | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
+| **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests | **U-03B** (API framework) | API health/error/env/request-ID skeleton, auth principal/guards, redacted logging, API container | Product endpoints, schema, queue, browser automation |
+| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries | **U-03D** (worker runtime/hosting approach) **plus U-34 approved job-token contract v1** | Worker process/health, job-token verification, mock issuer/fixtures, container boundary, no automation | Real browser automation, external sites, queue integration |
+| **Gate 4 — Queue Integration** | Durable queue wiring | **U-03C** (queue technology) | Queue producer/consumer skeleton, idempotency/lease tests, no product jobs | Product AI/submission jobs, migrations, cloud resources |
+| **Production hosting** | Selecting/provisioning production hosts | **U-03E** (production hosting provider) | Production topology decision and provisioning approval | Provisioning production before approval; blocking local Gate 1 work |
+
+**Gate mapping to tasks:** Gate 1 = Tasks 1, 2, 3, 6, 8, 9, 10, 13. Gate 2 = Tasks 4, 7, 11, and the API container portion of Task 12. Gate 3 = Task 5, the job-token contract tests, and the worker container portion of Task 12. Gate 4 = Task 15. Task 14 is the final gate review after the approved gates. U-03E does not block local foundation work; it blocks production hosting.
+
+**Gate 3 dependency:** Gate 3 may proceed independently of Gate 2 **only after U-34 (shared job-token contract v1) is approved and frozen** and the worker uses a mock issuer/contract fixtures. End-to-end token issuance still requires Gate 2. If the contract cannot be stabilized independently, **Gate 2 is a prerequisite for Gate 3**.
+
+Node 24, pnpm 10, Fastify, Playwright, and pg-boss remain **proposals** until their respective decisions are approved.
+
+## Gate 3 shared job-token contract (v1, proposed)
+
+API and worker must consume the same versioned contract from `@formpilot/shared`.
+
+**Required claims:**
+
+| Claim | Requirement |
+|---|---|
+| `iss` | `formpilot-api` |
+| `aud` | `formpilot-worker` |
+| `sub` | job ID |
+| `jti` | unique token ID; replay tracking |
+| `iat`, `nbf`, `exp` | short-lived (proposed 5–15 minutes); clock-skew bounded |
+| `token_version` | `1` |
+| `tenant_id`, `customer_id`, `application_id` | exact binding |
+| `snapshot_id`, `snapshot_hash` | exact approved snapshot |
+| `integration_id` | target integration |
+| `approval_request_ids`, `approval_ids` | exact approval evidence |
+| `job_type` | `ai_extract`, `ai_map`, or `submit` |
+| `scope` | least-privilege action, e.g. `submission.execute` |
+| `kid` | signing key identifier |
+
+**Contract rules:**
+
+1. Asymmetric signing (e.g. EdDSA/ES256); API holds private key, worker verifies public keys/JWKS.
+2. Key rotation uses overlapping `kid`s; unknown/invalid `kid` fails closed.
+3. Worker verifies issuer, audience, expiry, claims, and DB job/attempt/approval state.
+4. Token is short-lived and bound to one job/attempt; `jti` is replay-tracked.
+5. Worker does not implement RBAC or invent authorization policy; it validates the contract and defers to the database authorization transaction.
+6. API and worker share contract tests and fixtures; token version changes require a new approved contract version.
+7. If the contract is not approved, Gate 3 is blocked and Gate 2 becomes a prerequisite.
 
 ## Tooling proposal evaluation (not approved)
 
@@ -27,7 +77,7 @@
 | DB/Auth/Storage | Supabase | Approved direction | Managed Postgres/Auth/Storage/RLS | Region/DPA unresolved (U-08/U-25) |
 | Repository | pnpm workspace monorepo | P-11 | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
 
-These are proposals. None is approved until U-03A–E are resolved.
+These are proposals. Each is approved only by its corresponding decision (U-03A–E); none is approved by appearing in this plan.
 
 ## Global Constraints
 
@@ -190,17 +240,18 @@ formpilot/
 
 **Interfaces:**
 - Produces: worker process with no queue consumer yet; health check.
-- Produces: `verifyJobToken(token): JobClaims` interface with `jobId`, `tenantId`, `applicationId`, `snapshotHash`, `integrationId`, `expiresAt`.
-- Consumes: `@formpilot/shared` errors/env.
+- Produces: `verifyJobToken(token): JobClaims` with `iss`, `aud`, `sub` (job ID), `jti`, `token_version`, `tenantId`, `customerId`, `applicationId`, `snapshotId`, `snapshotHash`, `integrationId`, `approvalRequestIds`, `approvalIds`, `jobType`, `scope`, `kid`, `expiresAt`.
+- Consumes: `@formpilot/shared` job-token contract, errors/env.
 
-- [ ] **Step 1:** Write failing tests for expired/mismatched job tokens.
-- [ ] **Step 2:** Implement token verification interface (no real signing keys).
-- [ ] **Step 3:** Add health process and container definition.
-- [ ] **Step 4:** Run tests/build; expect pass.
-- [ ] **Step 5:** Verify worker cannot import API internals.
-- [ ] **Step 6:** Commit.
+- [ ] **Step 1:** Confirm U-03D and U-34 (job-token contract v1) are approved. If not, stop.
+- [ ] **Step 2:** Write failing tests for expired/mismatched/wrong-audience/wrong-issuer/unknown-kid/replayed tokens.
+- [ ] **Step 3:** Implement token verification against the shared contract and mock public keys.
+- [ ] **Step 4:** Add health process and container definition.
+- [ ] **Step 5:** Run tests/build; expect pass.
+- [ ] **Step 6:** Verify worker cannot import API internals or implement its own RBAC.
+- [ ] **Step 7:** Commit.
 
-**Acceptance:** Worker builds; token tests pass; no queue/automation exists. Worker runtime/hosting remains U-03D.
+**Acceptance:** Worker builds; contract tests pass; tokens fail closed on bad issuer/audience/expiry/claims/kid; worker does not issue tokens or duplicate authorization policy. Worker runtime/hosting remains U-03D. If the contract is not frozen, Gate 2 is a prerequisite.
 
 ---
 
@@ -390,21 +441,51 @@ formpilot/
 
 ---
 
+## Task 15 — Queue integration (Gate 4 only)
+
+**Files:**
+- Create: `packages/shared/src/jobs.ts`
+- Create: `apps/api/src/queue/enqueue.ts`
+- Create: `apps/worker/src/queue/consumer.ts`
+- Test: `apps/worker/src/queue/consumer.test.ts`
+
+**Interfaces:**
+- Produces: `enqueueJob({ type, tenantId, payloadRef, idempotencyKey })`.
+- Produces: consumer lease/ack/nack/cancel boundary.
+- Consumes: `@formpilot/shared` job types.
+
+- [ ] **Step 1:** Confirm U-03C is explicitly approved. Do not start otherwise.
+- [ ] **Step 2:** Write failing idempotency/lease/cancel tests.
+- [ ] **Step 3:** Implement queue skeleton with no product jobs.
+- [ ] **Step 4:** Verify jobs carry IDs only, no raw PII.
+- [ ] **Step 5:** Run tests; expect pass.
+- [ ] **Step 6:** Commit.
+
+**Acceptance:** Queue skeleton works against the approved queue; duplicate idempotency key is rejected/returns existing job; cancellation is honored; no product AI/submission job is implemented.
+
+---
+
 ## Dependency order
 
 ```text
-Task 1 → Task 2 → Task 3/4/5 (parallel) → Task 6/7/8 → Task 9/10 → Task 11/12 → Task 13 → Task 14
+Gate 1: Task 1 → Task 2 → Task 3/6/8/9/10/13
+Gate 2 (after U-03B): Task 4 → Task 7 → Task 11 → API container (Task 12)
+Gate 3 (after U-03D + U-34 contract): Task 5 → worker container (Task 12)
+Gate 4 (after U-03C): Task 15
+Final: Task 14 after the approved gates
 ```
 
-Task 6 (Supabase config) can run after Task 1; it must not create SQL. Task 7 (auth boundary) can run after Task 2. Task 12 (containers) can run after Tasks 4/5.
+Task 6 (Supabase config) can run after Task 1; it must not create SQL. Task 7 (auth boundary) can run after Task 2. Task 12 (containers) is split: API container in Gate 2, worker container in Gate 3. Gate 3 may use a mock token issuer until Gate 2 provides real issuance; otherwise Gate 2 is a prerequisite.
 
 ## Phase 1 exit criteria
 
-- Fresh clone → install → lint → typecheck → test → build all pass.
+- All approved gates' acceptance criteria pass; unapproved gates are not started.
 - CI required checks green; secret scan clean.
 - Web bundle contains no server-only variables.
-- API fails fast on missing env.
-- Worker cannot import API internals and has no automation.
+- API fails fast on missing env (Gate 2).
+- Worker cannot import API internals and has no automation (Gate 3).
+- Job-token contract tests fail closed on bad issuer/audience/expiry/claims/kid (Gate 3).
+- Queue skeleton has no product jobs (Gate 4).
 - No SQL, migrations, Supabase cloud calls, or deployments occurred.
 - All docs accurately state “not implemented” where applicable.
 - Open decisions blocking Phase 2 are listed and accepted.

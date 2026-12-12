@@ -72,7 +72,7 @@ Integrations are global reference data; each tenant must explicitly enable one v
 - Egress restricted to the integration allowlist.
 - No inbound access.
 - Browser binaries pinned and verified; supply-chain review.
-- Job token binds `job_id`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `approval_request_ids`, `integration_id`, and expiry.
+- Job token binds `iss=formpilot-api`, `aud=formpilot-worker`, `token_version=1`, `kid`, `jti`, `job_id`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `approval_request_ids`, `approval_ids`, `integration_id`, and expiry.
 
 ## 6. SSRF and network controls
 
@@ -101,7 +101,9 @@ The worker must verify all of the following immediately before acting:
 11. The snapshot is not a custom-form snapshot (`integration_id` is not null).
 12. No approval request is unconsumed, replayed, or expired.
 
-Failure at any check = abort, audit, and mark `needs_review`.
+Failure at any check = abort, audit, and mark `needs_review` (or `cancelled` before external start).
+
+**Authorization boundary:** before starting the external request, the worker must complete the serialized authorization transaction described in `human-approval-workflow.md` §8.2. The `submission_attempts` row must be `authorized` with `authorized_at`, approval IDs, snapshot hash, integration, and job ID before `external_started_at` is set. A status read alone is not authorization. If a crash leaves `authorized` without a known external send, reconcile before resuming.
 
 ## 8. Execution rules
 
@@ -109,18 +111,23 @@ Failure at any check = abort, audit, and mark `needs_review`.
 - Fill only mapped fields; never invent values.
 - Stop on unexpected fields, consent banners requiring legal acceptance, or account-selection ambiguity.
 - If the site displays multiple accounts/profiles, stop for human selection.
+- Record `external_started_at`/status `external_started` as dispatch intent immediately before issuing the external request.
+- Record `external_request_issued_at` best-effort when the request is initiated; it is not proof of delivery.
+- Confirmed submission requires `submitted` status plus receipt/reference/evidence.
 - Take a screenshot before submission and after confirmation (redacted where possible).
 - Capture confirmation text/reference.
 - Do not retry a submission blindly after a timeout; reconcile first.
-- Bound total runtime; cancel on approval expiry.
+- A revocation after `external_started` cannot roll back the external action; stop further actions and record known/failed/uncertain outcome.
+- Bound total runtime; cancel on approval expiry before external start.
 
 ## 9. Idempotency and duplicates
 
 - Each submission job has a unique idempotency key.
-- At most one active attempt per application/snapshot.
+- At most one active attempt per application/snapshot (`pending_authorization`, `authorized`, `external_started`, `submitted`, `needs_review`).
 - Before retry, check for an existing confirmation or site-side record.
 - `needs_review` is preferable to a duplicate submission.
 - Manual reconciliation is a first-class outcome.
+- A known-failed attempt may be retried only after reconciliation and a new authorization transaction; an uncertain attempt may not be retried blindly.
 
 ## 10. Evidence and audit
 
