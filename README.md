@@ -6,54 +6,95 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 
 ## Current status
 
-**Phase 0 documentation only.** This repository does **not** contain a working application. There is no `src/` directory, HTML entry point, API, database schema, migrations, RLS policies, worker, AI integration, or test suite. The root `package.json` is a starter manifest; the build is not runnable yet.
+**Phase 1 Gate 1 foundation implemented locally.** Final audit remediation is complete locally; changes remain uncommitted and unpushed for human review. The repository now has:
 
-Do not treat any planning document as evidence of implementation or security testing.
+- A pnpm workspace monorepo.
+- Node.js `26.13.0` / runtime policy `26.x`.
+- pnpm `12.27.0` with a committed lockfile.
+- A minimal React + Vite + TypeScript web shell.
+- Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
+
+**Not implemented:** API, worker, queue, database schema, SQL migrations, RLS, Supabase integration, authentication, AI provider integration, browser automation, product screens, or deployment. Gates 2–4 remain unauthorized. U-03B–E and U-34 remain unresolved.
+
+Do not treat planning documents as evidence of runtime security testing.
 
 ## Start here
 
 - [Phase 0 summary](docs/phase-0/phase-0-summary.md)
-- [Product requirements](docs/phase-0/product-requirements.md)
-- [MVP scope](docs/phase-0/mvp-scope.md)
+- [Phase 1 implementation plan](docs/phase-0/phase-1-implementation-plan.md)
+- [Development runbook](docs/phase-0/development-runbook.md)
+- [Environment variables](docs/phase-0/environment-variables.md)
+- [Supabase local setup](docs/phase-0/supabase-setup-notes.md)
+- [Security checklist](docs/phase-0/security-checklist.md)
 - [Architecture decisions](docs/phase-0/architecture-decisions.md)
-- [Tenant model](docs/phase-0/tenant-model.md)
-- [Human approval workflow](docs/phase-0/human-approval-workflow.md)
 - [Threat model](docs/phase-0/threat-model.md)
 - [Unresolved decisions](docs/phase-0/unresolved-decisions.md)
 - [Phase 0 technical audit](docs/phase-0/phase-0-technical-audit.md)
 - [Agent instructions](AGENTS.md)
 
-## Local development (provisional)
+## Workspace packages
 
-**Approved toolchain decisions (U-03A / A-21):**
+```text
+@formpilot/web       React/Vite foundation shell
+@formpilot/shared    Error codes, permissions, env schemas, UUID helpers
+@formpilot/config    Shared TypeScript, ESLint, and Prettier configuration
+@formpilot/testing   Synthetic fixtures and factory tests
+```
 
-- Node.js 26 LTS, baseline `26.13.0`, runtime policy `26.x`
+`apps/api` and `apps/worker` belong to later gates and do not exist.
+
+## Routes
+
+- `/` — foundation status
+- `/app` — staff application placeholder
+- `/portal` — customer portal placeholder
+- `/health` — web shell health status
+
+These are placeholders only; no authentication, customer data, or product workflow exists.
+
+## Local development
+
+Approved toolchain (A-21):
+
+- Node.js `26.13.0` (policy `26.x`)
 - pnpm `12.27.0`
 - pnpm workspace monorepo
-- Exact version pinning in project and CI configuration
-
-Other technology proposals remain unapproved:
-
-- React 19 + Vite + TypeScript frontend
-- Fastify trusted API
-- Separate Node.js + Playwright worker
-- PostgreSQL + pg-boss queue
-- Supabase Auth/PostgreSQL/Storage
-
-U-03B–E and U-34 remain unresolved. See [unresolved decisions](docs/phase-0/unresolved-decisions.md).
-
-Gate 1 still requires separate explicit human authorization. Because Gate 1 has not started, there are no installable workspace packages and no `.env.example` yet. The eventual local flow is expected to be:
 
 ```bash
-# Provisional — will not work until Phase 1 scaffolds the workspace.
-pnpm install
+pnpm install --frozen-lockfile
 cp .env.example .env.local
 pnpm dev
 ```
 
-Do not run these commands expecting a working app today. The Phase 1 plan defines the exact prerequisites and acceptance criteria.
+On PowerShell, use `Copy-Item .env.example .env.local`.
 
-Never put secrets in Vite client-side variables; variables prefixed with `VITE_` are exposed to browser code.
+The web app is served by Vite. It is a deliberately minimal foundation shell; it contains no authentication, customer data, product workflow, or API calls.
+
+## Validation
+
+```bash
+pnpm verify:workspace
+pnpm check:env-example
+pnpm check:vite-env
+pnpm check:links
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:scripts
+pnpm build
+pnpm check:bundle-secrets
+pnpm format:check
+pnpm audit --audit-level high
+```
+
+CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
+
+## Environment contract
+
+- Only `VITE_*` variables are exposed to browser code.
+- Never put server secrets in `VITE_*` variables.
+- `.env.example` contains placeholders and identifies future server-only keys.
+- No Supabase, AI, queue, or external-service connection exists.
 
 ## Safety principles
 
@@ -66,4 +107,4 @@ Never put secrets in Vite client-side variables; variables prefixed with `VITE_`
 
 ## Validation status
 
-Phase 0 is a documentation baseline. No application build, typecheck, test, migration, RLS test, Supabase connection, or deployment has been performed. The technical audit records documentation findings, not runtime security testing.
+Gate 1 local validation commands were executed with Node `26.13.0` and pnpm `12.27.0`: frozen install, workspace verification, lint, typecheck, tests, production build, and format check. No API/worker/database/Supabase/cloud/deployment validation exists because those components are not implemented.

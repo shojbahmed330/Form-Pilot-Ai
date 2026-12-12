@@ -10,7 +10,7 @@
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Not started. U-03A is approved (Node 26 / pnpm 12.27.0). Gate 1 still requires separate explicit human authorization. Gate 2 requires U-03B; Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
+**Status:** Gate 1 implemented (uncommitted; awaiting human review). Gates 2–4 not started. Gate 2 requires U-03B; Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
 
 ---
 

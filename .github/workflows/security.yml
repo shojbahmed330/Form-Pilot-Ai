@@ -1,0 +1,45 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.27.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Environment example check
+        run: pnpm check:env-example
+
+      - name: Build-time VITE environment check
+        run: pnpm check:vite-env
+
+      - name: Build for bundle scan
+        run: pnpm build
+
+      - name: Bundle secret check
+        run: pnpm check:bundle-secrets
+
+      - name: Dependency audit
+        run: pnpm audit --audit-level high

@@ -3,21 +3,39 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc -b --pretty"
+  "packageManager": "pnpm@12.27.0",
+  "prettier": "@formpilot/config/prettier",
+  "engines": {
+    "node": "26.x",
+    "pnpm": "12.27.0"
   },
-  "dependencies": {
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+  "scripts": {
+    "dev": "pnpm --filter @formpilot/web dev",
+    "build": "pnpm --filter @formpilot/web build",
+    "preview": "pnpm --filter @formpilot/web preview",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run && node --test scripts/*.test.mjs",
+    "test:watch": "vitest",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify:workspace": "node scripts/verify-workspace.mjs",
+    "check:env-example": "node scripts/check-env-example.mjs",
+    "check:vite-env": "node scripts/check-vite-env.mjs",
+    "check:bundle-secrets": "node scripts/check-bundle-secrets.mjs",
+    "check:links": "node scripts/check-links.mjs"
   },
   "devDependencies": {
-    "@types/react": "^19.1.8",
-    "@types/react-dom": "^19.1.7",
-    "@vitejs/plugin-react": "^4.7.0",
-    "typescript": "~5.8.3",
-    "vite": "^6.3.5"
+    "@eslint/js": "9.27.0",
+    "@formpilot/config": "workspace:*",
+    "eslint": "9.27.0",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "eslint-plugin-react-refresh": "0.4.20",
+    "globals": "16.0.0",
+    "prettier": "3.5.3",
+    "typescript": "5.8.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "4.1.12"
   }
 }
