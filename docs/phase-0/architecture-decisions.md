@@ -2,7 +2,7 @@
 
 **Status:** Proposed baseline, with explicitly approved items marked
 **Version:** 1.0
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-13
 **Source:** `answer.md` v0.2 plus Phase 0 consistency review
 **Implementation state:** None. These are decisions and proposals, not code.
 
@@ -42,6 +42,7 @@
 | A-19 | SSRF protection |
 | A-20 | Idempotent submission processing |
 | A-21 | Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact version pinning in project and CI |
+| A-22 | U-03B approved: Fastify 5.12.9 API framework on Node.js 26.13.0 / pnpm 12.27.0 |
 
 ## 3. Architecture decision records
 
@@ -146,10 +147,12 @@
 
 ### ADR-015 — Hosting and vendor selection
 
-**Status:** Unresolved (U-03B API framework, U-03C queue, U-03D worker runtime/hosting, U-03E production hosting; U-34 token contract)
+**Status:** Unresolved (U-03C queue, U-03D worker runtime/hosting, U-03E production hosting; U-34 token contract); API framework approved (U-03B / A-22)
 **Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
 **Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
 **Consequences:** Phase 1 Gate 1 can scaffold after separate authorization; production topology remains blocked.
+
+> **Status update (2026-12-13):** Gate 1 is complete at `8b48b81`. The “can scaffold after separate authorization” consequence above is historical as of 2026-12-12; production topology remains blocked.
 
 ### ADR-017 — Approved Node.js and pnpm baseline
 
@@ -158,12 +161,23 @@
 **Decision:** Node.js 26 LTS, baseline `26.13.0`, runtime policy `26.x`; pnpm `12.27.0`; pnpm workspace monorepo; exact version pinning in project and CI. Gate 1 still requires separate explicit human authorization.
 **Consequences:** No package/workspace/CI files are created by this decision record; Gate 1 implementation remains unstarted.
 
+> **Status update (2026-12-13):** Gate 1 is complete at `8b48b81`. The “still requires authorization” and “unstarted” statements above are historical as of 2026-12-12; the Node.js/pnpm decision remains approved.
+
 ### ADR-016 — Service agreement is not consent
 
 **Status:** Proposed (P-19)
 **Context:** Treating every service activity as consent is legally and conceptually wrong.
 **Decision:** Service delivery acceptance is recorded in `service_agreements` with its own version and evidence. It authorizes the service relationship only; it does not authorize AI extraction, AI form filling, or external submission. Document storage legal basis is unresolved (contract vs consent).
 **Consequences:** Separate table, API endpoints, RLS, and UI; consent gates remain purpose-specific; legal review must approve the agreement template and basis.
+
+### ADR-018 — Approved API framework: Fastify 5.12.9
+
+**Status:** Approved (U-03B / A-22), 2026-12-13
+**Context:** Gate 2 requires a trusted API framework. The Phase 1 plan proposed Fastify but did not approve it; Gate 2 could not start until U-03B was decided.
+**Decision:** Use Fastify `5.12.9` on Node.js `26.13.0` with pnpm `12.27.0`.
+**Rationale:** Fastify v5.12.9 CI tests Node 20, 22, 24, and 26; first-class TypeScript support; schema-first validation and serialization; plugin encapsulation for staff/portal/internal authorization boundaries; Pino-based structured logging; `app.inject()` testing; low operational complexity.
+**Consequences:** Gate 2 may scaffold the API only after separate explicit Gate 2 authorization. The approval covers the framework version only. Plugins, additional packages, OpenAPI generation, rate-limit values/storage, authentication implementation, database integration, Supabase cloud resources, and product endpoints remain proposals or unresolved implementation details until separately reviewed.
+**Caveats:** Fastify's public LTS table still lists Node 20/22 for v5, but Fastify v5.12.9 CI includes Node 26; add a Node `26.13.0` smoke test. No Fastify dependency is installed and no API code exists.
 
 ## 4. Corrections to v0.2
 
@@ -185,6 +199,9 @@
 | C-14 | Application `needs_review` added; job retry returns to `queued` | Aligns state machines with enums |
 | C-15 | U-03 split into U-03A-E | Makes Phase 1 decisions actionable |
 | C-16 | U-03A approved: Node 26 LTS (26.13.0 policy 26.x), pnpm 12.27.0, pnpm workspace, exact pinning | Records approved toolchain; Gate 1 still unauthorized |
+| C-17 | U-03B approved: Fastify 5.12.9 API framework; Gate 2 still requires separate authorization | Records approved framework; plugin/product/database details remain unresolved |
+
+> **Status update (2026-12-13):** C-16 records the U-03A approval as of 2026-12-12. Gate 1 is now complete at `8b48b81`; the “still unauthorized” wording is historical.
 
 ## 5. Deferred decisions
 

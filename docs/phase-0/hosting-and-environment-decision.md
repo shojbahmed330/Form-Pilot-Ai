@@ -1,8 +1,8 @@
 # FormPilot AI — Hosting and Environment Decision
 
-**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B–E and U-34 unresolved. Options and proposed baseline only.
-**Version:** 1.2
-**Last updated:** 2026-12-12
+**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B approved (Fastify 5.12.9); U-03C–E and U-34 unresolved. Options and proposed baseline only.
+**Version:** 1.3
+**Last updated:** 2026-12-13
 **Implementation state:** No hosting, environment, or deployment exists.
 
 ---
@@ -78,14 +78,14 @@ Select the hosting and runtime for:
 | Storage | Private buckets; signed URLs |
 | Local dev | Supabase CLI + Docker |
 
-## 4. Baseline (U-03A approved; other layers proposed)
+## 4. Baseline (U-03A and U-03B approved; other layers proposed)
 
 | Layer | Proposal | Reason |
 |---|---|---|
 | Runtime | Node.js 26 LTS (baseline 26.13.0; policy 26.x) | **Approved (A-21)**; exact pinning |
 | Package manager | pnpm 12.27.0 workspace | **Approved (A-21)**; pnpm workspace monorepo |
 | Frontend | Vercel or Cloudflare Pages | Fast previews, CDN, low ops |
-| API | Fastify on Fly.io or Render container | Simple, regional, supports Node |
+| API | Fastify 5.12.9 on Fly.io or Render container | **Framework approved (U-03B / A-22)**; host unresolved (U-03E); simple, regional, supports Node |
 | Worker | Fly Machines or Render worker container with Playwright | Playwright needs a real runtime |
 | Queue | pg-boss in Supabase Postgres (MVP) | Fewer vendors, transactional with DB |
 | DB/Auth/Storage | Supabase Cloud, one primary region | Integrated platform |
@@ -96,7 +96,7 @@ Select the hosting and runtime for:
 
 **Compatibility notes:**
 
-- **Node 26 + Fastify:** Fastify’s current major requires a modern Node LTS; verify the exact peer range at install time and pin Node 26.13.0 in CI.
+- **Node 26 + Fastify 5.12.9:** Fastify v5.12.9 CI tests Node 26; the public LTS table still lists Node 20/22 for v5. Pin Node 26.13.0 in CI and add a smoke test.
 - **pg-boss:** needs a direct/session Postgres connection, not a transaction pooler; queue tables must be service-only and excluded from client RLS access.
 - **Playwright:** cannot run in Supabase Edge Functions or serverless-only runtimes; needs a container with browser dependencies and controlled egress.
 - **pnpm:** CI and hosting must use pnpm 12.27.0 and the committed pnpm lockfile; Vercel/Cloudflare build settings must be explicit.
@@ -198,7 +198,6 @@ Database migrations are separate, reviewed, and applied to disposable/staging fi
 
 ## 13. Unresolved
 
-- U-03B API framework.
 - U-03C queue technology.
 - U-03D worker runtime/hosting.
 - U-03E production hosting provider; it does not block local repository/toolchain foundation work.

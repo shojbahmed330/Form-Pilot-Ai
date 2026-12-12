@@ -2,7 +2,7 @@
 
 **Status:** Living document
 **Version:** 1.0
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-13
 **Rule:** A recommendation is not an approval. Only an explicit human decision changes status to Approved.
 
 ---
@@ -41,6 +41,7 @@
 | A-19 | SSRF protection | Approved |
 | A-20 | Idempotent submission | Approved |
 | A-21 | Node.js 26 LTS (baseline 26.13.0, runtime policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact version pinning in project and CI configuration | Approved |
+| A-22 | U-03B approved: Fastify 5.12.9 API framework on Node.js 26.13.0 / pnpm 12.27.0 | Approved |
 
 ## 3. Proposed (awaiting approval)
 
@@ -62,7 +63,6 @@
 | P-14 | Reviewer annotates/returns, does not edit values | Adopt | Silent edits undermine review |
 | P-18 | Customer profile updates via allowlisted RPC | Adopt | RLS cannot column-scope |
 | P-19 | Service agreement recorded separately from consent | Adopt | Legal/consent conflation |
-| P-21 | Fastify API baseline | Adopt if approved | Framework churn |
 | P-22 | pg-boss queue baseline | Adopt if approved | Queue rework |
 
 ## 4. Unresolved decisions
@@ -71,7 +71,6 @@
 |---|---|---|---|---|---|
 | U-01 | Exact 2–3 external sites/form families | Module B cannot be specified or tested without them | Candidate sites; ToS review; technical feasibility | Phase 7–10 | Product + legal |
 | U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
-| U-03B | API framework | API foundation and middleware ecosystem | Fastify (proposed), Hono, NestJS | Phase 1 | Engineering |
 | U-03C | Queue technology | Durable AI/submission jobs | pg-boss on Postgres (proposed), SQS, BullMQ/Redis | Phase 1/10 | Engineering |
 | U-03D | Worker runtime and hosting | Playwright isolation and egress control | Fly Machines, Render worker, AWS ECS, GCP Cloud Run Jobs | Phase 1/10 | Engineering + security |
 | U-03E | Production hosting provider | Frontend/API/worker deployment and region | Vercel/Cloudflare + Fly/Render/AWS/GCP | Phase 1/12 | Engineering + legal |
@@ -137,13 +136,13 @@ For each decision:
 
 Phase 1 is staged. Each gate needs explicit human approval.
 
-- **Gate 1 — Repository/Toolchain:** U-03A is **Approved**; Gate 1 still requires separate explicit human authorization. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
-- **Gate 2 — API Foundation:** requires **U-03B** (API framework). API skeleton and foundational tests only.
+- **Gate 1 — Repository/Toolchain:** complete at commit `8b48b81`; U-03A is **Approved**. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
+- **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization. API skeleton, foundational tests, and API workspace/build/CI integration only.
 - **Gate 3 — Worker Foundation:** requires **U-03D** (worker runtime/hosting approach) and **U-34** (approved/frozen shared job-token contract v1). May use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite. Isolated worker skeleton and security boundaries only.
 - **Gate 4 — Queue Integration:** requires **U-03C** (queue technology). Queue work waits for approval.
 - **Production hosting:** requires **U-03E**; does not block local Gate 1 work.
 
-Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03B–E and U-34 remain unresolved; U-03A is approved. Proposed technologies are not approved by appearing in the plan.
+Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A and U-03B are approved; U-03C–E and U-34 remain unresolved. Proposed technologies are not approved by appearing in the plan.
 
 ## 8. Explicit non-decisions
 
@@ -156,3 +155,27 @@ This register does not approve:
 - any legal basis,
 - any solo-operator exception,
 - any change to the approved dual-approval rule.
+
+---
+
+## 9. U-03B approval record
+
+| Field | Value |
+|---|---|
+| Decision ID | U-03B |
+| Approved baseline | A-22 |
+| Subject | API framework |
+| Selected framework | Fastify |
+| Version | `5.12.9` |
+| Runtime baseline | Node.js `26.13.0` |
+| Package manager | pnpm `12.27.0` |
+| Approval status | Human approved |
+| Approval date | 2026-12-13 |
+
+**Rationale:** Fastify v5.12.9 CI tests Node 20, 22, 24, and 26; first-class TypeScript support; schema-first validation and serialization; plugin encapsulation for staff/portal/internal authorization boundaries; Pino-based structured logging; `app.inject()` testing; low operational complexity.
+
+**Not approved by U-03B:** `@fastify/rate-limit`, `@fastify/helmet`, `@fastify/cors`, `@fastify/under-pressure`, `fastify-type-provider-zod`, `@fastify/swagger`, OpenAPI generation, additional logging/observability packages, rate-limit values or shared storage, authentication implementation, database integration, Supabase cloud resources, and product endpoints. These remain proposals or unresolved implementation details until separately reviewed.
+
+**Caveats:** Fastify's public LTS table still lists Node 20/22 for v5, but v5.12.9 CI includes Node 26; add a Node `26.13.0` smoke test. No Fastify dependency is installed and no API code exists. Gate 2 still requires separate explicit human authorization.
+
+**Source review:** 2026-12-13 `GATE_2_ARCHITECTURE_DECISION_REVIEW.md` (response-only; not committed to the repository).

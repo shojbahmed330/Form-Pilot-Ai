@@ -1,13 +1,13 @@
 # FormPilot AI — Phase 0 Technical Audit and Remediation
 
-**Status:** Documentation remediation complete; implementation not started
+**Status:** Documentation remediation complete; Phase 1 Gate 1 implemented; Gate 2 not started
 
-> **Current implementation status (2026-12-12):** Phase 1 Gate 1 has been implemented locally. Final audit remediation is complete locally; changes remain uncommitted and unpushed for human review. Gate 2, Gate 3, and Gate 4 remain unauthorized. Historical audit findings below remain unchanged.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. U-03B is approved (Fastify 5.12.9); Gate 2 has not started and still requires separate explicit human authorization. Gate 2, Gate 3, and Gate 4 remain unauthorized. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and §14.
 **Version:** 1.0
 **Date:** 2026-12-12
 **Baseline commit:** `b3ac53b049f8f8650974cba24e7c483ed955e43a`
 **Scope:** `docs/phase-0/`, `README.md`, and the appended remediation report in `answer.md`
-**Implementation state:** No application code, SQL, schema, Supabase, cloud, or deployment exists.
+**Implementation state:** Gate 1 application foundation exists; no API, worker, queue, SQL, schema, Supabase cloud, authentication, AI, or browser automation exists.
 
 ---
 
@@ -393,3 +393,26 @@ No table count change (33). Mermaid/catalog relationships remain aligned at 45/4
 - Exact version pinning in project and CI configuration.
 
 U-03A is removed from the unresolved register and recorded as A-21. U-03B (API framework), U-03C (queue), U-03D (worker runtime/hosting), U-03E (production hosting), and U-34 (job-token contract) remain unresolved. Gate 1 still requires separate explicit human authorization; no package/workspace/CI files or Phase 1 work were created.
+
+## 14. U-03B decision record — 2026-12-13
+
+**Status:** Approved by the user.
+
+| Field | Approved value |
+|---|---|
+| Decision ID | U-03B |
+| Approved baseline | A-22 |
+| Subject | API framework |
+| Selected framework | Fastify |
+| Version | `5.12.9` |
+| Runtime baseline | Node.js `26.13.0` |
+| Package manager | pnpm `12.27.0` |
+| Approval date | 2026-12-13 |
+
+**Rationale:** Fastify v5.12.9 CI tests Node 20, 22, 24, and 26; first-class TypeScript support; schema-first validation and serialization; plugin encapsulation for staff/portal/internal authorization boundaries; Pino-based structured logging; `app.inject()` testing; low operational complexity.
+
+**Not approved by U-03B:** `@fastify/rate-limit`, `@fastify/helmet`, `@fastify/cors`, `@fastify/under-pressure`, `fastify-type-provider-zod`, `@fastify/swagger`, OpenAPI generation, additional logging/observability packages, rate-limit values or shared storage, authentication implementation, database integration, Supabase cloud resources, and product endpoints.
+
+**Caveats:** Fastify's public LTS table still lists Node 20/22 for v5, but v5.12.9 CI includes Node 26; add a Node `26.13.0` smoke test. No Fastify dependency is installed and no API code exists. Gate 2 still requires separate explicit human authorization.
+
+U-03B is removed from the unresolved register and recorded as A-22 and ADR-018. U-03C (queue), U-03D (worker runtime/hosting), U-03E (production hosting), and U-34 (job-token contract) remain unresolved. This record supersedes the 2026-12-12 statements above that U-03B was unresolved; those historical statements are preserved.

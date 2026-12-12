@@ -16,7 +16,7 @@
 
 - [ ] Workspace packages are only `@formpilot/web`, `@formpilot/shared`, `@formpilot/config`, `@formpilot/testing`.
 - [ ] `apps/api` and `apps/worker` do not exist.
-- [ ] No Fastify, Playwright, pg-boss, Supabase SDK, Express, or NestJS dependency is installed.
+- [ ] No Fastify, Playwright, pg-boss, Supabase SDK, Express, or NestJS dependency is installed (U-03B approved; Gate 2 not started).
 - [ ] No SQL, migrations, tables, buckets, RLS, or database schema files exist.
 - [ ] No Supabase cloud project or external service is connected.
 - [ ] No authentication, authorization service, AI integration, or browser automation exists.
@@ -43,5 +43,5 @@
 ## Scope
 
 - [ ] Gate 1 only; Gate 2/3/4 not started.
-- [ ] U-03B, U-03C, U-03D, U-03E, and U-34 remain unresolved.
+- [ ] U-03B is approved (Fastify 5.12.9); U-03C, U-03D, U-03E, and U-34 remain unresolved.
 - [ ] `answer.md` and historical audit decisions unchanged.

@@ -1,12 +1,12 @@
 # FormPilot AI — Phase 0 Summary
 
-**Status:** Phase 0 documentation consolidated; Phase 1 not started
+**Status:** Phase 0 documentation consolidated; Phase 1 Gate 1 complete; Gate 2 not started
 
-> **Current implementation status (2026-12-12):** Phase 1 Gate 1 has been implemented locally. Final audit remediation is complete locally; changes remain uncommitted and unpushed for human review. Gate 2, Gate 3, and Gate 4 remain unauthorized. Historical Phase 0 findings below remain unchanged.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. U-03B is approved (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization and has not started. Gate 2, Gate 3, and Gate 4 remain unauthorized. Historical Phase 0 findings below remain unchanged.
 **Version:** 1.0
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-13
 **Primary reference:** [`answer.md`](../../answer.md) v0.2
-**Implementation state:** No code, SQL, Supabase, cloud, or deployment exists.
+**Implementation state:** Gate 1 foundation exists; no API, worker, queue, SQL, Supabase cloud, authentication, AI, or browser automation exists.
 
 ---
 
@@ -14,7 +14,7 @@
 
 Phase 0 now has 20 consolidated documents under `docs/phase-0/`, covering product, scope, architecture, tenancy, database, RLS, roles, consent, documents, AI, automation, approval, threat model, API, hosting, Phase 1 planning, open decisions, and the technical audit.
 
-Existing audit reports were not modified. The `answer.md` v0.2 baseline was preserved, with a separate remediation report appended.
+Phase 0 audit history is preserved. Later approval and remediation records are appended as dated notes rather than rewriting earlier findings; the `answer.md` v0.2 baseline was preserved, with a separate remediation report appended.
 
 ## 2. Document index
 
@@ -69,7 +69,7 @@ Existing audit reports were not modified. The `answer.md` v0.2 baseline was pres
 12. **Service delivery is recorded in `service_agreements`, not consent.** Document storage legal basis remains unresolved.
 13. **Document processing and retention states are separate enums** with defined transitions.
 14. **Application `needs_review` and job retry semantics are aligned** with their enums.
-15. **U-03 split; U-03A approved:** Node 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact pinning. U-03B–E remain unresolved.
+15. **U-03 split; U-03A and U-03B approved:** Node 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact pinning; Fastify 5.12.9 API framework. U-03C–E remain unresolved.
 16. **Approval lifecycle added:** append-only `approval_events` distinguishes immutable evidence, current validity, and revocation/expiry history; Phase 1 gates are staged.
 17. **Submission authorization boundary added:** serialized approval/application lock transaction writes `authorized` before external action; revocation after external start is reconciled, not claimed as rollback.
 18. **Job cancellation/uncertain outcome semantics defined:** queued/running-before-start cancellation, `needs_review` after uncertain external action, no blind retry.
@@ -82,7 +82,7 @@ Highest-impact:
 
 - **U-01:** exact 2–3 external sites and ToS.
 - **U-02:** AI provider/model/region/retention.
-- **U-03B–E:** API framework, queue, worker runtime, production hosting.
+- **U-03C–E:** queue, worker runtime, production hosting.
 - **U-04:** customer identity verification.
 - **U-05/U-06:** assisted consent and guardian/minor process.
 - **U-07/U-08:** retention/legal hold and controller/processor/DPAs.
@@ -126,13 +126,13 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
 **Conditionally ready; staged.**
 
-- **Gate 1 — Repository/Toolchain:** U-03A is approved; Gate 1 still requires separate explicit human authorization. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
-- **Gate 2 — API Foundation:** after U-03B approval.
+- **Gate 1 — Repository/Toolchain:** complete at `8b48b81`; U-03A is approved. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
+- **Gate 2 — API Foundation:** U-03B is approved (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization. API skeleton, foundational tests, and API workspace/build/CI integration only.
 - **Gate 3 — Worker Foundation:** after U-03D and U-34 approval of shared job-token contract v1. Gate 3 may use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite.
 - **Gate 4 — Queue Integration:** after U-03C approval.
 - **Production hosting:** after U-03E approval; does not block local Gate 1.
 
-Every gate requires explicit human approval. Node 26 LTS and pnpm 12.27.0 are approved; Fastify, Playwright, and pg-boss remain proposals. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
+Every gate requires explicit human approval. Node 26 LTS, pnpm 12.27.0, and Fastify 5.12.9 are approved; Playwright and pg-boss remain proposals. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
 
 ## 8. Consistency review
 
@@ -163,10 +163,10 @@ Known limitations:
 - No deployment.
 - No external website automation.
 - No credential access.
-- No application implementation files.
+- No application implementation files were added during the Phase 0 documentation work; Gate 1 later added the foundation shell.
 - `answer.md` baseline preserved; prior remediation report remains.
-- Previous remediation committed at `0f03c0e`; current final consistency fixes remain uncommitted pending review.
+- Previous remediation committed at `0f03c0e`; Gate 1 committed and pushed at `8b48b81`.
 
 ## 10. Next step
 
-Review the technical audit. U-03A is approved; Gate 1 still requires separate explicit human authorization. No code or cloud changes should begin before that approval.
+Review the technical audit. Gate 1 is complete at `8b48b81`; U-03B is approved (Fastify 5.12.9). Next is separate explicit Gate 2 authorization. No Gate 2 implementation has started, and no code or cloud changes should begin before that authorization.

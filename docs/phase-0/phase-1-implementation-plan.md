@@ -6,11 +6,11 @@
 
 **Architecture:** A workspace monorepo with separate `web`, `api`, and `worker` runtimes, shared schemas/types, and a `supabase/` integration boundary. The API is the trusted authorization layer; the worker is a separate constrained runtime; the web app never holds server secrets.
 
-**Tech Stack:** Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0 workspace monorepo, React 19, Vite 6, TypeScript 5.8 strict, Tailwind CSS; Fastify (API), Playwright (worker), and pg-boss (queue) remain proposed.
+**Tech Stack:** Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0 workspace monorepo, React 19, Vite 6, TypeScript 5.8 strict, Tailwind CSS; Fastify 5.12.9 (API, approved U-03B); Playwright (worker) and pg-boss (queue) remain proposed.
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Gate 1 implemented (uncommitted; awaiting human review). Gates 2–4 not started. Gate 2 requires U-03B; Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
+**Status:** Gate 1 implemented, committed, and pushed (`8b48b81`). U-03B approved (Fastify 5.12.9); Gate 2 still requires separate explicit human authorization. Gates 2–4 not started. Gate 2 requires U-03B (approved); Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
 
 ---
 
@@ -20,17 +20,19 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 
 | Gate | Scope | Required decision | Allowed work | Not allowed |
 |---|---|---|---|---|
-| **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); separate Gate 1 authorization still required | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
-| **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests | **U-03B** (API framework) | API health/error/env/request-ID skeleton, auth principal/guards, redacted logging, API container | Product endpoints, schema, queue, browser automation |
-| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries | **U-03D** (worker runtime/hosting approach) **plus U-34 approved job-token contract v1** | Worker process/health, job-token verification, mock issuer/fixtures, container boundary, no automation | Real browser automation, external sites, queue integration |
+| **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); Gate 1 complete at `8b48b81` | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
+| **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests | **U-03B approved** (Fastify 5.12.9); separate Gate 2 authorization still required | API health/error/env/request-ID skeleton, auth principal/guards, API structured logging/redaction, API workspace/build/CI integration, API container | Product endpoints, schema, queue, worker or web changes, browser automation |
+| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries | **U-03D** (worker runtime/hosting approach) **plus U-34 approved job-token contract v1** | Worker process/health, job-token verification, worker logging/redaction, mock issuer/fixtures, container boundary, no automation | Real browser automation, external sites, queue integration |
 | **Gate 4 — Queue Integration** | Durable queue wiring | **U-03C** (queue technology) | Queue producer/consumer skeleton, idempotency/lease tests, no product jobs | Product AI/submission jobs, migrations, cloud resources |
 | **Production hosting** | Selecting/provisioning production hosts | **U-03E** (production hosting provider) | Production topology decision and provisioning approval | Provisioning production before approval; blocking local Gate 1 work |
 
-**Gate mapping to tasks:** Gate 1 = Tasks 1, 2, 3, 6, 8, 9, 10, 13. Gate 2 = Tasks 4, 7, 11, and the API container portion of Task 12. Gate 3 = Task 5, the job-token contract tests, and the worker container portion of Task 12. Gate 4 = Task 15. Task 14 is the final gate review after the approved gates. U-03E does not block local foundation work; it blocks production hosting.
+**Gate mapping to tasks:** Gate 1 = Tasks 1, 2, 3, 6, 8, 9, 10, 13. Gate 2 = Tasks 4, 7, 11 (API observability only), API workspace/build/CI integration, and the API container portion of Task 12. Gate 3 = Task 5 (including worker observability), the job-token contract tests, and the worker container portion of Task 12. Gate 4 = Task 15. Task 14 is the final gate review after the approved gates. U-03E does not block local foundation work; it blocks production hosting.
+
+Gate 2 workspace/build/CI integration includes updating `scripts/verify-workspace.mjs`, the root build/typecheck/test scripts as needed, and CI so `@formpilot/api` is included. No deployment is part of Gate 2.
 
 **Gate 3 dependency:** Gate 3 may proceed independently of Gate 2 **only after U-34 (shared job-token contract v1) is approved and frozen** and the worker uses a mock issuer/contract fixtures. End-to-end token issuance still requires Gate 2. If the contract cannot be stabilized independently, **Gate 2 is a prerequisite for Gate 3**.
 
-Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify, Playwright, and pg-boss remain **proposals** until their respective decisions are approved.
+Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify 5.12.9 is approved (U-03B / A-22). Playwright and pg-boss remain **proposals** until their respective decisions are approved.
 
 ## Gate 3 shared job-token contract (v1, proposed)
 
@@ -71,20 +73,20 @@ API and worker must consume the same versioned contract from `@formpilot/shared`
 | Runtime | Node.js 26 LTS (baseline 26.13.0) | **Approved (A-21)** | LTS; runtime policy 26.x; supports Vite/Fastify/Playwright | Pin exact baseline in project and CI |
 | Package manager | pnpm 12.27.0 workspace | **Approved (A-21)** | Strict dependency resolution, workspace efficiency | Exact pinning; commit lockfile; CI uses same version |
 | Frontend | React 19 + Vite + TypeScript | Existing direction | Fast SPA, strong typing | React 19 peer ranges; Vite 6 config |
-| API | Fastify | U-03B / P-21 | Fast, schema-friendly, Node-native | Smaller ecosystem than Express; plugin choices |
+| API | Fastify 5.12.9 | **Approved (U-03B / A-22)** | Fast, schema-friendly, Node-native | Smaller ecosystem than Express; plugin choices |
 | Worker | Separate Node.js + Playwright | U-03D | Real browser process, isolation, egress control | Cannot run in edge/serverless-only runtime; container required |
 | Queue | PostgreSQL + pg-boss | U-03C / P-22 | Fewer vendors; transactional with Postgres; retries/leases | Needs direct/session Postgres connection, not transaction pooler; queue tables must be service-only |
 | DB/Auth/Storage | Supabase | Approved direction | Managed Postgres/Auth/Storage/RLS | Region/DPA unresolved (U-08/U-25) |
 | Repository | pnpm workspace monorepo | **Approved (A-21)** | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
 
-Node 26 and pnpm 12.27.0 are approved. Fastify, Playwright, and pg-boss are proposals; none is approved by appearing in this plan.
+Node 26 and pnpm 12.27.0 are approved. Fastify 5.12.9 is approved (U-03B / A-22). Playwright and pg-boss are proposals; none is approved by appearing in this plan.
 
 ## Global Constraints
 
 - Node.js 26 LTS; baseline `26.13.0`; runtime policy `26.x`; pin exact version in project and CI configuration. `[Approved: A-21]`
 - pnpm `12.27.0`; pnpm workspace monorepo; commit lockfile; exact version pinning in project and CI. `[Approved: A-21]`
 - Project pinning: `.nvmrc = 26.13.0`, `engines.node = 26.x`, `packageManager = pnpm@12.27.0`. CI pinning: Node `26.13.0`, pnpm `12.27.0`.
-- Fastify API, Playwright worker, and pg-boss queue are proposals, not approvals. `[U-03B/U-03C/U-03D]`
+- Fastify 5.12.9 API approved (U-03B / A-22); Playwright worker and pg-boss queue remain proposals, not approvals. `[U-03C/U-03D]`
 - TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
 - No `VITE_` secret; server secrets only in server runtimes.
 - No product features, schema, migrations, SQL, or Supabase cloud calls in Phase 1.
@@ -232,15 +234,17 @@ formpilot/
 
 ---
 
-## Task 5 — Worker skeleton
+## Task 5 — Worker skeleton and observability
 
 **Files:**
 - Create: `apps/worker/src/main.ts`, `src/config/env.ts`, `src/runtime/health.ts`, `src/runtime/job-token.ts` (verification interface only)
+- Create: `apps/worker/src/observability/logger.ts`
 - Create: `apps/worker/Dockerfile`, `package.json`, `tsconfig.json`
-- Test: `apps/worker/src/job-token.test.ts`
+- Test: `apps/worker/src/job-token.test.ts`, `apps/worker/src/observability/logger.test.ts`
 
 **Interfaces:**
 - Produces: worker process with no queue consumer yet; health check.
+- Produces: worker structured logger with redaction and job correlation IDs.
 - Produces: `verifyJobToken(token): JobClaims` with `iss`, `aud`, `sub` (job ID), `jti`, `token_version`, `tenantId`, `customerId`, `applicationId`, `snapshotId`, `snapshotHash`, `integrationId`, `approvalRequestIds`, `approvalIds`, `jobType`, `scope`, `kid`, `expiresAt`.
 - Consumes: `@formpilot/shared` job-token contract, errors/env.
 
@@ -248,11 +252,12 @@ formpilot/
 - [ ] **Step 2:** Write failing tests for expired/mismatched/wrong-audience/wrong-issuer/unknown-kid/replayed tokens.
 - [ ] **Step 3:** Implement token verification against the shared contract and mock public keys.
 - [ ] **Step 4:** Add health process and container definition.
-- [ ] **Step 5:** Run tests/build; expect pass.
-- [ ] **Step 6:** Verify worker cannot import API internals or implement its own RBAC.
-- [ ] **Step 7:** Commit.
+- [ ] **Step 5:** Add worker structured logger with redaction and job correlation IDs.
+- [ ] **Step 6:** Run tests/build; expect pass.
+- [ ] **Step 7:** Verify worker cannot import API internals or implement its own RBAC.
+- [ ] **Step 8:** Commit.
 
-**Acceptance:** Worker builds; contract tests pass; tokens fail closed on bad issuer/audience/expiry/claims/kid; worker does not issue tokens or duplicate authorization policy. Worker runtime/hosting remains U-03D. If the contract is not frozen, Gate 2 is a prerequisite.
+**Acceptance:** Worker builds; contract tests pass; tokens fail closed on bad issuer/audience/expiry/claims/kid; worker logs redact tokens and PII; worker does not issue tokens or duplicate authorization policy. Worker runtime/hosting remains U-03D. If the contract is not frozen, Gate 2 is a prerequisite.
 
 ---
 
@@ -282,8 +287,9 @@ formpilot/
 
 **Files:**
 - Create: `apps/api/src/auth/principal.ts`, `src/auth/session.ts`, `src/auth/guards.ts`
-- Create: `apps/web/src/auth/session-placeholder.ts`
 - Test: `apps/api/src/auth/guards.test.ts`
+
+**Gate boundary:** Gate 2 is API-only. A web session placeholder is deferred to a later Web integration task or approved phase; Gate 2 must not modify `apps/web`.
 
 **Interfaces:**
 - Produces: `Principal = { type: 'staff'; userId; tenantId; role } | { type: 'customer'; userId; tenantId; customerId }`.
@@ -296,7 +302,7 @@ formpilot/
 - [ ] **Step 4:** Run tests; expect pass.
 - [ ] **Step 5:** Commit.
 
-**Acceptance:** Guard tests pass; no auth UI; no Supabase calls.
+**Acceptance:** Guard tests pass; no auth UI; no Supabase calls; no `apps/web` changes.
 
 **Review focus:** customer/staff confusion.
 
@@ -367,24 +373,25 @@ formpilot/
 
 ---
 
-## Task 11 — Observability baseline
+## Task 11 — API observability baseline
 
 **Files:**
 - Create: `apps/api/src/observability/logger.ts`, `src/observability/redact.ts`
-- Create: `apps/worker/src/observability/logger.ts`
-- Test: `redact.test.ts`
+- Test: `apps/api/src/observability/redact.test.ts`
 
 **Interfaces:**
-- Produces: structured logger with redaction of tokens, cookies, authorization headers, document content keys.
-- Produces: request/job correlation IDs.
+- Produces: API structured logger with redaction of tokens, cookies, authorization headers, document content keys.
+- Produces: API request correlation IDs.
 
-- [ ] **Step 1:** Write failing redaction tests for secrets/PII keys.
-- [ ] **Step 2:** Implement logger/redactor.
-- [ ] **Step 3:** Wire API/worker request IDs.
+**Gate boundary:** Worker observability is not a Gate 2 deliverable. The worker logger and job correlation IDs are part of Task 5 under Gate 3.
+
+- [ ] **Step 1:** Write failing API redaction tests for secrets/PII keys.
+- [ ] **Step 2:** Implement API logger/redactor.
+- [ ] **Step 3:** Wire API request IDs.
 - [ ] **Step 4:** Run tests; expect pass.
 - [ ] **Step 5:** Commit.
 
-**Acceptance:** Redaction tests pass; no secret in sample logs.
+**Acceptance:** API redaction tests pass; no secret in sample API logs. No `apps/worker` files are created by this task.
 
 ---
 
@@ -470,13 +477,13 @@ formpilot/
 
 ```text
 Gate 1: Task 1 → Task 2 → Task 3/6/8/9/10/13
-Gate 2 (after U-03B): Task 4 → Task 7 → Task 11 → API container (Task 12)
-Gate 3 (after U-03D + U-34 contract): Task 5 → worker container (Task 12)
+Gate 2 (U-03B approved): Task 4 → Task 7 → Task 11 (API observability only) → API container (Task 12)
+Gate 3 (after U-03D + U-34 contract): Task 5 (including worker observability) → worker container (Task 12)
 Gate 4 (after U-03C): Task 15
 Final: Task 14 after the approved gates
 ```
 
-Task 6 (Supabase config) can run after Task 1; it must not create SQL. Task 7 (auth boundary) can run after Task 2. Task 12 (containers) is split: API container in Gate 2, worker container in Gate 3. Gate 3 may use a mock token issuer until Gate 2 provides real issuance; otherwise Gate 2 is a prerequisite.
+Task 6 (Supabase config) can run after Task 1; it must not create SQL. Task 7 (auth boundary) can run after Task 2 and is API-only. Task 12 (containers) is split: API container in Gate 2, worker container in Gate 3. Gate 3 may use a mock token issuer until Gate 2 provides real issuance; otherwise Gate 2 is a prerequisite.
 
 ## Phase 1 exit criteria
 
@@ -484,7 +491,9 @@ Task 6 (Supabase config) can run after Task 1; it must not create SQL. Task 7 (a
 - CI required checks green; secret scan clean.
 - Web bundle contains no server-only variables.
 - API fails fast on missing env (Gate 2).
+- API logging/redaction tests pass (Gate 2).
 - Worker cannot import API internals and has no automation (Gate 3).
+- Worker logging/redaction tests pass (Gate 3).
 - Job-token contract tests fail closed on bad issuer/audience/expiry/claims/kid (Gate 3).
 - Queue skeleton has no product jobs (Gate 4).
 - No SQL, migrations, Supabase cloud calls, or deployments occurred.
@@ -499,13 +508,15 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 | Risk | Mitigation |
 |---|---|
-| Package manager/hosting not decided | Node/pnpm approved (A-21); U-03B–E are decision gates; use Fastify/pg-boss only if approved |
+| Package manager/hosting not decided | Node/pnpm/Fastify approved (A-21/A-22); U-03C–E are decision gates; use pg-boss/Playwright only if approved |
 | Overbuilding the scaffold | Limit to health/shell/contracts; no product features |
 | Secret leakage | Bundle checks, env schema, CI |
 | Monorepo tooling churn | Pin versions and lockfile |
 | CI green but untested | Required checks; deliberate failure test |
 | Hosting choice forces rework | Keep API/worker container-portable |
 
-## No implementation claim
+## Current implementation status
 
-This plan is not started. No files, packages, or infrastructure exist beyond this document.
+Gate 1 is implemented, committed, and pushed at `8b48b81dc13b6d25f365c72ef27e2c2c5392e2ca`. Gate 1 CI and Security workflows passed. U-03B is approved as Fastify `5.12.9` under A-22. Gate 2 is planned but not authorized or started. U-03C, U-03D, U-03E, and U-34 remain unresolved.
+
+No API, worker, queue, database schema, SQL, Supabase cloud, authentication, AI, or browser automation implementation exists. Historical Gate 1 implementation evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.

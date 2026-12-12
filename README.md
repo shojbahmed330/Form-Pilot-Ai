@@ -6,7 +6,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 
 ## Current status
 
-**Phase 1 Gate 1 foundation implemented locally.** Final audit remediation is complete locally; changes remain uncommitted and unpushed for human review. The repository now has:
+**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`).** U-03B is approved (Fastify 5.12.9); Gate 2 has not started and still requires separate explicit authorization. The repository now has:
 
 - A pnpm workspace monorepo.
 - Node.js `26.13.0` / runtime policy `26.x`.
@@ -14,7 +14,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 - A minimal React + Vite + TypeScript web shell.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** API, worker, queue, database schema, SQL migrations, RLS, Supabase integration, authentication, AI provider integration, browser automation, product screens, or deployment. Gates 2–4 remain unauthorized. U-03B–E and U-34 remain unresolved.
+**Not implemented:** API, worker, queue, database schema, SQL migrations, RLS, Supabase integration, authentication, AI provider integration, browser automation, product screens, or deployment. Gates 2–4 remain unauthorized. U-03C–E and U-34 remain unresolved; U-03B is approved.
 
 Do not treat planning documents as evidence of runtime security testing.
 
@@ -59,6 +59,8 @@ Approved toolchain (A-21):
 - Node.js `26.13.0` (policy `26.x`)
 - pnpm `12.27.0`
 - pnpm workspace monorepo
+
+Approved API framework (U-03B / A-22): Fastify `5.12.9`. No API package, dependency, or implementation exists yet.
 
 ```bash
 pnpm install --frozen-lockfile
