@@ -787,3 +787,88 @@ Next:
 2. Persist the six Phase 0 documents under `docs/phase-0/` (documentation only).
 3. Produce the remaining Phase 0 deliverables, including the Phase 1 implementation plan and the unresolved-decision register.
 4. Stop again for approval before creating any application code, schema, or Supabase resource.
+
+---
+
+# Phase 0 Technical Audit Remediation Report
+
+**Date:** 2026-12-12
+**Baseline commit:** `b3ac53b049f8f8650974cba24e7c483ed955e43a`
+**Documentation remediation commit:** `4e49b4f6c36040a0817635f8cc0b0cddd78e0121`
+**Push status:** Pushed to `shojbahmed330/Form-Pilot-Ai` `main` after validation.
+**Scope:** Documentation only. The original v0.2 baseline above is preserved unchanged.
+
+## What changed and why
+
+The Phase 0 set had internal inconsistencies that would have made Phase 1 unsafe to start:
+
+1. **Approval binding was incomplete.** Snapshots lacked explicit `customer_id`/`integration_id`, approvals lacked `approval_request_id`, and custom-form behavior was undefined. Corrected with explicit columns, composite FKs/transactional validation, single-use approval requests, integration binding, and invalidation on any data or integration change.
+2. **Service delivery was conflated with consent.** `service_access` was a consent purpose. Corrected by removing it, adding `service_agreements` as separate contract evidence, and documenting a legal-basis matrix. Legal conclusions remain unresolved.
+3. **Document lifecycle states did not match enums.** Corrected by splitting per-version `document_processing_status` from per-document `document_retention_status`, with transitions and failure handling.
+4. **Application/job states were missing from enums.** Added `needs_review` to `application_status`; job retry returns to `queued`; submission-attempt state remains separate.
+5. **U-03 was too broad.** Split into U-03A (Node/package manager), U-03B (API framework), U-03C (queue), U-03D (worker runtime/hosting), and U-03E (production hosting).
+6. **RLS/role contradictions existed.** Fixed organization settings (Owner/Admin), assignment visibility (Owner/Admin or the assigned member), customer creation via controlled RPC, and customer portal organization visibility.
+7. **Duplicate/missing entities and permissions.** Removed the duplicate `application_annotations` row; added service-agreement RLS/API/role coverage; defined internal annotation persistence.
+
+## Findings resolved
+
+- **Critical:** approval/snapshot/integration binding; contract-vs-consent conflation.
+- **High:** document state/enum mismatch; application/job state mismatch; missing service-agreement model; U-03 bundling; RLS/role contradictions; README/package-manager contradiction.
+- **Medium:** duplicate annotation entity; untyped approval request status; customer organization overexposure; missing annotation persistence; threat controls lagging; tooling compatibility undocumented.
+- **Low:** inconsistent integration field naming; duplicated tooling recommendations; outdated README links.
+
+Full findings, corrections, and evidence: `docs/phase-0/phase-0-technical-audit.md`.
+
+## What remains unresolved
+
+- **U-01:** exact 2–3 external sites and ToS.
+- **U-02:** AI provider/model/region/retention/DPA.
+- **U-03A–E:** Node/package manager, API framework, queue, worker runtime, production hosting.
+- **U-04:** customer identity verification.
+- **U-05/U-06:** assisted consent and guardian/minor process.
+- **U-07/U-08:** retention/legal hold and controller/processor/DPAs.
+- **U-16:** solo-operator review.
+- **U-17:** approval expiry.
+- **U-19/U-23:** file limits and submission evidence retention.
+- **U-31:** consent validity.
+- **U-33:** service agreement template/versioning and document-storage legal basis.
+
+## Decisions requiring approval
+
+- U-03A–E, especially Node 24 LTS + pnpm 10, Fastify, pg-boss, separate Playwright runtime, and production hosting.
+- U-33 service-agreement template and document-storage legal basis.
+- U-16 solo-operator review policy.
+- U-17 approval expiry duration.
+- U-01 external site selection and U-02 AI provider selection.
+
+No recommendation is an approval.
+
+## Validation results
+
+| Check | Result |
+|---|---|
+| Original 19 Phase 0 documents | 19/19 present; 20 total including the audit |
+| ERD/data dictionary/RLS table sets | 32/32/32; no differences |
+| Duplicate entity catalog rows | 0 |
+| Relative Markdown links | 0 broken |
+| Application/job state alignment | `needs_review` present; job retry uses `queued` |
+| Document state alignment | All processing/retention states present in enums |
+| Approval binding markers | `approval_request_id`, `customer_id`, `integration_id`, single-use, custom-form behavior documented |
+| Consent separation | `service_access` only in explanatory/audit text; not in the enum |
+| README/package manager | pnpm provisional; no standalone `npm install`; no app-exists claim |
+| Secret/PII pattern scan | 0 hits on changed Markdown |
+| Implementation files changed | 0 (no `.ts`, `.tsx`, `.js`, `.json`, `.sql`) |
+| `package.json` changed | No |
+| `git diff --check` | No whitespace errors; CRLF warnings only |
+| Build/typecheck/tests | Not run; no application exists |
+| Supabase/cloud/deployment | Not accessed |
+
+**Limitation:** This is static documentation validation, not runtime testing, penetration testing, or legal review.
+
+## Phase 1 readiness
+
+**Conditionally ready.** Phase 1 may start after this remediation is reviewed, U-03A is decided, and Phase 1 remains foundation-only. It is **blocked** from Phase 2 schema work and production until the database and legal decisions progress.
+
+## Work not performed
+
+No application code, SQL, migrations, schema, package installation, `package.json` change, Supabase/cloud access, deployment, external automation, credential access, build, typecheck, runtime test, or penetration test was performed. Existing audit reports were not modified; this section was appended without rewriting the v0.2 baseline.
