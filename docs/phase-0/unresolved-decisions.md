@@ -42,6 +42,8 @@
 | A-20 | Idempotent submission | Approved |
 | A-21 | Node.js 26 LTS (baseline 26.13.0, runtime policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact version pinning in project and CI configuration | Approved |
 | A-22 | U-03B approved: Fastify 5.12.9 API framework on Node.js 26.13.0 / pnpm 12.27.0 | Approved |
+| A-23 | U-03D approved: Node.js 26.13.0 worker runtime; one `apps/worker` package with separate AI and Browser Worker entrypoints; API-mediated state changes; no application DB/service-role credentials; mock identity/queue in Gate 3; Playwright deferred | Approved |
+| A-24 | U-34 approved: EdDSA/Ed25519 job-token contract v1 with 300-second TTL, 30-second skew, claim-time issuance, `jti`/worker/lease binding, and per-job-type claims; submission approvals only for `submit` | Approved |
 
 ## 3. Proposed (awaiting approval)
 
@@ -72,7 +74,6 @@
 | U-01 | Exact 2–3 external sites/form families | Module B cannot be specified or tested without them | Candidate sites; ToS review; technical feasibility | Phase 7–10 | Product + legal |
 | U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
 | U-03C | Queue technology | Durable AI/submission jobs | pg-boss on Postgres (proposed), SQS, BullMQ/Redis | Phase 1/10 | Engineering |
-| U-03D | Worker runtime and hosting | Playwright isolation and egress control | Fly Machines, Render worker, AWS ECS, GCP Cloud Run Jobs | Phase 1/10 | Engineering + security |
 | U-03E | Production hosting provider | Frontend/API/worker deployment and region | Vercel/Cloudflare + Fly/Render/AWS/GCP | Phase 1/12 | Engineering + legal |
 | U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
 | U-05 | Assisted consent evidence/witness standard | Prevents forged consent; supports low-digital customers | Single staff + signed form; two staff; OTP; none | Phase 5 | Legal + product |
@@ -104,7 +105,6 @@
 | U-31 | Consent validity periods per purpose | Stale consent vs friction | Per-purpose duration; re-consent triggers | Phase 5 | Legal + product |
 | U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
 | U-33 | Service agreement template/versioning and document-storage legal basis | Contract vs consent; legal sufficiency | Contract for service; document storage contract or separate consent | Phase 2–5 | Legal |
-| U-34 | Shared job-token contract v1 approval | Gate 3 API/worker boundary | Approve/freeze contract; otherwise Gate 2 is a prerequisite | Phase 1 Gate 3 | Security + engineering |
 
 ## 5. Deferred
 
@@ -114,6 +114,7 @@
 | QR workflow | Deferred |
 | Open-web automation | Deferred |
 | Unlimited integrations | Deferred |
+| Playwright 1.66.0 browser automation | Deferred |
 | Multiple AI providers | Deferred |
 | Enterprise analytics | Deferred |
 | Marketplace | Deferred |
@@ -137,12 +138,12 @@ For each decision:
 Phase 1 is staged. Each gate needs explicit human approval.
 
 - **Gate 1 — Repository/Toolchain:** complete at commit `8b48b81`; U-03A is **Approved**. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
-- **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 API foundation is implemented locally and uncommitted. Review/commit authorization is pending. API skeleton, foundational tests, and API workspace/build/CI integration only.
-- **Gate 3 — Worker Foundation:** requires **U-03D** (worker runtime/hosting approach) and **U-34** (approved/frozen shared job-token contract v1). May use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite. Isolated worker skeleton and security boundaries only.
+- **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 is complete and committed at `d89c64c`. API skeleton, foundational tests, and API workspace/build/CI integration are implemented.
+- **Gate 3 — Worker Foundation:** U-03D and U-34 are **Approved**; Gate 3 still requires separate explicit human authorization. May use mock worker identity, mock issuer, and a mock/in-memory queue adapter; worker skeleton and security boundaries only. Playwright/browser launch, real queue, AI provider calls, and external sites remain out of scope.
 - **Gate 4 — Queue Integration:** requires **U-03C** (queue technology). Queue work waits for approval.
 - **Production hosting:** requires **U-03E**; does not block local Gate 1 work.
 
-Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A and U-03B are approved; U-03C–E and U-34 remain unresolved. Proposed technologies are not approved by appearing in the plan.
+Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A, U-03B, U-03D, and U-34 are approved; U-03C and U-03E remain unresolved. Proposed technologies are not approved by appearing in the plan.
 
 ## 8. Explicit non-decisions
 
@@ -179,3 +180,79 @@ This register does not approve:
 **Caveats:** Fastify's public LTS table still lists Node 20/22 for v5, but v5.12.9 CI includes Node 26; add a Node `26.13.0` smoke test. No Fastify dependency is installed and no API code exists. Gate 2 still requires separate explicit human authorization.
 
 **Source review:** 2026-12-13 `GATE_2_ARCHITECTURE_DECISION_REVIEW.md` (response-only; not committed to the repository).
+
+---
+
+## 10. U-03D approval record
+
+| Field | Value |
+|---|---|
+| Decision ID | U-03D |
+| Approved baseline | A-23 |
+| Subject | Worker runtime and isolation model |
+| Runtime | Node.js `26.13.0` |
+| Package shape | One `apps/worker` package with separate AI Worker and Browser Worker entrypoints/containers |
+| Approval status | Human approved |
+| Approval date | 2026-12-13 |
+
+**Approved scope:**
+
+- AI Worker must not include browser automation.
+- Browser Worker must not receive AI provider credentials.
+- Neither worker receives application database or Supabase service-role credentials.
+- Worker state changes are API-mediated.
+- Gate 3 uses a mock `WorkerIdentityResolver`.
+- Gate 3 uses mock claim/lease services and a mock/in-memory queue adapter.
+- No real queue integration in Gate 3.
+- Initial Browser Worker concurrency target: one job per container.
+- Worker logging uses a minimal safe logger with recursive redaction; no direct Pino dependency is approved.
+- Graceful shutdown, lease handling, job-scoped temporary files, resource limits, and worker health are part of the Gate 3 foundation.
+
+**Deferred:** Playwright `1.66.0`, `@playwright/test`, browser launch, external-site automation, production worker identity, real queue, AI provider calls, and production hosting.
+
+**Caveats:** Gate 3 implementation is not yet authorized. Production identity and hosting remain unresolved. Playwright must not be installed until separately approved.
+
+**Source review:** 2026-12-13 Gate 3 architecture review (response-only; not committed to the repository).
+
+---
+
+## 11. U-34 approval record
+
+| Field | Value |
+|---|---|
+| Decision ID | U-34 |
+| Approved baseline | A-24 |
+| Subject | Shared job-token contract v1 |
+| Signing | EdDSA using Ed25519 only |
+| Issuer / audience | `formpilot-api` / `formpilot-worker` |
+| Token version | `1` |
+| Approval status | Human approved |
+| Approval date | 2026-12-13 |
+
+**Header:** `alg=EdDSA`, `typ=JWT`, `kid` = RFC 7638 JWK thumbprint.
+
+**Claim matrix:**
+
+| Claim | `ai_extract` | `ai_map` | `submit` |
+|---|---|---|---|
+| `iss`, `aud`, `sub`, `jti`, `iat`, `nbf`, `exp`, `token_version` | Required | Required | Required |
+| `tenant_id`, `customer_id`, `application_id` | Required | Required | Required |
+| `job_type`, `scope`, `attempt`, `worker_id`, `lease_id`, `worker_pool` | Required | Required | Required |
+| `document_version_ids` | Required | Optional | Absent |
+| `form_template_version_id` | Absent | Required | Absent |
+| `snapshot_id`, `snapshot_hash` | Absent | Absent | Required |
+| `integration_id` | Absent | Absent | Required, non-null |
+| `approval_request_ids` | Absent | Absent | Required; exactly two |
+| `approval_ids` | Absent | Absent | Required; exactly two |
+
+**Timing and replay:** 300-second default lifetime; 30-second clock skew; 15-minute maximum; heartbeat refresh issues a new `jti`; track `jti` hashes, job ID, attempt, worker ID, lease ID, expiry, and revocation state. Reject expired, revoked, superseded, replayed, or lease-mismatched tokens.
+
+**Issuance and authorization:** claim-time issuance only; never place a signed token in a queue payload; worker identity and lease ownership must be verified; API/database state revalidation remains authoritative; never log raw tokens or place them in URLs, browser storage, logs, or error responses.
+
+**Key management:** Ed25519 asymmetric key pair; private key remains in the API secret-management boundary; public JWKS; proposed 90-day rotation with overlap; unknown `kid` fails closed; emergency rotation can revoke the old key.
+
+**Per-job-type distinctions:** AI jobs must not contain submission snapshot, integration, or approval claims. `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly one internal-review and one customer approval, revalidated against authoritative database state.
+
+**Not approved by U-34:** token signing/verification implementation, `jose` installation, API internal worker endpoints, production key storage, and production worker identity integration. Gate 3 implementation still requires separate authorization.
+
+**Source review:** 2026-12-13 Gate 3 architecture review (response-only; not committed to the repository).

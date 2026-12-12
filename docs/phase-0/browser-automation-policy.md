@@ -1,10 +1,12 @@
 # FormPilot AI — Browser Automation Policy
 
-**Status:** Proposed; external sites unresolved (U-01)
-**Version:** 1.0
-**Last updated:** 2026-12-12
+**Status:** Proposed; external sites unresolved (U-01). U-03D worker runtime approved; Playwright `1.66.0` deferred; no browser automation authorized.
+**Version:** 1.1
+**Last updated:** 2026-12-13
 **Related:** ADR-008, ADR-013, `human-approval-workflow.md`, `threat-model.md`
 **Implementation state:** No worker, integration, or automation exists.
+
+> **Status update (2026-12-13):** U-03D approves the worker runtime and isolation model. Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. Historical policy text below remains unchanged.
 
 ---
 
@@ -206,7 +208,7 @@ No test may use a real customer account or real documents.
 ## 16. Unresolved
 
 - U-01 selected sites and ToS.
-- U-03D worker hosting/runtime.
+- Playwright `1.66.0` and `@playwright/test` (deferred; not approved).
 - U-23 submission evidence retention.
 - Credential storage (deferred; default no).
 - Human handoff UX for OTP/CAPTCHA.

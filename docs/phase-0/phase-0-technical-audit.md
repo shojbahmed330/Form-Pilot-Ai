@@ -1,13 +1,13 @@
 # FormPilot AI — Phase 0 Technical Audit and Remediation
 
-**Status:** Documentation remediation complete; Phase 1 Gate 1 implemented; Gate 2 API foundation implemented locally (uncommitted)
+**Status:** Documentation remediation complete; Phase 1 Gate 1 and Gate 2 implemented; Gate 3 approved architecture, not started
 
-> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`. Gate 2 API foundation is implemented locally and uncommitted; review/commit authorization is pending. U-03B is approved (Fastify 5.12.9). Gate 3 and Gate 4 remain unauthorized. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and §14.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`. Gate 2 CI and Security passed. U-03B, U-03D, and U-34 are approved. Gate 3 is planned but not started and requires separate explicit authorization. U-03C and U-03E remain unresolved; Playwright is deferred. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and later decision records.
 **Version:** 1.0
 **Date:** 2026-12-12
 **Baseline commit:** `b3ac53b049f8f8650974cba24e7c483ed955e43a`
 **Scope:** `docs/phase-0/`, `README.md`, and the appended remediation report in `answer.md`
-**Implementation state:** Gate 1 and Gate 2 API foundations exist; no worker, queue, SQL, schema, Supabase cloud, authentication login flow, AI, or browser automation exists.
+**Implementation state:** Gate 1 and Gate 2 foundations exist; no worker, queue, SQL, schema, Supabase cloud, authentication login flow, AI, or browser automation exists.
 
 ---
 
@@ -416,3 +416,46 @@ U-03A is removed from the unresolved register and recorded as A-21. U-03B (API f
 **Caveats:** Fastify's public LTS table still lists Node 20/22 for v5, but v5.12.9 CI includes Node 26; add a Node `26.13.0` smoke test. No Fastify dependency is installed and no API code exists. Gate 2 still requires separate explicit human authorization.
 
 U-03B is removed from the unresolved register and recorded as A-22 and ADR-018. U-03C (queue), U-03D (worker runtime/hosting), U-03E (production hosting), and U-34 (job-token contract) remain unresolved. This record supersedes the 2026-12-12 statements above that U-03B was unresolved; those historical statements are preserved.
+
+## 15. U-03D decision record — 2026-12-13
+
+**Status:** Approved by the user.
+
+| Field | Approved value |
+|---|---|
+| Decision ID | U-03D |
+| Approved baseline | A-23 |
+| Subject | Worker runtime and isolation model |
+| Runtime | Node.js `26.13.0` |
+| Package shape | One `apps/worker` package with separate AI Worker and Browser Worker entrypoints/containers |
+| Approval date | 2026-12-13 |
+
+**Approved scope:** AI Worker has no browser automation; Browser Worker has no AI provider credentials; neither worker has application DB or Supabase service-role credentials; state changes are API-mediated; Gate 3 uses mock worker identity, mock claim/lease, and mock/in-memory queue; initial Browser Worker concurrency is one job per container; worker logging uses a minimal safe logger with recursive redaction; graceful shutdown, lease handling, job-scoped temp files, resource limits, and health are part of Gate 3.
+
+**Deferred:** Playwright `1.66.0`, `@playwright/test`, browser launch, external-site automation, production worker identity, real queue, AI provider calls, and production hosting.
+
+**Caveats:** Gate 3 implementation is not yet authorized. Production identity and hosting remain unresolved. Playwright must not be installed until separately approved.
+
+U-03D is removed from the unresolved register and recorded as A-23 and ADR-019. U-03C (queue) and U-03E (production hosting) remain unresolved. This record supersedes the 2026-12-12 statements above that U-03D was unresolved; those historical statements are preserved.
+
+## 16. U-34 decision record — 2026-12-13
+
+**Status:** Approved by the user.
+
+| Field | Approved value |
+|---|---|
+| Decision ID | U-34 |
+| Approved baseline | A-24 |
+| Subject | Shared job-token contract v1 |
+| Signing | EdDSA using Ed25519 only |
+| Issuer / audience | `formpilot-api` / `formpilot-worker` |
+| Token version | `1` |
+| Approval date | 2026-12-13 |
+
+**Approved contract:** EdDSA/Ed25519 JWT; `kid` is the RFC 7638 JWK thumbprint; default lifetime 300 seconds; 30-second clock skew; maximum 15 minutes; claim-time issuance; no signed token in queue payloads; `jti` hashes tracked with job ID, attempt, worker ID, lease ID, expiry, and revocation state; reject expired, revoked, superseded, replayed, or lease-mismatched tokens; public JWKS with proposed 90-day overlapping rotation; unknown `kid` fails closed; API/database state revalidation remains authoritative; raw tokens are never logged or placed in URLs, queue payloads, browser storage, logs, or error responses.
+
+**Per-job-type matrix:** `ai_extract` requires `document_version_ids`; `ai_map` requires `form_template_version_id` and may include document references; neither AI job contains submission snapshot, integration, or approval claims. `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly one internal-review and one customer approval, revalidated against database state.
+
+**Not approved by U-34:** token signing/verification implementation, `jose` installation, API internal worker endpoints, production key storage, and production worker identity integration. Gate 3 implementation still requires separate authorization.
+
+U-34 is removed from the unresolved register and recorded as A-24 and ADR-020. This record supersedes the 2026-12-12 statements above that U-34 was unresolved; those historical statements are preserved.

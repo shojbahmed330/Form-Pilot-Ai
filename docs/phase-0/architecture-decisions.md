@@ -43,6 +43,8 @@
 | A-20 | Idempotent submission processing |
 | A-21 | Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact version pinning in project and CI |
 | A-22 | U-03B approved: Fastify 5.12.9 API framework on Node.js 26.13.0 / pnpm 12.27.0 |
+| A-23 | U-03D approved: Node.js 26.13.0 worker runtime; one `apps/worker` package with separate AI and Browser Worker entrypoints; API-mediated state changes; no application DB/service-role credentials; mock identity/queue in Gate 3; Playwright deferred |
+| A-24 | U-34 approved: EdDSA/Ed25519 job-token contract v1 with 300-second TTL, 30-second skew, claim-time issuance, `jti`/worker/lease binding, and per-job-type claims; submission approvals only for `submit` |
 
 ## 3. Architecture decision records
 
@@ -103,6 +105,8 @@
 **Decision:** AI runs in a trusted service/worker with no browser access. Browser automation runs in a separate worker with a scoped job token and allowlisted integrations.
 **Consequences:** Two runtimes; no shared credentials; job boundaries enforce least privilege.
 
+> **Status update (2026-12-13):** U-03D/A-23 approves the separate AI and Browser Worker runtimes; Playwright remains deferred.
+
 ### ADR-009 — Durable queue with idempotency
 
 **Status:** Approved outcome (A-20); queue vendor Unresolved (U-03C)
@@ -145,14 +149,16 @@
 **Decision:** A pnpm workspace monorepo with shared packages and `supabase/`; the exact `apps/web`, `apps/api`, `apps/worker` split remains proposed.
 **Consequences:** Shared types/schemas; exact Node/pnpm pinning; independent deployment remains to be approved.
 
+> **Status update (2026-12-13):** U-03D/A-23 approves one `apps/worker` package with separate AI and Browser Worker entrypoints; the broader P-11 independent deployment split remains proposed.
+
 ### ADR-015 — Hosting and vendor selection
 
-**Status:** Unresolved (U-03C queue, U-03D worker runtime/hosting, U-03E production hosting; U-34 token contract); API framework approved (U-03B / A-22)
+**Status:** Unresolved (U-03C queue, U-03E production hosting); API framework approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract approved (U-34 / A-24)
 **Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
 **Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
 **Consequences:** Phase 1 Gate 1 can scaffold after separate authorization; production topology remains blocked.
 
-> **Status update (2026-12-13):** Gate 1 is complete at `8b48b81`. The “can scaffold after separate authorization” consequence above is historical as of 2026-12-12; production topology remains blocked.
+> **Status update (2026-12-13):** Gate 1 is complete at `8b48b81`. The “can scaffold after separate authorization” consequence above is historical as of 2026-12-12; production topology remains blocked. U-03D and U-34 are now approved; Playwright remains deferred; U-03C queue and U-03E production hosting remain unresolved.
 
 ### ADR-017 — Approved Node.js and pnpm baseline
 
@@ -179,6 +185,25 @@
 **Consequences:** Gate 2 may scaffold the API only after separate explicit Gate 2 authorization. The approval covers the framework version only. Plugins, additional packages, OpenAPI generation, rate-limit values/storage, authentication implementation, database integration, Supabase cloud resources, and product endpoints remain proposals or unresolved implementation details until separately reviewed.
 **Caveats:** Fastify's public LTS table still lists Node 20/22 for v5, but Fastify v5.12.9 CI includes Node 26; add a Node `26.13.0` smoke test. No Fastify dependency is installed and no API code exists.
 
+> **Status update (2026-12-13):** Gate 2 API foundation is implemented and committed at `d89c64c`. The “no Fastify dependency/API code” caveat above is historical.
+
+### ADR-019 — Approved worker runtime and isolation model
+
+**Status:** Approved (U-03D / A-23), 2026-12-13
+**Context:** Gate 3 requires an isolated worker runtime without prematurely introducing browser automation, AI provider calls, real queue integration, or production credentials.
+**Decision:** Node.js `26.13.0`; one `apps/worker` package with separate AI Worker and Browser Worker entrypoints/containers. AI Worker has no browser automation. Browser Worker has no AI provider credentials. Neither worker receives application database or Supabase service-role credentials; state changes are API-mediated. Gate 3 uses a mock `WorkerIdentityResolver`, mock claim/lease services, and a mock/in-memory queue adapter. Initial Browser Worker concurrency is one job per container. Worker logging uses a minimal safe logger with recursive redaction. Graceful shutdown, lease handling, job-scoped temporary files, resource limits, and worker health are part of the foundation.
+**Consequences:** Gate 3 can build the worker skeleton and security boundaries without Playwright, a real queue, AI provider calls, or external-site automation. Production identity, real queue integration, browser launch, AI integration, and hosting remain later approvals.
+**Caveats:** Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. U-03C queue and U-03E production hosting remain unresolved. Gate 3 implementation still requires separate explicit authorization.
+
+### ADR-020 — Approved shared job-token contract v1
+
+**Status:** Approved (U-34 / A-24), 2026-12-13
+**Context:** Gate 3 needs a frozen API-to-worker authorization contract that binds jobs, tenants, workers, leases, and job-type-specific evidence without treating the token as authorization by itself.
+**Decision:** EdDSA using Ed25519 only; JWT; `kid` is the RFC 7638 JWK thumbprint; `iss=formpilot-api`; `aud=formpilot-worker`; `token_version=1`. Claims: `iss`, `aud`, `sub`, `jti`, `iat`, `nbf`, `exp`, `token_version`, `tenant_id`, `customer_id`, `application_id`, `job_type`, `scope`, `attempt`, `worker_id`, `lease_id`, `worker_pool`. Default lifetime 300 seconds; 30-second clock skew; 15-minute maximum; heartbeat refresh issues a new `jti`. Token issuance occurs at claim time only; no signed token in queue payloads. Track `jti` hashes, job ID, attempt, worker ID, lease ID, expiry, and revocation state. Reject expired, revoked, superseded, replayed, or lease-mismatched tokens. Ed25519 private key remains in the API secret-management boundary; public JWKS; proposed 90-day rotation with overlap; unknown `kid` fails closed; emergency rotation can revoke the old key. A valid token is not sufficient authorization; API/database state revalidation remains authoritative. Never log raw tokens or place them in URLs, queue payloads, browser storage, logs, or error responses.
+**Per-job-type matrix:** `ai_extract` requires `document_version_ids`; `ai_map` requires `form_template_version_id` and may include document version references; neither AI job may contain submission snapshot, integration, or approval claims. `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly two approval IDs—one internal-review and one customer—revalidated against authoritative database state.
+**Consequences:** Gate 3 can verify tokens with `jose@6.3.1` and mock issuer/fixtures. End-to-end token issuance requires a separately authorized API extension; the Gate 2 API currently has no internal worker endpoints. Contract changes require a new approved contract version.
+**Caveats:** Production key storage, rotation operations, worker identity integration, and API internal endpoints are not implemented. The 90-day rotation interval is proposed, not operationally validated.
+
 ## 4. Corrections to v0.2
 
 | ID | Correction | Reason |
@@ -200,12 +225,14 @@
 | C-15 | U-03 split into U-03A-E | Makes Phase 1 decisions actionable |
 | C-16 | U-03A approved: Node 26 LTS (26.13.0 policy 26.x), pnpm 12.27.0, pnpm workspace, exact pinning | Records approved toolchain; Gate 1 still unauthorized |
 | C-17 | U-03B approved: Fastify 5.12.9 API framework; Gate 2 still requires separate authorization | Records approved framework; plugin/product/database details remain unresolved |
+| C-18 | U-03D approved: worker runtime and isolation model; Playwright deferred | Records approved worker boundary; queue, AI, browser automation, and production hosting remain unresolved |
+| C-19 | U-34 approved: EdDSA job-token contract v1 | Records approved token contract; key management and production identity remain implementation details |
 
 > **Status update (2026-12-13):** C-16 records the U-03A approval as of 2026-12-12. Gate 1 is now complete at `8b48b81`; the “still unauthorized” wording is historical.
 
 ## 5. Deferred decisions
 
-Billing, QR workflows, open-web automation, multiple AI providers, marketplace, enterprise analytics, native mobile apps, white-label branding.
+Billing, QR workflows, open-web automation, Playwright `1.66.0`, multiple AI providers, marketplace, enterprise analytics, native mobile apps, white-label branding.
 
 ## 6. Consequences and open dependencies
 

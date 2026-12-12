@@ -1,7 +1,7 @@
 # FormPilot AI — Hosting and Environment Decision
 
-**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B approved (Fastify 5.12.9); U-03C–E and U-34 unresolved. Options and proposed baseline only.
-**Version:** 1.3
+**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B approved (Fastify 5.12.9); U-03D approved (worker runtime/isolation); U-34 approved (job-token contract v1); U-03C queue and U-03E production hosting unresolved; Playwright deferred. Options and proposed baseline only.
+**Version:** 1.4
 **Last updated:** 2026-12-13
 **Implementation state:** No hosting, environment, or deployment exists.
 
@@ -78,7 +78,7 @@ Select the hosting and runtime for:
 | Storage | Private buckets; signed URLs |
 | Local dev | Supabase CLI + Docker |
 
-## 4. Baseline (U-03A and U-03B approved; other layers proposed)
+## 4. Baseline (U-03A, U-03B, U-03D, and U-34 approved; other layers proposed)
 
 | Layer | Proposal | Reason |
 |---|---|---|
@@ -86,7 +86,7 @@ Select the hosting and runtime for:
 | Package manager | pnpm 12.27.0 workspace | **Approved (A-21)**; pnpm workspace monorepo |
 | Frontend | Vercel or Cloudflare Pages | Fast previews, CDN, low ops |
 | API | Fastify 5.12.9 on Fly.io or Render container | **Framework approved (U-03B / A-22)**; host unresolved (U-03E); simple, regional, supports Node |
-| Worker | Fly Machines or Render worker container with Playwright | Playwright needs a real runtime |
+| Worker | Separate Node.js AI and Browser Worker containers | **Runtime approved (U-03D / A-23)**; Playwright deferred; host unresolved (U-03E) |
 | Queue | pg-boss in Supabase Postgres (MVP) | Fewer vendors, transactional with DB |
 | DB/Auth/Storage | Supabase Cloud, one primary region | Integrated platform |
 | Email | Transactional provider (e.g. Resend/Postmark/SES) | Deliverability; DPA review |
@@ -98,7 +98,7 @@ Select the hosting and runtime for:
 
 - **Node 26 + Fastify 5.12.9:** Fastify v5.12.9 CI tests Node 26; the public LTS table still lists Node 20/22 for v5. Pin Node 26.13.0 in CI and add a smoke test.
 - **pg-boss:** needs a direct/session Postgres connection, not a transaction pooler; queue tables must be service-only and excluded from client RLS access.
-- **Playwright:** cannot run in Supabase Edge Functions or serverless-only runtimes; needs a container with browser dependencies and controlled egress.
+- **Playwright:** deferred; not approved or installed. The worker runtime is approved, but browser automation requires separate approval. Playwright cannot run in Supabase Edge Functions or serverless-only runtimes; a container with browser dependencies and controlled egress will be required when approved.
 - **pnpm:** CI and hosting must use pnpm 12.27.0 and the committed pnpm lockfile; Vercel/Cloudflare build settings must be explicit.
 - **Supabase:** region/DPA and connection mode must be confirmed before production.
 
@@ -199,8 +199,8 @@ Database migrations are separate, reviewed, and applied to disposable/staging fi
 ## 13. Unresolved
 
 - U-03C queue technology.
-- U-03D worker runtime/hosting.
 - U-03E production hosting provider; it does not block local repository/toolchain foundation work.
+- Playwright 1.66.0 browser automation (deferred; not approved).
 - U-08 legal/residency/DPA.
 - U-07 backup/retention.
 - U-20 MFA requirement.

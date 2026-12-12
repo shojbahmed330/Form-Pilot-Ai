@@ -6,7 +6,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 
 ## Current status
 
-**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation implemented locally and uncommitted.** U-03B is approved (Fastify 5.12.9). The repository now has:
+**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`).** U-03B, U-03D, and U-34 are approved. Gate 3 is not started and requires separate authorization. The repository now has:
 
 - A pnpm workspace monorepo.
 - Node.js `26.13.0` / runtime policy `26.x`.
@@ -15,7 +15,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 - A Fastify API foundation with health/readiness, request IDs, error envelopes, auth boundaries, logging, and redaction.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** Worker, queue, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Gate 2 is awaiting review/commit authorization. Gates 3–4 remain unauthorized. U-03C–E and U-34 remain unresolved; U-03B is approved.
+**Not implemented:** Worker, queue, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Gate 3 is not started. Gate 4 remains unauthorized. U-03C and U-03E remain unresolved; U-03B, U-03D, and U-34 are approved. Playwright is deferred.
 
 Do not treat planning documents as evidence of runtime security testing.
 
@@ -67,7 +67,9 @@ Approved toolchain (A-21):
 - pnpm `12.27.0`
 - pnpm workspace monorepo
 
-Approved API framework (U-03B / A-22): Fastify `5.12.9`. The API package is implemented locally; no product endpoints exist.
+Approved API framework (U-03B / A-22): Fastify `5.12.9`. The API package is committed at `d89c64c`; no product endpoints exist.
+
+Approved Gate 3 architecture (U-03D / A-23, U-34 / A-24): separate AI and Browser Worker runtimes and an EdDSA job-token contract v1. Gate 3 is not implemented or authorized; Playwright is deferred.
 
 ```bash
 pnpm install --frozen-lockfile

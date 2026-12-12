@@ -1,6 +1,6 @@
-# Security Checklist — Gate 1
+# Security Checklist — Gate 1 and Gate 3 Planning
 
-**Scope:** Phase 1 Gate 1 only. This is a foundation checklist, not a penetration test or legal review.
+**Scope:** Gate 1 is complete; Gate 3 is approved architecture only and not started. This is a foundation/planning checklist, not a penetration test or legal review.
 
 ## Secrets and environment
 
@@ -14,12 +14,12 @@
 
 ## Workspace and dependency boundaries
 
-- [ ] Workspace packages are only `@formpilot/web`, `@formpilot/shared`, `@formpilot/config`, `@formpilot/testing`.
-- [ ] `apps/api` and `apps/worker` do not exist.
-- [ ] No Fastify, Playwright, pg-boss, Supabase SDK, Express, or NestJS dependency is installed (U-03B approved; Gate 2 not started).
+- [ ] Workspace packages are `@formpilot/web`, `@formpilot/api`, `@formpilot/shared`, `@formpilot/config`, and `@formpilot/testing`.
+- [ ] `apps/api` exists as the Gate 2 foundation; `apps/worker` does not exist.
+- [ ] No Playwright, pg-boss, Supabase SDK, Express, or NestJS dependency is installed; Fastify is installed for Gate 2.
 - [ ] No SQL, migrations, tables, buckets, RLS, or database schema files exist.
 - [ ] No Supabase cloud project or external service is connected.
-- [ ] No authentication, authorization service, AI integration, or browser automation exists.
+- [ ] No authentication login flow, authorization service, AI integration, or browser automation exists.
 
 ## Build and CI
 
@@ -42,6 +42,23 @@
 
 ## Scope
 
-- [ ] Gate 1 only; Gate 2/3/4 not started.
-- [ ] U-03B is approved (Fastify 5.12.9); U-03C, U-03D, U-03E, and U-34 remain unresolved.
+- [ ] Gate 1 and Gate 2 complete; Gate 3/4 not started.
+- [ ] U-03B, U-03D, and U-34 are approved; U-03C and U-03E remain unresolved; Playwright is deferred.
 - [ ] `answer.md` and historical audit decisions unchanged.
+
+## Gate 3 Worker Foundation (approved scope; not started)
+
+- [ ] Gate 3 implementation is separately authorized.
+- [ ] U-03D and U-34 approval records are present.
+- [ ] No `playwright` or `@playwright/test` dependency is installed.
+- [ ] No direct `pino` dependency; the minimal safe logger is used.
+- [ ] No `close-with-grace` dependency; native process signals are used.
+- [ ] No `pg-boss` dependency is installed; queue is mock/in-memory only.
+- [ ] Worker identity resolver is mocked; production identity is deferred.
+- [ ] No application database or Supabase service-role credentials are present in the worker.
+- [ ] Job-token verification uses `jose@6.3.1`, EdDSA/Ed25519, and JWKS; unknown `kid`, wrong issuer/audience, expiry, replay, and lease mismatch fail closed.
+- [ ] No signed token appears in queue payloads, URLs, logs, or browser storage.
+- [ ] Worker logging uses recursive redaction and job correlation IDs.
+- [ ] Worker health, graceful shutdown, lease release, and job-scoped temporary file cleanup exist.
+- [ ] Browser Worker contains isolation configuration only; no browser launch or external-site automation.
+- [ ] No AI provider calls or external submissions exist.
