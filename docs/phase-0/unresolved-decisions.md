@@ -1,0 +1,150 @@
+# FormPilot AI — Unresolved Decisions Register
+
+**Status:** Living document
+**Version:** 1.0
+**Last updated:** 2026-12-12
+**Rule:** A recommendation is not an approval. Only an explicit human decision changes status to Approved.
+
+---
+
+## 1. Status legend
+
+| Status | Meaning |
+|---|---|
+| **Approved** | Explicitly approved by the user |
+| **Proposed** | Architect recommendation awaiting approval |
+| **Unresolved** | Missing information or decision; must not be assumed |
+| **Deferred** | Intentionally outside MVP |
+
+## 2. Approved baseline
+
+| ID | Decision | Status |
+|---|---|---|
+| A-01 | B2B2C agency/operator model | Approved |
+| A-02 | Organization is the tenant | Approved |
+| A-03 | Roles Owner/Admin/Operator/Reviewer; Customer portal principal | Approved |
+| A-04 | Strict cross-organization isolation | Approved |
+| A-05 | Separate customer profile/documents/applications | Approved |
+| A-06 | Customer consent before relevant AI/automation | Approved |
+| A-07 | Internal review + customer approval before external submission | Approved |
+| A-08 | Complete staff audit trail | Approved |
+| A-09 | MVP around business-to-many-customers | Approved |
+| A-10 | Assignment-based customer access | Approved |
+| A-11 | Separate staff/customer authorization | Approved |
+| A-12 | Immutable document versions | Approved |
+| A-13 | Snapshots, approvals, durable jobs, append-only audit | Approved |
+| A-14 | RLS on every tenant-owned table | Approved |
+| A-15 | Private document storage | Approved |
+| A-16 | No service-role secrets in frontend | Approved |
+| A-17 | Server-enforced consent/approval | Approved |
+| A-18 | Isolated browser workers | Approved |
+| A-19 | SSRF protection | Approved |
+| A-20 | Idempotent submission | Approved |
+
+## 3. Proposed (awaiting approval)
+
+| ID | Decision | Recommendation | Impact if rejected |
+|---|---|---|---|
+| P-01 | Remove personal workspace; one-person business is an organization | Adopt | Would require a second tenancy model |
+| P-02 | Customer portal identity required for AI/submission consent | Adopt | Staff-forged consent risk |
+| P-03 | Customer is not an organization member role | Adopt | Permission confusion |
+| P-04 | `tenant_id` canonical column referencing organizations | Adopt | Naming inconsistency; RLS ambiguity |
+| P-05 | Approval binds snapshot + integration + expiry | Adopt | Replay/TOCTOU risk |
+| P-06 | Assisted consent requires evidence + witness, disabled by default | Adopt | Small-business friction vs consent integrity |
+| P-07 | No external-site password storage in MVP | Adopt | Credential breach risk |
+| P-08 | Staff MFA | Adopt mandatory | Account takeover risk |
+| P-09 | AI runs asynchronously via worker | Adopt | API latency/cost coupling |
+| P-10 | Private buckets + short-lived signed URLs | Adopt | Document exposure risk |
+| P-11 | Monorepo with separate web/api/worker | Adopt | Deployment/trust boundary muddle |
+| P-12 | Provider-neutral AI adapter | Adopt | Vendor lock-in |
+| P-13 | Only assigned Reviewer records internal approval | Adopt | Contradiction with v0.2; separation weakened |
+| P-14 | Reviewer annotates/returns, does not edit values | Adopt | Silent edits undermine review |
+| P-15 | Node 24 LTS + pnpm 10 | Adopt if approved | Tooling rework |
+| P-16 | Fastify for API | Adopt if approved | Framework choice churn |
+| P-17 | pg-boss for MVP queue | Adopt if Postgres-based queue fits | Vendor/queue rework |
+| P-18 | Customer profile updates via allowlisted RPC | Adopt | RLS cannot column-scope |
+
+## 4. Unresolved decisions
+
+| ID | Decision | Why it matters | Options | Blocking phase | Evidence/owner |
+|---|---|---|---|---|---|
+| U-01 | Exact 2–3 external sites/form families | Module B cannot be specified or tested without them | Candidate sites; ToS review; technical feasibility | Phase 7–10 | Product + legal |
+| U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
+| U-03 | Hosting, API framework, queue, worker runtime, package manager | Phase 1 tooling and production topology | Fly/Render/AWS/GCP; pg-boss/SQS; pnpm/npm | Phase 1 | Engineering |
+| U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
+| U-05 | Assisted consent evidence/witness standard | Prevents forged consent; supports low-digital customers | Single staff + signed form; two staff; OTP; none | Phase 5 | Legal + product |
+| U-06 | Guardian/minor consent | Minors may be customers | Guardian verification; age gate; exclude minors | Phase 5 | Legal |
+| U-07 | Retention, legal hold, deletion, backup windows | Storage/audit/compliance | Per-doc/per-customer; 30/90/365 days; legal hold | Phase 2/5/6 | Legal + product |
+| U-08 | Controller/processor, DPA, jurisdictions, transfers | Legal basis and vendor terms | Org controller/platform processor; joint control | Phase 0–2 | Legal |
+| U-09 | Billing in MVP | Scope/compliance | Defer; manual invoicing; provider | Phase 11 | Product |
+| U-10 | Export formats for completed forms | Module A deliverable | PDF, CSV, JSON, signed PDF | Phase 7–9 | Product |
+| U-11 | Reviewer edit vs annotate | Separation of duties | Annotate only (recommended); edit with new version | Phase 4/9 | Product |
+| U-12 | Customer portability between organizations | Data rights/competition | Export/import; no transfer; delete/recreate | Phase 4/6 | Product + legal |
+| U-13 | Notification channels | Approval/status UX | Email, in-app, SMS, none | Phase 11 | Product |
+| U-14 | Bangla/English localization and WCAG target | Usability/accessibility | Bilingual; WCAG 2.2 AA | Phase 1/7 | Product |
+| U-15 | Pricing/unit economics | Viability | Per application, per seat, per tenant | Post-MVP | Business |
+| U-16 | Solo-operator internal review | Small-business adoption vs separation | Second Reviewer; self-review flag; customer-only approval | Phase 9 | Product + security |
+| U-17 | Approval expiry duration | Security vs convenience | 24h/72h/7d | Phase 9 | Product + security |
+| U-18 | Customer self-service profile fields | Accuracy vs risk | Contact only; contact+address; all | Phase 3–4 | Product |
+| U-19 | File types/size limits | Security/cost | PDF/JPEG/PNG; 10/20/50 MB | Phase 6 | Security + product |
+| U-20 | MFA mandatory vs optional for staff | Account takeover risk | Mandatory staff; optional customer | Phase 3 | Security |
+| U-21 | Audit retention/access | Accountability vs privacy | 1/3/7 years; role-based read | Phase 5 | Legal + security |
+| U-22 | AI cost caps/quotas | Cost control | Per tenant/job/day | Phase 8 | Product + finance |
+| U-23 | Submission evidence retention | Dispute/audit vs PII | 90/365 days; hash only after | Phase 10 | Legal + security |
+| U-24 | Organization deletion grace period | Recovery vs deletion rights | 7/30/90 days | Phase 4/6 | Product + legal |
+| U-25 | Data residency region | Compliance/latency | Local, EU, US | Phase 2/12 | Legal + engineering |
+| U-26 | Malware scanner vendor | Upload security | Cloud scanner; self-hosted | Phase 6 | Security |
+| U-27 | Email provider | Deliverability/DPA | Resend/Postmark/SES | Phase 3/11 | Engineering |
+| U-28 | Whether customer can upload documents directly in MVP | UX/consent | Yes/No | Phase 6 | Product |
+| U-29 | Audit hash-chain/WORM requirement | Tamper evidence | Hash chain; WORM; neither | Phase 5 | Security + legal |
+| U-30 | High-risk site dual internal approval | Fraud/quality | One Reviewer; two Reviewers | Phase 9 | Product + risk |
+| U-31 | Consent validity periods per purpose | Stale consent vs friction | Per-purpose duration; re-consent triggers | Phase 5 | Legal + product |
+| U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
+
+## 5. Deferred
+
+| Item | Status |
+|---|---|
+| Subscription billing | Deferred |
+| QR workflow | Deferred |
+| Open-web automation | Deferred |
+| Unlimited integrations | Deferred |
+| Multiple AI providers | Deferred |
+| Enterprise analytics | Deferred |
+| Marketplace | Deferred |
+| Native mobile apps | Deferred |
+| White-label branding | Deferred |
+| Marketing automation | Deferred |
+
+## 6. Decision process
+
+For each decision:
+
+1. Name an owner.
+2. Record options and tradeoffs.
+3. Cite evidence (legal review, PoC, vendor terms, cost model).
+4. Record decision, date, rationale, and affected documents.
+5. Update status to Approved/Deferred.
+6. Update dependent docs (`architecture-decisions.md`, `rls-policy-matrix.md`, `api-contract.md`, etc.).
+
+## 7. Phase 1 blockers
+
+Phase 1 cannot start until at least:
+
+- U-03 package manager/Node (hosting can remain open for production but must not block local build).
+- U-14 localization decision if it affects routing/layout.
+- Approval of P-11 monorepo and P-15/P-16/P-17 tooling proposals.
+
+Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases.
+
+## 8. Explicit non-decisions
+
+This register does not approve:
+
+- any external site,
+- any AI provider,
+- any hosting vendor,
+- any retention period,
+- any legal basis,
+- any solo-operator exception,
+- any change to the approved dual-approval rule.

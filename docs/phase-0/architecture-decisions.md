@@ -1,0 +1,178 @@
+# FormPilot AI — Architecture Decisions
+
+**Status:** Proposed baseline, with explicitly approved items marked
+**Version:** 1.0
+**Last updated:** 2026-12-12
+**Source:** `answer.md` v0.2 plus Phase 0 consistency review
+**Implementation state:** None. These are decisions and proposals, not code.
+
+---
+
+## 1. Decision status legend
+
+| Status | Meaning |
+|---|---|
+| **Approved** | Explicitly approved by the user |
+| **Proposed** | Recommended by the architect; awaiting approval |
+| **Unresolved** | Missing information or decision; must not be assumed |
+| **Deferred** | Intentionally outside MVP |
+
+## 2. Approved decisions
+
+| ID | Decision |
+|---|---|
+| A-01 | B2B2C agency/operator model is the product direction |
+| A-02 | Organization is the business tenant |
+| A-03 | Staff roles: Owner, Admin, Operator, Reviewer; Customer is a separate portal principal |
+| A-04 | Strict cross-organization isolation |
+| A-05 | Each customer has separate profile, document, application, and audit records |
+| A-06 | Customer consent is required before relevant AI processing and external automation |
+| A-07 | External submission requires internal review and customer approval |
+| A-08 | Complete audit trail of staff actions |
+| A-09 | MVP is designed around business-to-many-customers, not individual self-service |
+| A-10 | Assignment-based customer access for Operators and Reviewers |
+| A-11 | Separate staff and customer authorization |
+| A-12 | Immutable document versions |
+| A-13 | Application snapshots, approval records, durable jobs, append-only audit events |
+| A-14 | RLS on every tenant-owned table |
+| A-15 | Private document storage |
+| A-16 | No service-role secrets in frontend code |
+| A-17 | Server-enforced consent and approval |
+| A-18 | Isolated browser workers |
+| A-19 | SSRF protection |
+| A-20 | Idempotent submission processing |
+
+## 3. Architecture decision records
+
+### ADR-001 — Organization as tenant
+
+**Status:** Approved (A-02)
+**Context:** The business manages many customers; isolation must be simple and testable.
+**Decision:** `organizations.id` is the tenant key; every tenant-owned row carries `tenant_id`.
+**Consequences:** One isolation model; personal use is a one-person organization; all queries, storage paths, jobs, and audit rows are tenant-scoped.
+
+### ADR-002 — Customer as record plus portal principal
+
+**Status:** Approved (A-03, A-11); portal consent requirement still Proposed (P-02)
+**Context:** The customer is the data subject but is not staff.
+**Decision:** A `customers` row is tenant-owned. A `customer_portal_users` row links an `auth.users` identity to exactly one customer per organization in MVP. Customer is not an `organization_members` role.
+**Consequences:** Separate guards and RLS branches; consent and approval can be attributed to the customer; customer permissions never mix with staff permissions.
+**If rejected:** Staff-only consent/approval would weaken evidence and is not recommended.
+
+### ADR-003 — Assignment-scoped staff access
+
+**Status:** Approved (A-10)
+**Context:** Agencies employ multiple Operators/Reviewers; not all staff should see all customers.
+**Decision:** Owner/Admin see all tenant customers. Operators/Reviewers see customers explicitly assigned via `customer_assignments`. API and RLS enforce the scope.
+**Consequences:** Assignment management UI and audit; unassigned access returns 404 to reduce enumeration.
+
+### ADR-004 — Dual approval gate
+
+**Status:** Approved (A-07), implementation details Proposed
+**Context:** Internal quality control and customer control are different obligations.
+**Decision:** External submission requires (1) internal Reviewer approval, (2) customer approval, (3) active external-submission consent, (4) matching immutable snapshot hash, (5) unexpired approvals, and (6) server-side revalidation.
+**Consequences:** Approval request/expiry/revocation tables; worker must verify before acting; no single actor can submit alone.
+
+### ADR-005 — Immutable snapshot and hash binding
+
+**Status:** Proposed (P-05)
+**Context:** Approval of mutable data is meaningless; replay is a risk.
+**Decision:** A canonical payload is serialized deterministically, hashed with SHA-256, and stored immutably. Approvals bind application, tenant, customer, snapshot hash, integration, approval type, approver, and expiry.
+**Consequences:** Any value edit creates a new snapshot and revokes prior approvals; submission checks the hash again.
+
+### ADR-006 — Private storage with signed URLs
+
+**Status:** Approved (A-15), TTL Proposed
+**Context:** Identity documents are highly sensitive.
+**Decision:** Private buckets; server-generated paths; per-operation authorization; short-lived signed URLs.
+**Consequences:** No public links; URL leakage window minimized; download audit events.
+
+### ADR-007 — Provider-neutral AI adapter
+
+**Status:** Proposed (P-12); provider Unresolved (U-02)
+**Context:** Provider terms, quality, and regions may change.
+**Decision:** A server-side adapter isolates provider-specific code; outputs are schema-validated; source/confidence are mandatory.
+**Consequences:** One provider for MVP; no provider selected yet; adapter contract and evaluation required.
+
+### ADR-008 — AI and browser automation separated
+
+**Status:** Approved (A-18)
+**Context:** AI must not control credentials or privileged browser tools.
+**Decision:** AI runs in a trusted service/worker with no browser access. Browser automation runs in a separate worker with a scoped job token and allowlisted integrations.
+**Consequences:** Two runtimes; no shared credentials; job boundaries enforce least privilege.
+
+### ADR-009 — Durable queue with idempotency
+
+**Status:** Approved outcome (A-20); queue vendor Unresolved (U-03)
+**Context:** Long-running AI and submission jobs need retries, cancellation, and duplicate prevention.
+**Decision:** Durable job records with idempotency keys, attempts, leases, cancellation, and dead-letter state. Queue payloads reference rows, not raw PII.
+**Consequences:** Job table and worker protocol; vendor selection deferred.
+
+### ADR-010 — API authorization plus RLS
+
+**Status:** Approved (A-14, A-17)
+**Context:** UI checks are insufficient; RLS alone cannot express all business rules.
+**Decision:** The trusted API is the primary authorization layer. RLS is defense-in-depth for tenant/row scope. Both are tested.
+**Consequences:** Duplicate policy logic must be kept consistent; contract tests compare API and RLS behavior.
+
+### ADR-011 — Append-only audit
+
+**Status:** Approved (A-08)
+**Context:** Staff actions must be attributable and tamper-evident.
+**Decision:** `audit_events` is insert-only for application roles; no update/delete grants; actor, tenant, action, target, outcome, request ID, and redacted metadata are recorded.
+**Consequences:** Audit read policies; retention policy unresolved; optional hash chain for tamper evidence.
+
+### ADR-012 — Customer-granted, purpose-specific consent
+
+**Status:** Approved principle (A-06); legal basis Unresolved (U-08)
+**Context:** Consent is not automatically the correct legal basis for every processing activity.
+**Decision:** Record service/document authorization, AI extraction, AI form filling, and external submission separately. Consent is versioned, revocable, and auditable.
+**Consequences:** Consent gates at job creation and execution; assisted capture exception requires evidence; legal review remains.
+
+### ADR-013 — No external-site password storage in MVP
+
+**Status:** Proposed (P-07)
+**Context:** Storing customer site passwords creates severe credential risk.
+**Decision:** MVP uses user-assisted login/session handoff; no password vault. If later required, a separate encrypted credential design and threat model are mandatory.
+**Consequences:** Some sites may cannot be automated unattended; human handoff is acceptable.
+
+### ADR-014 — Monorepo with separate runtimes
+
+**Status:** Proposed (P-11)
+**Context:** Browser, API, and worker need different trust and deployment boundaries.
+**Decision:** A workspace monorepo with `apps/web`, `apps/api`, `apps/worker`, shared packages, and `supabase/`.
+**Consequences:** Shared types/schemas; independent deployment; CI must build each app.
+
+### ADR-015 — Hosting and vendor selection
+
+**Status:** Unresolved (U-03)
+**Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
+**Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
+**Consequences:** Phase 1 can scaffold locally but production topology is blocked.
+
+## 4. Corrections to v0.2
+
+| ID | Correction | Reason |
+|---|---|---|
+| C-01 | Only an assigned Reviewer may record internal approval; Owner/Admin cannot approve by virtue of role | Removes contradictory “✓ C” approval rights in v0.2 |
+| C-02 | Solo-operator self-review is not approved; default requires a distinct Reviewer | v0.2 proposed an exception without approval; moved to U-16 |
+| C-03 | Added `invitations`, `customer_profile_fields`, `approval_requests`, `application_status_history`, `legal_holds` | Closes missing relationships for invites, profiles, approval replay, status tracking, retention |
+| C-04 | Customer profile edits use server RPCs, not direct table updates | RLS is row-level, not column-level; prevents customers editing sensitive fields |
+| C-05 | Service agreement/privacy notice are not treated as consent for AI/submission | Legal basis is unresolved; avoid implied consent |
+| C-06 | Customer portal organization visibility uses a restricted view/RPC | Avoid exposing organization rows broadly |
+| C-07 | Document deletion is soft/retention-based; Operators cannot delete | Preserves audit and legal-hold integrity |
+| C-08 | Submission approval is single-use and expiry-bound | Prevents replay |
+| C-09 | Operator/Reviewer access is assignment-scoped in API and RLS | Least privilege for agencies |
+| C-10 | Internal review does not imply customer approval | Distinct legal/control roles |
+
+## 5. Deferred decisions
+
+Billing, QR workflows, open-web automation, multiple AI providers, marketplace, enterprise analytics, native mobile apps, white-label branding.
+
+## 6. Consequences and open dependencies
+
+- Customer identity verification (U-04) affects consent/approval assurance.
+- AI provider (U-02) affects data residency and cost.
+- External sites (U-01) affect form mapping and worker design.
+- Retention (U-07) affects storage, audit, and deletion.
+- Solo-operator policy (U-16) affects small-business usability.

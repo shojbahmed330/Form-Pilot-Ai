@@ -1,0 +1,218 @@
+# FormPilot AI — Consent and Privacy
+
+**Status:** Proposed; legal questions unresolved
+**Version:** 1.0
+**Last updated:** 2026-12-12
+**Related:** ADR-012, `human-approval-workflow.md`, `document-lifecycle.md`
+**Implementation state:** Not implemented.
+
+---
+
+## 1. Central rule
+
+**Consent is not assumed to be the correct legal basis for every processing activity.** The product records consent where consent is the chosen basis, and records contract/legal-obligation bases separately where applicable. Jurisdiction-specific legal review is required before production.
+
+Consent must be:
+
+- customer-granted,
+- purpose-specific,
+- policy-versioned,
+- informed,
+- unambiguous,
+- revocable,
+- auditable,
+- never bundled.
+
+Staff cannot silently grant, edit, or resurrect customer consent. Assisted capture is a controlled exception with evidence.
+
+## 2. Distinctions that must not be collapsed
+
+| Instrument | What it is | What it is not |
+|---|---|---|
+| **Service agreement** | Contract between the organization and the customer for the service | Not automatically consent for AI processing or external submission |
+| **Privacy notice** | Transparency document describing processing, recipients, retention, rights | Not a consent record by itself |
+| **Document storage authorization** | Permission to store and access the customer's documents in the vault | Not permission to send documents to an AI provider |
+| **AI extraction consent** | Permission to send selected document content to an AI provider for extraction | Not permission to draft/fill values or submit externally |
+| **AI form-filling consent** | Permission to map/draft application values using AI | Not permission for external submission |
+| **External submission consent** | Permission to perform an external application submission on the customer's behalf | Not a substitute for internal review or customer approval of the exact snapshot |
+
+A service agreement may rely on contract as its legal basis; that does **not** automatically authorize AI processing or external automation.
+
+## 3. Legal roles (unresolved)
+
+| Role | Proposed interpretation | Status |
+|---|---|---|
+| Data subject | Customer | Proposed |
+| Controller | Organization (business) | Unresolved |
+| Processor | FormPilot AI | Unresolved |
+| Subprocessors | AI provider, hosting, queue, email, malware scanner | Unresolved |
+
+**U-08:** Controller/processor allocation, DPAs, subprocessor list, cross-border transfer mechanism, and applicable jurisdictions require legal review. No document in this repository should be treated as legal advice.
+
+## 4. Consent purposes
+
+| Purpose | Scope | Required for | Mandatory? | Revocable? |
+|---|---|---|---|---|
+| `service_access` | Organization staff managing the customer relationship | Service delivery | Contractual; not necessarily consent | Yes, ends service |
+| `document_storage` | Vault storage/retrieval | Document features | Yes for vault | Yes |
+| `ai_extraction` | Sending selected document content to AI for extraction | AI extraction | No | Yes |
+| `ai_form_filling` | AI mapping/drafting of application values | AI-assisted filling | No | Yes |
+| `external_submission` | Browser automation on customer's behalf | External submission | No | Yes |
+| `analytics` | Aggregate/de-identified product improvement | Analytics | No | Yes; deferred |
+| `marketing` | Promotions | Marketing | No | Yes; deferred |
+
+Consent for `ai_extraction` must not imply `ai_form_filling` or `external_submission`.
+
+## 5. Consent record
+
+| Field | Meaning |
+|---|---|
+| `id`, `tenant_id`, `customer_id` | Scope |
+| `purpose` | Purpose enum |
+| `policy_version_id` | Exact policy version |
+| `status` | `granted`, `revoked`, `expired` |
+| `granted_at`, `expires_at`, `revoked_at` | Lifecycle |
+| `capture_method` | `portal`, `assisted_signed`, `guardian` |
+| `customer_user_id` | Authenticated customer principal |
+| `captured_by_member_id` | Staff member, assisted capture only |
+| `evidence_document_id` | Signed form/evidence |
+| `ip_hash`, `user_agent_hash` | Minimized technical evidence |
+| `signature_hash` | Evidence integrity |
+| `policy_text_hash` | Exact text shown |
+| `created_at` | Record creation |
+
+The raw consent token, if any, is never stored; only a hash.
+
+## 6. Capture methods
+
+### 6.1 Customer portal (preferred, proposed MVP)
+
+1. Customer authenticates via magic link + OTP.
+2. Portal shows purpose-specific, plain-language explanation and the exact policy version.
+3. Controls are unticked by default; AI and submission are separate.
+4. Customer confirms; system records policy hash, timestamp, customer user, minimized IP/UA.
+5. Customer can view history and revoke.
+
+### 6.2 Assisted signed (proposed exception, disabled by default)
+
+1. Staff witnesses the customer signing a consent document.
+2. Evidence is uploaded to the vault.
+3. A second staff witness is recommended/required (U-05).
+4. System records `assisted_signed`, capturing staff, evidence hash, and customer identity evidence.
+5. Customer is notified where contact details exist.
+6. Assisted capture cannot be used to create retroactive consent for an already-run job.
+
+### 6.3 Guardian (unresolved)
+
+A verified guardian may consent for a minor or incapacitated customer. Relationship evidence, age verification, and jurisdiction rules are unresolved (U-06).
+
+### 6.4 Not accepted
+
+- Checkbox buried in terms.
+- Staff verbal assurance without evidence.
+- API key or automation acting as consent.
+- Reusing a previous consent for a new purpose/policy version.
+
+## 7. Enforcement gates
+
+| Action | Required consent | Additional gate |
+|---|---|---|
+| Store/read profile and documents | `service_access` + `document_storage` | Role/assignment |
+| Send document content to AI | `ai_extraction` | Current policy version |
+| AI map/draft values | `ai_form_filling` | Current policy version |
+| External submission | `external_submission` | Internal review + customer approval + snapshot hash + expiry |
+| Analytics | `analytics` | Aggregate/de-identified only |
+| Marketing | `marketing` | Separate opt-in; deferred |
+
+Checks occur:
+
+1. At job creation / action request.
+2. At job execution start.
+3. Immediately before any external side effect.
+4. At approval consumption.
+
+A granted consent revoked between checkpoints must stop the job.
+
+## 8. Consent revocation races
+
+Consent revocation is a state transition, not a UI toggle.
+
+### Race A — job queued, then revoked
+
+- Revocation transaction marks consent `revoked`, increments `customer.consent_epoch`, cancels queued jobs for affected purposes, and writes audit.
+- Worker sees `cancel_requested_at` and aborts before acting.
+
+### Race B — worker running, then revoked
+
+- Worker checks `consent_epoch` and active consent immediately before the external action.
+- If changed, abort, record `consent_revoked`, quarantine partial output, and do not submit.
+
+### Race C — approval consumed concurrently with revocation
+
+- Submission transaction locks application/consent rows or compares epochs atomically.
+- If consent is no longer active, submission fails closed.
+
+### Race D — revocation after successful submission
+
+- Submission cannot be recalled. The system records the revocation, informs the customer, and blocks further processing. Staff receive a task.
+
+### Race E — staff attempts to re-grant
+
+- Staff cannot insert customer consent. Any new grant requires customer action or an audited assisted-capture flow with fresh evidence.
+
+## 9. Revocation behavior
+
+1. Mark consent revoked; audit event.
+2. Cancel/block pending jobs for that purpose.
+3. Flag generated outputs `consent_revoked`; block further use.
+4. Notify staff and customer (channel unresolved).
+5. Determine deletion vs quarantine under retention/legal hold (U-07).
+6. If already submitted, disclose irreversibility and record the event.
+7. Do not delete audit/evidence needed to prove the revocation.
+
+## 10. Expiry and versioning
+
+- Consent validity periods are unresolved (U-31; distinct from approval expiry U-17).
+- Policy text is immutable per version; material changes require re-consent.
+- Consent references the exact policy version and text hash.
+- Expired consent is treated as absent.
+- A consent for an old policy version cannot authorize processing under a new material policy.
+
+## 11. Customer rights
+
+| Right | Proposed mechanism | Status |
+|---|---|---|
+| Access | Portal view + export | Proposed |
+| Correction | Customer RPC for designated fields; staff correction otherwise | Proposed |
+| Deletion | Request → retention → hard delete; legal hold exception | Unresolved |
+| Consent withdrawal | Portal revoke | Proposed |
+| Complaint | Contact route | Unresolved |
+| Portability | Export format unresolved | Unresolved |
+
+## 12. Data minimization and retention
+
+- Send only necessary document pages/excerpts to AI.
+- Redact unrelated PII where feasible.
+- Store AI outputs only as long as needed for review/audit.
+- Audit events store references/hashes, not document contents.
+- Retention periods for documents, AI runs, approvals, submissions, audit, and consent evidence are unresolved (U-07).
+
+## 13. Audit events
+
+Every consent grant, revocation, expiry, denial, re-consent, assisted capture, and policy-version change emits an audit event with actor, tenant, customer, purpose, policy version, outcome, and request ID.
+
+## 14. Unresolved legal and product questions
+
+- U-05 assisted consent evidence/witness standard.
+- U-06 guardian/minor process.
+- U-07 retention, legal hold, deletion.
+- U-08 controller/processor/DPA/jurisdictions.
+- U-31 consent validity periods.
+- Whether `service_access` is contract or consent.
+- Whether customer identity verification is sufficient to attribute consent.
+- Cross-border transfer mechanism.
+- Whether analytics can use aggregate data without consent.
+
+## 15. No implementation claim
+
+No consent UI, policy version, RPC, audit event, or revocation mechanism exists. This is a design specification only.
