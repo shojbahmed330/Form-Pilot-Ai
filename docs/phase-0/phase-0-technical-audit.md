@@ -213,7 +213,7 @@ These are corrected in the documents. No product architecture decision was chang
 
 **Original issue:** P-15/P-16/P-17 overlapped U-03 without a clear distinction.
 
-**Correction:** Removed duplicate P rows; added P-20–P-22 recommendations tied to U-03A–C, with explicit non-approval.
+**Correction:** Removed duplicate P rows; added P-21/P-22 recommendations for the remaining proposals; P-20 was later superseded by approved A-21.
 
 **Affected:** `unresolved-decisions.md`.
 
@@ -247,9 +247,9 @@ These are corrected in the documents. No product architecture decision was chang
 | `product-requirements.md` | Separate service agreement/consent requirements |
 | `mvp-scope.md` | Service agreement in scope |
 | `threat-model.md` | Approval binding threats; T39/T40 |
-| `unresolved-decisions.md` | U-03A–E; U-33; P-19–P-22 |
-| `phase-1-implementation-plan.md` | Tooling proposal evaluation; U-03A–E |
-| `hosting-and-environment-decision.md` | U-03A–E; compatibility notes |
+| `unresolved-decisions.md` | U-03A–E decision records (U-03A approved); U-33; P-19/P-21/P-22 |
+| `phase-1-implementation-plan.md` | Tooling decision records; U-03A approved |
+| `hosting-and-environment-decision.md` | U-03A approved; U-03B–E compatibility notes |
 | `phase-0-summary.md` | New corrections, document index, readiness |
 | `README.md` | Provisional pnpm/Node status; Phase 0 links |
 
@@ -257,7 +257,7 @@ These are corrected in the documents. No product architecture decision was chang
 
 - **U-01:** exact 2–3 external sites and ToS.
 - **U-02:** AI provider/model/region/retention/DPA.
-- **U-03A–E:** Node/package manager, API framework, queue, worker runtime, production hosting.
+- **U-03B–E:** API framework, queue, worker runtime, production hosting. U-03A (Node/pnpm) is approved.
 - **U-04:** customer identity verification.
 - **U-05/U-06:** assisted consent and guardian/minor process.
 - **U-07/U-08:** retention/legal hold and controller/processor/DPAs.
@@ -285,13 +285,13 @@ No recommendation above is an approval.
 
 **Conditionally ready; staged.**
 
-1. Gate 1 (Repository/Toolchain) may start after U-03A approval and Phase 0 review. It may create repo structure, workspace config, shared config, a minimal web shell, basic CI, and env/test scaffolding.
+1. Gate 1 (Repository/Toolchain) may start after **separate explicit human authorization**. U-03A is approved (Node 26 / pnpm 12.27.0); Gate 1 remains unstarted.
 2. Gate 2 (API Foundation) requires U-03B.
 3. Gate 3 (Worker Foundation) requires U-03D plus U-34 approval of a frozen shared job-token contract v1; Gate 3 may use a mock issuer, otherwise Gate 2 is a prerequisite.
 4. Gate 4 (Queue Integration) requires U-03C.
 5. Production hosting requires U-03E; it does not block Gate 1.
 
-Every gate requires explicit human approval. U-03A–E remain unresolved; Node 24, pnpm 10, Fastify, Playwright, and pg-boss are proposals. Phase 1 is **blocked** from production and Phase 2 schema work until database and legal decisions progress.
+Every gate requires explicit human approval. U-03A is approved; U-03B–E and U-34 remain unresolved. Node 26 LTS and pnpm 12.27.0 are approved; Fastify, Playwright, and pg-boss remain proposals. Phase 1 is **blocked** from production and Phase 2 schema work until database and legal decisions progress.
 
 ## 8. Work not performed
 
@@ -346,7 +346,7 @@ Every gate requires explicit human approval. U-03A–E remain unresolved; Node 2
 | Approval lifecycle | `approval_events` created/revoked/expired; current validity cache; append-only |
 | Submission authorization | Serialized `authorized` attempt before external start; uncertain outcomes `needs_review` |
 | Gate 3 token contract | U-34 shared versioned claims; Gate 2 prerequisite if not frozen |
-| Phase 1 gates | Staged Gate 1–4 + production hosting; U-03A–E unresolved |
+| Phase 1 gates | Staged Gate 1–4 + production hosting; U-03A approved; U-03B–E/U-34 unresolved |
 | Approval binding markers | `approval_request_id`, `customer_id`, `integration_id`, single-use, custom-form documented |
 | Consent separation | `service_access` appears only in explanatory/audit text, not the enum |
 | README package manager | pnpm provisional; no standalone `npm install`; no app-exists claim |
@@ -363,7 +363,7 @@ Every gate requires explicit human approval. U-03A–E remain unresolved; Node 2
 
 The following three post-audit fixes were applied without rewriting prior findings:
 
-1. **Phase 1 staged gates:** Gate 1 requires U-03A; Gate 2 U-03B; Gate 3 U-03D plus U-34 (job-token contract); Gate 4 U-03C; U-03E gates production hosting only. Every gate requires explicit approval. Proposed technologies remain proposals.
+1. **Phase 1 staged gates:** Gate 1 requires U-03A (approved) plus separate Gate 1 authorization; Gate 2 U-03B; Gate 3 U-03D plus U-34 (job-token contract); Gate 4 U-03C; U-03E gates production hosting only. Every gate requires explicit approval. Proposed technologies remain proposals.
 2. **Approval request relationship:** added `APPROVAL_REQUESTS ||--o| APPROVALS : creates` and a relationship-catalog row (1:0..1, restrict delete, `(tenant_id, approval_request_id)`).
 3. **Approval lifecycle:** added append-only `approval_events` (created/revoked/expired), with current validity transactionally maintained, immutable evidence, revocation job cancellation, and worker revalidation. Threat T41 added.
 
@@ -378,3 +378,16 @@ Validation after these fixes: 33 tables align across ERD/data dictionary/RLS; 0 
 5. **Lock protocol/crash recovery/actor identity:** authorization and revocation share application→approval ascending-id locks with bounded retry/fail-closed. Added a five-case crash-recovery matrix distinguishing dispatch intent, issued request, and confirmed submission. `approval_events.job_id` binds worker events to an authenticated tenant-scoped job; client actor input is never trusted.
 
 No table count change (33). Mermaid/catalog relationships remain aligned at 45/45. These changes remain uncommitted pending human review.
+
+## 13. U-03A decision record — 2026-12-12
+
+**Status:** Approved by the user.
+
+- Node.js 26 LTS.
+- Initial baseline: Node.js `26.13.0`.
+- Runtime policy: Node.js `26.x`.
+- pnpm `12.27.0`.
+- pnpm workspace monorepo.
+- Exact version pinning in project and CI configuration.
+
+U-03A is removed from the unresolved register and recorded as A-21. U-03B (API framework), U-03C (queue), U-03D (worker runtime/hosting), U-03E (production hosting), and U-34 (job-token contract) remain unresolved. Gate 1 still requires separate explicit human authorization; no package/workspace/CI files or Phase 1 work were created.

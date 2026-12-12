@@ -6,11 +6,11 @@
 
 **Architecture:** A workspace monorepo with separate `web`, `api`, and `worker` runtimes, shared schemas/types, and a `supabase/` integration boundary. The API is the trusted authorization layer; the worker is a separate constrained runtime; the web app never holds server secrets.
 
-**Tech Stack (proposed):** Node 24 LTS, pnpm workspaces, React 19, Vite 6, TypeScript 5.8 strict, Tailwind CSS, Fastify (API), Playwright (worker), Vitest + Testing Library, GitHub Actions.
+**Tech Stack:** Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0 workspace monorepo, React 19, Vite 6, TypeScript 5.8 strict, Tailwind CSS; Fastify (API), Playwright (worker), and pg-boss (queue) remain proposed.
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Not started. Gate 1 requires explicit approval of U-03A and the Phase 0 baseline. Gate 2 requires U-03B; Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
+**Status:** Not started. U-03A is approved (Node 26 / pnpm 12.27.0). Gate 1 still requires separate explicit human authorization. Gate 2 requires U-03B; Gate 3 requires U-03D plus U-34 (job-token contract); Gate 4 requires U-03C; U-03E is required only before production hosting.
 
 ---
 
@@ -20,7 +20,7 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 
 | Gate | Scope | Required decision | Allowed work | Not allowed |
 |---|---|---|---|---|
-| **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A** (Node runtime + package manager) | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
+| **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); separate Gate 1 authorization still required | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
 | **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests | **U-03B** (API framework) | API health/error/env/request-ID skeleton, auth principal/guards, redacted logging, API container | Product endpoints, schema, queue, browser automation |
 | **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries | **U-03D** (worker runtime/hosting approach) **plus U-34 approved job-token contract v1** | Worker process/health, job-token verification, mock issuer/fixtures, container boundary, no automation | Real browser automation, external sites, queue integration |
 | **Gate 4 — Queue Integration** | Durable queue wiring | **U-03C** (queue technology) | Queue producer/consumer skeleton, idempotency/lease tests, no product jobs | Product AI/submission jobs, migrations, cloud resources |
@@ -30,7 +30,7 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 
 **Gate 3 dependency:** Gate 3 may proceed independently of Gate 2 **only after U-34 (shared job-token contract v1) is approved and frozen** and the worker uses a mock issuer/contract fixtures. End-to-end token issuance still requires Gate 2. If the contract cannot be stabilized independently, **Gate 2 is a prerequisite for Gate 3**.
 
-Node 24, pnpm 10, Fastify, Playwright, and pg-boss remain **proposals** until their respective decisions are approved.
+Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify, Playwright, and pg-boss remain **proposals** until their respective decisions are approved.
 
 ## Gate 3 shared job-token contract (v1, proposed)
 
@@ -68,22 +68,23 @@ API and worker must consume the same versioned contract from `@formpilot/shared`
 
 | Component | Proposed choice | Status | Technical reasoning | Tradeoffs / compatibility |
 |---|---|---|---|---|
-| Runtime | Node.js 24 LTS | U-03A / P-20 | LTS, current Vite/Fastify/Playwright support | Verify native module and hosting support; pin `.nvmrc`/`engines` |
-| Package manager | pnpm 10 | U-03A / P-20 | Strict dependency resolution, workspace efficiency | Some CI/hosting cache support differs; commit lockfile |
+| Runtime | Node.js 26 LTS (baseline 26.13.0) | **Approved (A-21)** | LTS; runtime policy 26.x; supports Vite/Fastify/Playwright | Pin exact baseline in project and CI |
+| Package manager | pnpm 12.27.0 workspace | **Approved (A-21)** | Strict dependency resolution, workspace efficiency | Exact pinning; commit lockfile; CI uses same version |
 | Frontend | React 19 + Vite + TypeScript | Existing direction | Fast SPA, strong typing | React 19 peer ranges; Vite 6 config |
 | API | Fastify | U-03B / P-21 | Fast, schema-friendly, Node-native | Smaller ecosystem than Express; plugin choices |
 | Worker | Separate Node.js + Playwright | U-03D | Real browser process, isolation, egress control | Cannot run in edge/serverless-only runtime; container required |
 | Queue | PostgreSQL + pg-boss | U-03C / P-22 | Fewer vendors; transactional with Postgres; retries/leases | Needs direct/session Postgres connection, not transaction pooler; queue tables must be service-only |
 | DB/Auth/Storage | Supabase | Approved direction | Managed Postgres/Auth/Storage/RLS | Region/DPA unresolved (U-08/U-25) |
-| Repository | pnpm workspace monorepo | P-11 | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
+| Repository | pnpm workspace monorepo | **Approved (A-21)** | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
 
-These are proposals. Each is approved only by its corresponding decision (U-03A–E); none is approved by appearing in this plan.
+Node 26 and pnpm 12.27.0 are approved. Fastify, Playwright, and pg-boss are proposals; none is approved by appearing in this plan.
 
 ## Global Constraints
 
-- Node 24 LTS; pin with `.nvmrc`/`engines`. `[Proposed: U-03A]`
-- pnpm 10 with committed lockfile; fallback npm only if approved. `[Proposed: U-03A]`
-- Fastify API and pg-boss queue are proposals, not approvals. `[U-03B/U-03C]`
+- Node.js 26 LTS; baseline `26.13.0`; runtime policy `26.x`; pin exact version in project and CI configuration. `[Approved: A-21]`
+- pnpm `12.27.0`; pnpm workspace monorepo; commit lockfile; exact version pinning in project and CI. `[Approved: A-21]`
+- Project pinning: `.nvmrc = 26.13.0`, `engines.node = 26.x`, `packageManager = pnpm@12.27.0`. CI pinning: Node `26.13.0`, pnpm `12.27.0`.
+- Fastify API, Playwright worker, and pg-boss queue are proposals, not approvals. `[U-03B/U-03C/U-03D]`
 - TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
 - No `VITE_` secret; server secrets only in server runtimes.
 - No product features, schema, migrations, SQL, or Supabase cloud calls in Phase 1.
@@ -143,18 +144,18 @@ formpilot/
 - Produces: workspace names `@formpilot/web`, `@formpilot/api`, `@formpilot/worker`, `@formpilot/shared`, `@formpilot/config`, `@formpilot/testing`.
 - Produces: root scripts `dev`, `build`, `lint`, `typecheck`, `test`, `format:check`.
 
-- [ ] **Step 1:** Create workspace manifests with pinned package manager/Node.
+- [ ] **Step 1:** Create workspace manifests with Node `26.13.0` (policy `26.x`), pnpm `12.27.0`, and exact pinning in project/CI config.
 - [ ] **Step 2:** Add shared tsconfig with strict flags.
 - [ ] **Step 3:** Add ESLint/Prettier configs.
 - [ ] **Step 4:** Add `verify-workspace` script that asserts all workspace packages resolve.
 - [ ] **Step 5:** Run `pnpm install` and `pnpm verify:workspace`; expect success.
 - [ ] **Step 6:** Commit.
 
-**Acceptance:** Fresh clone installs from lockfile; all workspace packages resolve; no app code yet.
+**Acceptance:** Fresh clone installs from lockfile using Node 26.13.0 and pnpm 12.27.0; all workspace packages resolve; no app code yet.
 
 **Tests:** `verify-workspace` script; CI will run it.
 
-**Risks:** Package manager choice is unresolved (U-03A); if npm is chosen, adjust workspace scripts before starting.
+**Risks:** Node 26/pnpm 12.27.0 are approved; exact pinning must be kept aligned across local, CI, and hosting.
 
 ---
 
@@ -498,7 +499,7 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 | Risk | Mitigation |
 |---|---|
-| Package manager/hosting not decided | U-03A–E are decision gates; use pnpm/Fastify/pg-boss only if approved; fallback npm if needed |
+| Package manager/hosting not decided | Node/pnpm approved (A-21); U-03B–E are decision gates; use Fastify/pg-boss only if approved |
 | Overbuilding the scaffold | Limit to health/shell/contracts; no product features |
 | Secret leakage | Bundle checks, env schema, CI |
 | Monorepo tooling churn | Pin versions and lockfile |

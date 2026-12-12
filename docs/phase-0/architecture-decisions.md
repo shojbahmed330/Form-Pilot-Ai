@@ -41,6 +41,7 @@
 | A-18 | Isolated browser workers |
 | A-19 | SSRF protection |
 | A-20 | Idempotent submission processing |
+| A-21 | Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact version pinning in project and CI |
 
 ## 3. Architecture decision records
 
@@ -138,17 +139,24 @@
 
 ### ADR-014 — Monorepo with separate runtimes
 
-**Status:** Proposed (P-11)
+**Status:** pnpm workspace monorepo approved (A-21); separate `web`/`api`/`worker` layout remains Proposed (P-11)
 **Context:** Browser, API, and worker need different trust and deployment boundaries.
-**Decision:** A workspace monorepo with `apps/web`, `apps/api`, `apps/worker`, shared packages, and `supabase/`.
-**Consequences:** Shared types/schemas; independent deployment; CI must build each app.
+**Decision:** A pnpm workspace monorepo with shared packages and `supabase/`; the exact `apps/web`, `apps/api`, `apps/worker` split remains proposed.
+**Consequences:** Shared types/schemas; exact Node/pnpm pinning; independent deployment remains to be approved.
 
 ### ADR-015 — Hosting and vendor selection
 
-**Status:** Unresolved (U-03D worker runtime/hosting, U-03E production hosting)
+**Status:** Unresolved (U-03B API framework, U-03C queue, U-03D worker runtime/hosting, U-03E production hosting; U-34 token contract)
 **Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
 **Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
-**Consequences:** Phase 1 can scaffold locally but production topology is blocked.
+**Consequences:** Phase 1 Gate 1 can scaffold after separate authorization; production topology remains blocked.
+
+### ADR-017 — Approved Node.js and pnpm baseline
+
+**Status:** Approved (A-21)
+**Context:** The toolchain must be reproducible across local, CI, and future hosting.
+**Decision:** Node.js 26 LTS, baseline `26.13.0`, runtime policy `26.x`; pnpm `12.27.0`; pnpm workspace monorepo; exact version pinning in project and CI. Gate 1 still requires separate explicit human authorization.
+**Consequences:** No package/workspace/CI files are created by this decision record; Gate 1 implementation remains unstarted.
 
 ### ADR-016 — Service agreement is not consent
 
@@ -175,7 +183,8 @@
 | C-12 | Service delivery is recorded in `service_agreements`, not consent | Separates contract basis from consent |
 | C-13 | Document processing and retention states are separate enums | Removes undefined lifecycle states |
 | C-14 | Application `needs_review` added; job retry returns to `queued` | Aligns state machines with enums |
-| C-15 | U-03 split into U-03A–E | Makes Phase 1 decisions actionable |
+| C-15 | U-03 split into U-03A-E | Makes Phase 1 decisions actionable |
+| C-16 | U-03A approved: Node 26 LTS (26.13.0 policy 26.x), pnpm 12.27.0, pnpm workspace, exact pinning | Records approved toolchain; Gate 1 still unauthorized |
 
 ## 5. Deferred decisions
 

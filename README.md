@@ -25,19 +25,24 @@ Do not treat any planning document as evidence of implementation or security tes
 
 ## Local development (provisional)
 
-The proposed post-Phase-1 toolchain is:
+**Approved toolchain decisions (U-03A / A-21):**
 
-- Node.js 24 LTS
-- pnpm 10 workspace monorepo
+- Node.js 26 LTS, baseline `26.13.0`, runtime policy `26.x`
+- pnpm `12.27.0`
+- pnpm workspace monorepo
+- Exact version pinning in project and CI configuration
+
+Other technology proposals remain unapproved:
+
 - React 19 + Vite + TypeScript frontend
 - Fastify trusted API
 - Separate Node.js + Playwright worker
 - PostgreSQL + pg-boss queue
 - Supabase Auth/PostgreSQL/Storage
 
-**These are proposals, not approved decisions.** See U-03A–E in [unresolved decisions](docs/phase-0/unresolved-decisions.md).
+U-03B–E and U-34 remain unresolved. See [unresolved decisions](docs/phase-0/unresolved-decisions.md).
 
-Because Phase 1 has not started, there are no installable workspace packages and no `.env.example` yet. The eventual local flow is expected to be:
+Gate 1 still requires separate explicit human authorization. Because Gate 1 has not started, there are no installable workspace packages and no `.env.example` yet. The eventual local flow is expected to be:
 
 ```bash
 # Provisional — will not work until Phase 1 scaffolds the workspace.

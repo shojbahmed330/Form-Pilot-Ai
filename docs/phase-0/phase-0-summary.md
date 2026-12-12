@@ -67,7 +67,7 @@ Existing audit reports were not modified. The `answer.md` v0.2 baseline was pres
 12. **Service delivery is recorded in `service_agreements`, not consent.** Document storage legal basis remains unresolved.
 13. **Document processing and retention states are separate enums** with defined transitions.
 14. **Application `needs_review` and job retry semantics are aligned** with their enums.
-15. **U-03 split into U-03A–E** so Phase 1 tooling decisions are explicit.
+15. **U-03 split; U-03A approved:** Node 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0, pnpm workspace monorepo, exact pinning. U-03B–E remain unresolved.
 16. **Approval lifecycle added:** append-only `approval_events` distinguishes immutable evidence, current validity, and revocation/expiry history; Phase 1 gates are staged.
 17. **Submission authorization boundary added:** serialized approval/application lock transaction writes `authorized` before external action; revocation after external start is reconciled, not claimed as rollback.
 18. **Job cancellation/uncertain outcome semantics defined:** queued/running-before-start cancellation, `needs_review` after uncertain external action, no blind retry.
@@ -80,7 +80,7 @@ Highest-impact:
 
 - **U-01:** exact 2–3 external sites and ToS.
 - **U-02:** AI provider/model/region/retention.
-- **U-03A–E:** Node/package manager, API framework, queue, worker runtime, production hosting.
+- **U-03B–E:** API framework, queue, worker runtime, production hosting.
 - **U-04:** customer identity verification.
 - **U-05/U-06:** assisted consent and guardian/minor process.
 - **U-07/U-08:** retention/legal hold and controller/processor/DPAs.
@@ -124,13 +124,13 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
 **Conditionally ready; staged.**
 
-- **Gate 1 — Repository/Toolchain:** after explicit approval of U-03A and the Phase 0 baseline. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
+- **Gate 1 — Repository/Toolchain:** U-03A is approved; Gate 1 still requires separate explicit human authorization. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
 - **Gate 2 — API Foundation:** after U-03B approval.
 - **Gate 3 — Worker Foundation:** after U-03D and U-34 approval of shared job-token contract v1. Gate 3 may use a mock issuer; if the contract is not frozen, Gate 2 is a prerequisite.
 - **Gate 4 — Queue Integration:** after U-03C approval.
 - **Production hosting:** after U-03E approval; does not block local Gate 1.
 
-Every gate requires explicit human approval. Node 24, pnpm 10, Fastify, Playwright, and pg-boss remain proposals until approved. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
+Every gate requires explicit human approval. Node 26 LTS and pnpm 12.27.0 are approved; Fastify, Playwright, and pg-boss remain proposals. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
 
 ## 8. Consistency review
 
@@ -167,4 +167,4 @@ Known limitations:
 
 ## 10. Next step
 
-Review the technical audit. If approved, resolve U-03A Node/package manager and authorize Phase 1 foundation work. No code or cloud changes should begin before that approval.
+Review the technical audit. U-03A is approved; Gate 1 still requires separate explicit human authorization. No code or cloud changes should begin before that approval.

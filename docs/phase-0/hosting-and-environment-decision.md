@@ -1,7 +1,7 @@
 # FormPilot AI — Hosting and Environment Decision
 
-**Status:** Unresolved (U-03A–E); options and proposed baseline only
-**Version:** 1.1
+**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B–E and U-34 unresolved. Options and proposed baseline only.
+**Version:** 1.2
 **Last updated:** 2026-12-12
 **Implementation state:** No hosting, environment, or deployment exists.
 
@@ -78,12 +78,12 @@ Select the hosting and runtime for:
 | Storage | Private buckets; signed URLs |
 | Local dev | Supabase CLI + Docker |
 
-## 4. Proposed baseline (not approved)
+## 4. Baseline (U-03A approved; other layers proposed)
 
 | Layer | Proposal | Reason |
 |---|---|---|
-| Runtime | Node.js 24 LTS | Current LTS; supports Vite/Fastify/Playwright; pin it |
-| Package manager | pnpm 10 workspace | Shared lockfile, efficient monorepo |
+| Runtime | Node.js 26 LTS (baseline 26.13.0; policy 26.x) | **Approved (A-21)**; exact pinning |
+| Package manager | pnpm 12.27.0 workspace | **Approved (A-21)**; pnpm workspace monorepo |
 | Frontend | Vercel or Cloudflare Pages | Fast previews, CDN, low ops |
 | API | Fastify on Fly.io or Render container | Simple, regional, supports Node |
 | Worker | Fly Machines or Render worker container with Playwright | Playwright needs a real runtime |
@@ -96,10 +96,10 @@ Select the hosting and runtime for:
 
 **Compatibility notes:**
 
-- **Node 24 + Fastify:** Fastify’s current major requires a modern Node LTS; verify the exact peer range at install time.
+- **Node 26 + Fastify:** Fastify’s current major requires a modern Node LTS; verify the exact peer range at install time and pin Node 26.13.0 in CI.
 - **pg-boss:** needs a direct/session Postgres connection, not a transaction pooler; queue tables must be service-only and excluded from client RLS access.
 - **Playwright:** cannot run in Supabase Edge Functions or serverless-only runtimes; needs a container with browser dependencies and controlled egress.
-- **pnpm:** CI and hosting must use the committed pnpm lockfile; Vercel/Cloudflare build settings must be explicit.
+- **pnpm:** CI and hosting must use pnpm 12.27.0 and the committed pnpm lockfile; Vercel/Cloudflare build settings must be explicit.
 - **Supabase:** region/DPA and connection mode must be confirmed before production.
 
 **Why not Supabase Edge Functions for the worker:** Playwright needs a long-running browser process, larger memory, and controlled egress. `[Proposed]`
@@ -198,7 +198,6 @@ Database migrations are separate, reviewed, and applied to disposable/staging fi
 
 ## 13. Unresolved
 
-- U-03A Node/package manager.
 - U-03B API framework.
 - U-03C queue technology.
 - U-03D worker runtime/hosting.
