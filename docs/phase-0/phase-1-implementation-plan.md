@@ -10,14 +10,30 @@
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Not started. Requires approval of U-03 (package manager/hosting/runtime) and Phase 0 baseline.
+**Status:** Not started. Requires approval of U-03A–E and the Phase 0 baseline.
 
 ---
 
+## Tooling proposal evaluation (not approved)
+
+| Component | Proposed choice | Status | Technical reasoning | Tradeoffs / compatibility |
+|---|---|---|---|---|
+| Runtime | Node.js 24 LTS | U-03A / P-20 | LTS, current Vite/Fastify/Playwright support | Verify native module and hosting support; pin `.nvmrc`/`engines` |
+| Package manager | pnpm 10 | U-03A / P-20 | Strict dependency resolution, workspace efficiency | Some CI/hosting cache support differs; commit lockfile |
+| Frontend | React 19 + Vite + TypeScript | Existing direction | Fast SPA, strong typing | React 19 peer ranges; Vite 6 config |
+| API | Fastify | U-03B / P-21 | Fast, schema-friendly, Node-native | Smaller ecosystem than Express; plugin choices |
+| Worker | Separate Node.js + Playwright | U-03D | Real browser process, isolation, egress control | Cannot run in edge/serverless-only runtime; container required |
+| Queue | PostgreSQL + pg-boss | U-03C / P-22 | Fewer vendors; transactional with Postgres; retries/leases | Needs direct/session Postgres connection, not transaction pooler; queue tables must be service-only |
+| DB/Auth/Storage | Supabase | Approved direction | Managed Postgres/Auth/Storage/RLS | Region/DPA unresolved (U-08/U-25) |
+| Repository | pnpm workspace monorepo | P-11 | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
+
+These are proposals. None is approved until U-03A–E are resolved.
+
 ## Global Constraints
 
-- Node 24 LTS; pin with `.nvmrc`/`engines`. `[Proposed]`
-- pnpm 10 with committed lockfile; fallback npm only if approved. `[Proposed]`
+- Node 24 LTS; pin with `.nvmrc`/`engines`. `[Proposed: U-03A]`
+- pnpm 10 with committed lockfile; fallback npm only if approved. `[Proposed: U-03A]`
+- Fastify API and pg-boss queue are proposals, not approvals. `[U-03B/U-03C]`
 - TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
 - No `VITE_` secret; server secrets only in server runtimes.
 - No product features, schema, migrations, SQL, or Supabase cloud calls in Phase 1.
@@ -88,7 +104,7 @@ formpilot/
 
 **Tests:** `verify-workspace` script; CI will run it.
 
-**Risks:** Package manager choice is unresolved; if npm is chosen, adjust workspace scripts before starting.
+**Risks:** Package manager choice is unresolved (U-03A); if npm is chosen, adjust workspace scripts before starting.
 
 ---
 
@@ -184,7 +200,7 @@ formpilot/
 - [ ] **Step 5:** Verify worker cannot import API internals.
 - [ ] **Step 6:** Commit.
 
-**Acceptance:** Worker builds; token tests pass; no queue/automation exists.
+**Acceptance:** Worker builds; token tests pass; no queue/automation exists. Worker runtime/hosting remains U-03D.
 
 ---
 
@@ -401,7 +417,7 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 | Risk | Mitigation |
 |---|---|
-| Package manager/hosting not decided | Treat as decision gate before Task 1; fallback npm if needed |
+| Package manager/hosting not decided | U-03A–E are decision gates; use pnpm/Fastify/pg-boss only if approved; fallback npm if needed |
 | Overbuilding the scaffold | Limit to health/shell/contracts; no product features |
 | Secret leakage | Bundle checks, env schema, CI |
 | Monorepo tooling churn | Pin versions and lockfile |

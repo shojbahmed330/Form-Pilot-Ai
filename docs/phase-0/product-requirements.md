@@ -105,8 +105,9 @@ Agencies repeatedly re-key the same customer information into different forms, c
 - **FR-CON-01:** Customers grant consent per purpose and policy version; staff cannot silently grant or edit it.
 - **FR-CON-02:** Consent is revocable, and revocation blocks new jobs, cancels pending jobs, and flags outputs.
 - **FR-CON-03:** A service agreement or privacy notice is not automatically consent for AI or submission.
-- **FR-CON-04:** Approval is bound to the exact snapshot, target integration, tenant, customer, and expiry.
-- **FR-CON-05:** Any application-data change invalidates prior approvals and requires a new snapshot.
+- **FR-CON-04:** Service delivery acceptance is recorded separately from consent, with its own version and evidence.
+- **FR-CON-05:** Approval is bound to the exact snapshot, target integration, tenant, customer, and expiry.
+- **FR-CON-06:** Any application-data or integration change invalidates prior approvals and requires a new snapshot.
 
 ### 5.8 Audit and status
 

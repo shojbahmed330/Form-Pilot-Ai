@@ -14,39 +14,82 @@ This document covers customer documents stored in the Document Vault: identity d
 
 ## 2. Lifecycle states
 
+The lifecycle has **two independent dimensions**. Do not collapse them into one enum.
+
+### 2.1 Version processing state
+
+Every uploaded object is a `document_versions` row with `processing_status`:
+
 ```text
-requested_upload → uploaded → validating → scanning
-      → available
-      → quarantined (validation/scan failure)
-      → archived (retention)
-      → deletion_requested → deleted (soft) → purged (hard)
+pending_upload → uploaded → validating → scanning → available
+                                                   ↘ quarantined
 ```
 
-| State | Meaning | Access |
+| State | Meaning | Download allowed? |
 |---|---|---|
-| `requested_upload` | Signed upload path issued | Uploader only |
-| `uploaded` | Object received, metadata pending | Owner/Admin/assigned staff; customer owns |
-| `validating` | MIME/size/magic-byte checks | Same |
-| `scanning` | Malware scan running | Metadata only; download blocked |
-| `available` | Scan clean; usable | Authorized users |
-| `quarantined` | Failed validation/scan | Owner/Admin + security only |
-| `archived` | Retention/archival | Read-only authorized |
-| `deletion_requested` | Deletion pending | Owner/Admin |
-| `deleted` | Soft-deleted; hidden | Owner/Admin; audit retained |
-| `purged` | Object removed; metadata tombstone | Audit reference only |
+| `pending_upload` | Signed upload path issued; no object confirmed | No |
+| `uploaded` | Object received; metadata not yet validated | No |
+| `validating` | MIME/size/magic-byte checks | No |
+| `scanning` | Malware scan running | No |
+| `available` | Validation and scan clean; usable | Yes |
+| `quarantined` | Validation or scan failed | No; security review only |
+
+Allowed transitions: `pending_upload → uploaded → validating → scanning → available | quarantined`. A failed validation moves to `quarantined`; a failed scan moves to `quarantined`. No transition from `quarantined` to `available` without a new upload/version and security approval. `available` is terminal for that version.
+
+### 2.2 Document retention state
+
+The logical `documents` row has `retention_status`:
+
+```text
+active → archived → deletion_requested → deleted → purged
+```
+
+| State | Meaning | Notes |
+|---|---|---|
+| `active` | Normal use | Versions follow processing state |
+| `archived` | Read-only retention | No new versions; downloads per policy |
+| `deletion_requested` | Deletion approved, awaiting retention/purge | Legal hold blocks |
+| `deleted` | Soft-deleted; hidden | Metadata/audit retained |
+| `purged` | Object removed; tombstone retained | Irreversible |
+
+Allowed transitions: `active → archived → deletion_requested → deleted → purged`. `archived → active` is allowed only by Owner/Admin restoration with audit. `deletion_requested → active` is allowed only if deletion is cancelled before purge. Legal hold blocks `deletion_requested → deleted` and `deleted → purged`.
+
+### 2.3 Combined access rule
+
+A version is downloadable only when:
+
+- `document_versions.processing_status = 'available'`, and
+- `documents.retention_status IN ('active','archived')`, and
+- the caller passes per-request authorization.
+
+A document cannot be used by AI or submission unless its selected version is `available` and the document is not `deleted`/`purged`.
+
+### 3.1 Failure handling
+
+| Failure | Result | Recovery |
+|---|---|---|
+| Signed URL expires before upload | No object confirmed | Re-request upload; no version row remains `pending_upload` beyond TTL |
+| Object size/MIME/magic-byte mismatch | `quarantined` | Upload a new version; security review |
+| Malware scanner error | `quarantined` | Retry scan with backoff; do not serve |
+| Malware detected | `quarantined` | Preserve evidence; notify security; delete per policy |
+| Scan clean but metadata inconsistent | `quarantined` | Correct metadata or re-upload |
+| Duplicate hash | Version still recorded; flagged | Do not silently deduplicate |
+| Legal hold during deletion | Stays `deletion_requested` | Release hold only with authorization |
+
+Every transition is audited with actor, before/after state, and reason.
 
 ## 3. Upload pipeline
 
 1. **Authorize request:** API checks tenant, role, assignment, customer, and storage quota.
-2. **Issue signed upload:** server generates path `tenants/{tenant}/customers/{customer}/documents/{document}/v{n}/{random}.{ext}`; short TTL.
-3. **Receive object:** client uploads directly to the private bucket; API is notified.
-4. **Validate metadata:** expected size, MIME allowlist, extension, magic bytes; reject mismatches.
-5. **Scan:** malware/AV; PDFs checked for active content where feasible; parsing in a sandbox.
+2. **Create document/version:** `documents.retention_status='active'`, `document_versions.processing_status='pending_upload'`; generate path `tenants/{tenant}/customers/{customer}/documents/{document}/v{n}/{random}.{ext}`; short TTL.
+3. **Receive object:** client uploads directly to the private bucket; API is notified and sets `uploaded`.
+4. **Validate metadata:** set `validating`; check size, MIME allowlist, extension, magic bytes; reject mismatches → `quarantined`.
+5. **Scan:** set `scanning`; malware/AV; PDFs checked for active content where feasible; parsing in a sandbox; failure → `quarantined`.
 6. **Hash:** compute SHA-256; store immutable version row.
-7. **Publish:** set `available` only after clean scan.
-8. **Audit:** upload, scan result, download, delete.
+7. **Publish:** set `available` only after clean validation and scan.
+8. **Audit:** upload, state transitions, scan result, download, delete.
 
-No document is used by AI or submission while `scanning` or `quarantined`.
+No document is used by AI or submission while `pending_upload`, `uploaded`, `validating`, `scanning`, or `quarantined`.
 
 ## 4. Validation rules (values unresolved)
 
@@ -107,11 +150,11 @@ Access rules:
 
 ## 9. Deletion and purge
 
-1. Request deletion (Owner/Admin for staff; customer request via portal).
-2. Check legal hold and retention obligations.
-3. Soft delete: `deleted_at`, hide from normal lists, block downloads.
+1. Request deletion (Owner/Admin for staff; customer request via portal) → `deletion_requested`.
+2. Check legal hold and retention obligations; hold blocks progress.
+3. Soft delete: `retention_status='deleted'`, `deleted_at`, hide from normal lists, block downloads.
 4. Retain metadata/audit for the required period.
-5. Hard delete: remove storage object, purge sensitive metadata, retain minimal tombstone/audit.
+5. Hard delete: remove storage object, purge sensitive metadata, set `purged`, retain minimal tombstone/audit.
 6. Verify deletion; record evidence.
 7. Backup copies expire per backup policy.
 

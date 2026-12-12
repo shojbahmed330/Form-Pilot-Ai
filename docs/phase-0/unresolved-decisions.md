@@ -59,10 +59,11 @@
 | P-12 | Provider-neutral AI adapter | Adopt | Vendor lock-in |
 | P-13 | Only assigned Reviewer records internal approval | Adopt | Contradiction with v0.2; separation weakened |
 | P-14 | Reviewer annotates/returns, does not edit values | Adopt | Silent edits undermine review |
-| P-15 | Node 24 LTS + pnpm 10 | Adopt if approved | Tooling rework |
-| P-16 | Fastify for API | Adopt if approved | Framework choice churn |
-| P-17 | pg-boss for MVP queue | Adopt if Postgres-based queue fits | Vendor/queue rework |
 | P-18 | Customer profile updates via allowlisted RPC | Adopt | RLS cannot column-scope |
+| P-19 | Service agreement recorded separately from consent | Adopt | Legal/consent conflation |
+| P-20 | Node 24 LTS + pnpm 10 baseline | Adopt if approved | Tooling churn |
+| P-21 | Fastify API baseline | Adopt if approved | Framework churn |
+| P-22 | pg-boss queue baseline | Adopt if approved | Queue rework |
 
 ## 4. Unresolved decisions
 
@@ -70,7 +71,11 @@
 |---|---|---|---|---|---|
 | U-01 | Exact 2–3 external sites/form families | Module B cannot be specified or tested without them | Candidate sites; ToS review; technical feasibility | Phase 7–10 | Product + legal |
 | U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
-| U-03 | Hosting, API framework, queue, worker runtime, package manager | Phase 1 tooling and production topology | Fly/Render/AWS/GCP; pg-boss/SQS; pnpm/npm | Phase 1 | Engineering |
+| U-03A | Node.js version and package manager | Phase 1 toolchain and lockfile | Node 24 LTS + pnpm 10 (proposed); Node 22/npm fallback | Phase 1 | Engineering |
+| U-03B | API framework | API foundation and middleware ecosystem | Fastify (proposed), Hono, NestJS | Phase 1 | Engineering |
+| U-03C | Queue technology | Durable AI/submission jobs | pg-boss on Postgres (proposed), SQS, BullMQ/Redis | Phase 1/10 | Engineering |
+| U-03D | Worker runtime and hosting | Playwright isolation and egress control | Fly Machines, Render worker, AWS ECS, GCP Cloud Run Jobs | Phase 1/10 | Engineering + security |
+| U-03E | Production hosting provider | Frontend/API/worker deployment and region | Vercel/Cloudflare + Fly/Render/AWS/GCP | Phase 1/12 | Engineering + legal |
 | U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
 | U-05 | Assisted consent evidence/witness standard | Prevents forged consent; supports low-digital customers | Single staff + signed form; two staff; OTP; none | Phase 5 | Legal + product |
 | U-06 | Guardian/minor consent | Minors may be customers | Guardian verification; age gate; exclude minors | Phase 5 | Legal |
@@ -100,6 +105,7 @@
 | U-30 | High-risk site dual internal approval | Fraud/quality | One Reviewer; two Reviewers | Phase 9 | Product + risk |
 | U-31 | Consent validity periods per purpose | Stale consent vs friction | Per-purpose duration; re-consent triggers | Phase 5 | Legal + product |
 | U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
+| U-33 | Service agreement template/versioning and document-storage legal basis | Contract vs consent; legal sufficiency | Contract for service; document storage contract or separate consent | Phase 2–5 | Legal |
 
 ## 5. Deferred
 
@@ -131,9 +137,9 @@ For each decision:
 
 Phase 1 cannot start until at least:
 
-- U-03 package manager/Node (hosting can remain open for production but must not block local build).
+- U-03A Node/package manager (browser/API hosting can remain open for production but must not block local build).
 - U-14 localization decision if it affects routing/layout.
-- Approval of P-11 monorepo and P-15/P-16/P-17 tooling proposals.
+- Approval of P-11 monorepo and P-20/P-21/P-22 tooling proposals.
 
 Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases.
 

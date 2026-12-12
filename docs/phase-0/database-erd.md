@@ -26,6 +26,7 @@ erDiagram
     ORGANIZATIONS ||--o{ ORGANIZATION_MEMBERS : has
     ORGANIZATIONS ||--o{ INVITATIONS : issues
     ORGANIZATIONS ||--o{ CUSTOMERS : owns
+    ORGANIZATIONS ||--o{ SERVICE_AGREEMENTS : contracts
     ORGANIZATIONS ||--o{ FORM_TEMPLATES : owns
     ORGANIZATIONS ||--o{ JOBS : queues
     ORGANIZATIONS ||--o{ AI_RUNS : runs
@@ -37,6 +38,7 @@ erDiagram
     CUSTOMERS ||--o{ CUSTOMER_PORTAL_USERS : authorizes
     CUSTOMERS ||--o{ CUSTOMER_ASSIGNMENTS : assigned
     CUSTOMERS ||--o{ CUSTOMER_PROFILE_FIELDS : has
+    CUSTOMERS ||--o{ SERVICE_AGREEMENTS : accepts
     CUSTOMERS ||--o{ DOCUMENTS : owns
     CUSTOMERS ||--o{ CONSENTS : grants
     CUSTOMERS ||--o{ LEGAL_HOLDS : protected_by
@@ -60,6 +62,10 @@ erDiagram
 
     APPLICATION_SNAPSHOTS ||--o{ APPROVAL_REQUESTS : requests
     APPLICATION_SNAPSHOTS ||--o{ APPROVALS : requires
+    ORGANIZATION_SITE_ACCESS ||--o{ APPLICATIONS : enables
+    ORGANIZATION_SITE_ACCESS ||--o{ APPLICATION_SNAPSHOTS : targets
+    ORGANIZATION_SITE_ACCESS ||--o{ APPROVAL_REQUESTS : targets
+    ORGANIZATION_SITE_ACCESS ||--o{ APPROVALS : bound
 
     JOBS ||--o{ JOB_ATTEMPTS : retries
     JOBS ||--o{ SUBMISSION_ATTEMPTS : executes
@@ -77,6 +83,7 @@ erDiagram
 | `organizations` | `organization_members` | 1:N | Restrict while members exist | `tenant_id` |
 | `organizations` | `invitations` | 1:N | Cascade after expiry/acceptance retention | `tenant_id` |
 | `organizations` | `customers` | 1:N | Soft delete; hard delete only after retention | `tenant_id` |
+| `organizations` | `service_agreements` | 1:N | Retain contract evidence; revoke on termination | `tenant_id` |
 | `organizations` | `form_templates` | 1:N | Soft delete | `tenant_id` |
 | `organizations` | `jobs` | 1:N | Retain per audit policy | `tenant_id` |
 | `organizations` | `ai_runs` | 1:N | Retain metadata; minimize PII | `tenant_id` |
@@ -84,6 +91,7 @@ erDiagram
 | `customers` | `customer_portal_users` | 1:N (1 primary MVP) | Revoke on customer deletion | `(tenant_id, customer_id)` |
 | `customers` | `customer_assignments` | 1:N | Cascade on customer hard delete | `(tenant_id, customer_id)` |
 | `customers` | `customer_profile_fields` | 1:N | Cascade on hard delete | `(tenant_id, customer_id)` |
+| `customers` | `service_agreements` | 1:N | Retain acceptance evidence | `(tenant_id, customer_id)` |
 | `customers` | `documents` | 1:N | Soft delete, retain versions | `(tenant_id, customer_id)` |
 | `customers` | `consents` | 1:N | Retain evidence | `(tenant_id, customer_id)` |
 | `customers` | `legal_holds` | 1:N | Retain until released + policy | `(tenant_id, customer_id)` |
@@ -96,14 +104,19 @@ erDiagram
 | `form_template_versions` | `applications` | 1:N | Restrict; applications reference a version | `(tenant_id, template_version_id)` |
 | `applications` | `application_values` | 1:N | Cascade on hard delete | `(tenant_id, application_id)` |
 | `applications` | `application_annotations` | 1:N | Cascade on hard delete; audit retained | `(tenant_id, application_id)` |
-| `applications` | `application_snapshots` | 1:N | Immutable; retain | `(tenant_id, application_id)` |
+| `applications` | `application_snapshots` | 1:N | Immutable; retain | `(tenant_id, application_id, customer_id)` |
 | `applications` | `application_status_history` | 1:N | Append-only | `(tenant_id, application_id)` |
 | `applications` | `ai_runs` | 1:N | Retain metadata | `(tenant_id, application_id)` |
 | `applications` | `submission_attempts` | 1:N | Retain evidence | `(tenant_id, application_id)` |
-| `application_snapshots` | `approval_requests` | 1:N | Retain; expire/consume | `(tenant_id, snapshot_id)` |
-| `application_snapshots` | `approvals` | 1:N | Immutable once recorded | `(tenant_id, snapshot_id)` |
+| `application_snapshots` | `approval_requests` | 1:N | Retain; expire/consume | `(tenant_id, snapshot_id, customer_id, application_id)` |
+| `application_snapshots` | `approvals` | 1:N | Immutable once recorded | `(tenant_id, snapshot_id, customer_id, application_id)` |
+| `organization_site_access` | `applications` | 1:N | Restrict; custom forms have null integration | `(tenant_id, integration_id)` |
+| `organization_site_access` | `application_snapshots` | 1:N | Restrict; integration must stay enabled | `(tenant_id, integration_id)` |
+| `organization_site_access` | `approval_requests` | 1:N | Restrict | `(tenant_id, integration_id)` |
+| `organization_site_access` | `approvals` | 1:N | Restrict | `(tenant_id, integration_id)` |
 | `jobs` | `job_attempts` | 1:N | Retain for diagnostics | `(tenant_id, job_id)` |
 | `jobs` | `submission_attempts` | 1:N | Retain evidence | `(tenant_id, job_id)` |
+| `approvals` | `submission_attempts` | 1:N | Retain; references exact internal/customer approvals | `(tenant_id, internal_approval_id)`, `(tenant_id, customer_approval_id)` |
 | `site_integrations` | `organization_site_access` | 1:N | Revoke on tenant disable | `(tenant_id, integration_id)` |
 | `site_integrations` | `submission_attempts` | 1:N | Restrict | `(tenant_id, integration_id)` |
 
@@ -119,6 +132,7 @@ erDiagram
 | `customer_portal_users` | Customer identity link |
 | `customer_profile_fields` | Structured profile values with provenance |
 | `customer_assignments` | Operator/Reviewer scope |
+| `service_agreements` | Contract/service-delivery acceptance evidence (not consent) |
 | `documents` | Logical document |
 | `document_versions` | Immutable file version |
 | `document_scans` | Malware/scan result |
@@ -131,10 +145,9 @@ erDiagram
 | `applications` | Application instance |
 | `application_annotations` | Internal review notes (field-scoped or application-scoped) |
 | `application_values` | Field values with provenance |
-| `application_annotations` | Internal review comments/notes, field-scoped or application-scoped |
-| `application_snapshots` | Immutable approval candidate |
-| `approval_requests` | Single-use approval invitations |
-| `approvals` | Internal/customer approval records |
+| `application_snapshots` | Immutable approval candidate; binds application, customer, and target integration |
+| `approval_requests` | Single-use approval invitations; binds snapshot, customer, application, integration |
+| `approvals` | Internal/customer approval records; references the originating approval request |
 | `application_status_history` | Append-only status transitions |
 | `site_integrations` | Global allowlisted site specification |
 | `organization_site_access` | Tenant enablement of an integration |
@@ -149,22 +162,26 @@ erDiagram
 ### 5.1 Application
 
 ```text
-draft → in_preparation → awaiting_internal_review → changes_requested
-      → awaiting_customer_approval → approved → submission_queued
-      → submitting → submitted → failed | cancelled
+draft → in_preparation → awaiting_internal_review
+      → changes_requested → in_preparation
+      → awaiting_customer_approval
+      → approved → submission_queued → submitting → submitted
+      → failed → needs_review
+      → cancelled
 ```
 
 Rules:
-- `approved` requires both active approvals and a current snapshot.
-- Any value change returns the application to `in_preparation` and revokes approvals.
+- `approved` requires both active approvals, a current snapshot, and active submission consent.
+- Any value or integration change returns the application to `in_preparation` and revokes approvals.
 - `submitted` requires a submission receipt.
 - `failed` may return to `approved` only with a new attempt and revalidation.
+- `needs_review` is a terminal/manual-inspection state until resolved; it is distinct from `failed` submission attempts.
 
 ### 5.2 Job
 
 ```text
 queued → running → succeeded
-                 → failed → retry_queued | dead
+                 → failed → queued (retry) | dead
 queued/running → cancelled
 ```
 
@@ -195,13 +212,15 @@ pending → approved | declined | expired | revoked
 | Table | Index |
 |---|---|
 | `customers` | `(tenant_id, created_at desc)`, `(tenant_id, status)` |
+| `service_agreements` | `(tenant_id, customer_id, status)`, unique `(tenant_id, customer_id, agreement_version)` |
 | `documents` | `(tenant_id, customer_id, created_at desc)` |
 | `document_versions` | `(tenant_id, document_id, version_no desc)` |
 | `consents` | `(tenant_id, customer_id, purpose, status)` |
 | `applications` | `(tenant_id, customer_id, status)`, `(tenant_id, assigned_operator_id)` |
 | `application_values` | `(tenant_id, application_id, field_key)` unique |
-| `approval_requests` | `(tenant_id, snapshot_id, type)`, `token_hash` unique |
-| `approvals` | partial unique `(snapshot_id, approval_type) WHERE status='active'` |
+| `application_snapshots` | unique `(tenant_id, id, customer_id, application_id)` |
+| `approval_requests` | `(tenant_id, snapshot_id, approval_type, status)`, `token_hash` unique, partial unique pending request |
+| `approvals` | unique `approval_request_id`; partial unique `(snapshot_id, approval_type) WHERE status='active'` |
 | `jobs` | `(status, available_at)` partial, `(tenant_id, idempotency_key)` unique |
 | `audit_events` | `(tenant_id, created_at desc)`, `(tenant_id, target_type, target_id)` |
 

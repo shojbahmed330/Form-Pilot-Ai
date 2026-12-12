@@ -35,6 +35,7 @@ Organization (tenant)
 │   ├── customer_portal_users (0..1 primary in MVP)
 │   ├── customer_profile_fields
 │   ├── customer_assignments
+│   ├── service_agreements (contract evidence, not consent)
 │   ├── documents → document_versions → document_scans
 │   ├── consents
 │   ├── legal_holds
@@ -146,6 +147,7 @@ A former staff member must not retain access through an old invite, portal link,
 
 - The organization is the operational controller of customer records.
 - The customer remains the data subject with rights of access, correction, deletion request, consent withdrawal, and complaint.
+- Service delivery is documented by a `service_agreements` record; it is not AI/submission consent.
 - FormPilot acts as processor/platform; legal allocation is unresolved (U-08).
 - Customer documents and application data are never used for model training or cross-customer analytics without separate lawful basis.
 

@@ -30,7 +30,7 @@ Customer is **not** an organization member role. Customer permissions are a sepa
 | **Admin** | Manages staff, customers, settings, integrations, operations | Cannot remove/demote Owner; cannot delete organization; cannot grant customer consent/approval; cannot record internal approval (MVP uses one role per membership) |
 | **Operator** | Creates/edits customers, documents, applications; runs AI; prepares submissions | Assigned customers only; cannot record internal approval; cannot approve as customer; cannot submit without both approvals |
 | **Reviewer** | Verifies values and records internal approval; annotates/returns for changes | Assigned customers only; cannot silently edit values; cannot submit; cannot approve as customer |
-| **Customer** | Grants/revokes consent, reviews and approves exact snapshot, accesses own data | Own record only; no staff access; cannot edit application values |
+| **Customer** | Grants/revokes consent, accepts service agreement, reviews and approves exact snapshot, accesses own data | Own record only; no staff access; cannot edit application values |
 
 **MVP role model:** one role per organization membership. A person needing both Operator and Reviewer duties requires two memberships or an explicit role-model change (not approved). `[Proposed]`
 
@@ -54,6 +54,9 @@ Legend: **✓** allowed; **A** assigned customers only; **O** own record only; *
 | View all customers | ✓ | ✓ | — | — | — |
 | View assigned customers | ✓ | ✓ | A | A | — |
 | View own customer record | — | — | — | — | O |
+| View service agreement status | ✓ | ✓ | A | A | O |
+| Record service agreement acceptance (assisted) | ✓ | ✓ | A | — | — |
+| Accept service agreement | — | — | — | — | O |
 | Edit customer profile | ✓ | ✓ | A | — | O (limited via RPC) |
 | Delete customer (request/soft) | ✓ | ✓ | — | — | Request only |
 | Assign Operator/Reviewer | ✓ | ✓ | — | — | — |
@@ -94,6 +97,7 @@ Legend: **✓** allowed; **A** assigned customers only; **O** own record only; *
 | Reviewer edits | “annotate only” in one place, ambiguous elsewhere | Reviewer can annotate and request changes; cannot alter submitted values. Any edit by anyone creates a new value version and invalidates approvals. |
 | Submission role | “Owner/Admin/Operator” plus Reviewer exclusion | Confirm Reviewer cannot submit; Owner/Admin/assigned Operator may submit only after both approvals. |
 | Audit scope | Broad “own actions” | Operators see own actions; Reviewers see assigned application history; Customers see own consent/approval history. |
+| Service agreement vs consent | Not distinguished in permissions | Service agreement acceptance is separate from consent; customer accepts, staff-assisted acceptance requires evidence; neither authorizes AI/submission. |
 
 ## 5. Separation of duties
 

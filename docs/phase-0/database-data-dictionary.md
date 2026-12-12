@@ -148,6 +148,29 @@ Constraints: unique `(tenant_id, customer_id, field_key)`; index `(tenant_id, cu
 
 Constraints: unique `(customer_id, member_id, assignment_role)`; index `(tenant_id, member_id)`.
 
+### 3.5 `service_agreements`
+
+Contract/service-delivery acceptance evidence. **This is not consent** for AI processing or external submission.
+
+| Column | Type | Null | Constraints / notes |
+|---|---|---|---|
+| `id` | uuid | no | PK |
+| `tenant_id` | uuid | no | FK organizations |
+| `customer_id` | uuid | no | Composite FK |
+| `agreement_version` | text | no | Immutable version identifier |
+| `status` | agreement_status | no | pending/accepted/revoked/expired |
+| `accepted_at` | timestamptz | yes | |
+| `customer_user_id` | uuid | yes | FK customer_portal_users; required for portal acceptance |
+| `captured_by_member_id` | uuid | yes | FK organization_members; assisted capture |
+| `capture_method` | agreement_capture_method | no | portal/assisted_signed/guardian |
+| `evidence_document_id` | uuid | yes | FK documents |
+| `signature_hash` | text | yes | Evidence integrity |
+| `created_at` | timestamptz | no | |
+
+Constraints: unique `(tenant_id, customer_id, agreement_version)`; check portal acceptance has `customer_user_id`; assisted acceptance has evidence + `captured_by_member_id`; index `(tenant_id, customer_id, status)`.
+
+**Legal basis:** contract is the proposed basis for service delivery, but the agreement's legal sufficiency is unresolved (U-08/U-33). Acceptance does not authorize AI extraction, AI form filling, or external submission.
+
 ## 4. Documents
 
 ### 4.1 `documents`
@@ -159,14 +182,14 @@ Constraints: unique `(customer_id, member_id, assignment_role)`; index `(tenant_
 | `customer_id` | uuid | no | Composite FK |
 | `doc_type` | text | no | passport, id_card, proof_of_address, etc. |
 | `label` | text | yes | Human label |
-| `status` | document_status | no | uploaded/quarantined/available/archived/deleted |
+| `retention_status` | document_retention_status | no | active/archived/deletion_requested/deleted/purged |
 | `retention_until` | timestamptz | yes | Policy-driven |
 | `created_by_member_id` | uuid | yes | FK organization_members |
 | `created_at` | timestamptz | no | |
 | `updated_at` | timestamptz | no | |
 | `deleted_at` | timestamptz | yes | Soft delete |
 
-Constraints: unique `(tenant_id, id)`; index `(tenant_id, customer_id, created_at desc)`.
+Constraints: unique `(tenant_id, id)`; index `(tenant_id, customer_id, created_at desc)`. `retention_status` is independent of per-version `processing_status`; see `document-lifecycle.md`.
 
 ### 4.2 `document_versions`
 
@@ -176,6 +199,7 @@ Constraints: unique `(tenant_id, id)`; index `(tenant_id, customer_id, created_a
 | `tenant_id` | uuid | no | FK organizations |
 | `document_id` | uuid | no | Composite FK |
 | `version_no` | integer | no | Starts at 1; immutable |
+| `processing_status` | document_processing_status | no | pending_upload/uploaded/validating/scanning/available/quarantined |
 | `storage_path` | text | no | Unique; tenant/customer/document path |
 | `sha256` | text | no | 64 hex chars |
 | `mime` | text | no | Validated |
@@ -185,7 +209,7 @@ Constraints: unique `(tenant_id, id)`; index `(tenant_id, customer_id, created_a
 | `uploaded_by_customer_user_id` | uuid | yes | FK customer_portal_users |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `(document_id, version_no)`; unique `storage_path`; no update after insert.
+Constraints: unique `(document_id, version_no)`; unique `storage_path`; no update after insert except `processing_status` transitions from the upload pipeline (and only forward to available/quarantined).
 
 ### 4.3 `document_scans`
 
@@ -230,7 +254,7 @@ Constraints: unique `(document_id, version_no)`; unique `storage_path`; no updat
 | `effective_from` | timestamptz | no | |
 | `retired_at` | timestamptz | yes | |
 
-Constraints: unique `(purpose, version, locale)`.
+Constraints: unique `(purpose, version, locale)`. Only consent-based or authorization-based purposes appear here; service delivery is in `service_agreements`.
 
 ### 5.2 `consents`
 
@@ -317,7 +341,7 @@ Constraints: unique `(template_version_id, key)`.
 | `tenant_id` | uuid | no | FK organizations |
 | `customer_id` | uuid | no | Composite FK |
 | `template_version_id` | uuid | no | Composite FK |
-| `site_integration_id` | uuid | yes | Nullable for custom forms |
+| `integration_id` | uuid | yes | Null for custom forms; composite FK `(tenant_id, integration_id)` to `organization_site_access` |
 | `status` | application_status | no | See state machine |
 | `assigned_operator_id` | uuid | yes | Composite FK organization_members |
 | `prepared_by_member_id` | uuid | yes | Last preparer |
@@ -326,7 +350,7 @@ Constraints: unique `(template_version_id, key)`.
 | `created_at` | timestamptz | no | |
 | `updated_at` | timestamptz | no | |
 
-Constraints: unique `(tenant_id, id)`; index `(tenant_id, customer_id, status)`.
+Constraints: unique `(tenant_id, id)`; unique `(tenant_id, id, customer_id)` for composite snapshot/approval FKs; FK `(tenant_id, integration_id)` to `organization_site_access`; index `(tenant_id, customer_id, status)`. Changing `integration_id` revokes active approvals and invalidates prior snapshots for submission.
 
 ### 6.5 `application_values`
 
@@ -346,7 +370,7 @@ Constraints: unique `(tenant_id, id)`; index `(tenant_id, customer_id, status)`.
 | `created_at` | timestamptz | no | |
 | `updated_at` | timestamptz | no | |
 
-Constraints: unique `(application_id, field_key)`; AI values require source or confidence policy.
+Constraints: unique `(application_id, field_key)`; AI values require source or confidence policy. Any insert/update triggers approval revocation and returns the application to `in_preparation`.
 
 ### 6.6 `application_snapshots`
 
@@ -354,7 +378,9 @@ Constraints: unique `(application_id, field_key)`; AI values require source or c
 |---|---|---|---|
 | `id` | uuid | no | PK |
 | `tenant_id` | uuid | no | FK organizations |
-| `application_id` | uuid | no | Composite FK |
+| `application_id` | uuid | no | Composite FK `(tenant_id, application_id, customer_id)` |
+| `customer_id` | uuid | no | Explicit customer binding; composite FK |
+| `integration_id` | uuid | yes | Null for custom forms; composite FK `(tenant_id, integration_id)` to `organization_site_access` |
 | `form_version_id` | uuid | no | Composite FK |
 | `payload_json` | jsonb | no | Canonical submission payload |
 | `payload_sha256` | text | no | 64 hex chars |
@@ -362,7 +388,9 @@ Constraints: unique `(application_id, field_key)`; AI values require source or c
 | `created_by_member_id` | uuid | no | FK organization_members |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `(tenant_id, id)`; immutable.
+Constraints: unique `(tenant_id, id)`; unique `(tenant_id, id, customer_id, application_id)` to support approval composite FKs; immutable. A trigger/transaction must enforce `integration_id = applications.integration_id`, and both null for custom forms. If `applications.integration_id` is null, external submission is not allowed.
+
+**Custom-form behavior:** `integration_id` is null; `form_version_id` is the target. Approvals still bind to the snapshot. External submission endpoints reject snapshots without an integration.
 
 ### 6.7 `approval_requests`
 
@@ -370,18 +398,20 @@ Constraints: unique `(tenant_id, id)`; immutable.
 |---|---|---|---|
 | `id` | uuid | no | PK |
 | `tenant_id` | uuid | no | FK organizations |
-| `application_id` | uuid | no | Composite FK |
-| `snapshot_id` | uuid | no | Composite FK |
+| `application_id` | uuid | no | Composite FK `(tenant_id, application_id, customer_id)` |
+| `customer_id` | uuid | no | Explicit customer binding |
+| `snapshot_id` | uuid | no | Composite FK `(tenant_id, snapshot_id, customer_id, application_id)` |
+| `integration_id` | uuid | yes | Must equal snapshot/integration; null for custom forms |
 | `approval_type` | approval_type | no | internal_review/customer |
 | `requested_by_member_id` | uuid | no | FK organization_members |
-| `customer_user_id` | uuid | yes | Required for customer type |
-| `token_hash` | text | no | Unique; single-use |
-| `status` | text | no | pending/approved/declined/expired/revoked |
-| `expires_at` | timestamptz | no | Duration unresolved |
-| `consumed_at` | timestamptz | yes | |
+| `customer_user_id` | uuid | yes | Required for customer type; null for internal |
+| `token_hash` | text | no | Unique; single-use; raw token never stored |
+| `status` | approval_request_status | no | pending/approved/declined/expired/revoked |
+| `expires_at` | timestamptz | no | Duration unresolved (U-17) |
+| `consumed_at` | timestamptz | yes | Set when approval is recorded |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `token_hash`; index `(snapshot_id, approval_type, status)`.
+Constraints: unique `token_hash`; partial unique `(snapshot_id, approval_type) WHERE status='pending'`; FK `(tenant_id, integration_id)` to `organization_site_access`; index `(tenant_id, snapshot_id, approval_type, status)`. A request is single-use: once `consumed_at` is set or status leaves `pending`, it cannot be approved again.
 
 ### 6.8 `approvals`
 
@@ -389,18 +419,28 @@ Constraints: unique `token_hash`; index `(snapshot_id, approval_type, status)`.
 |---|---|---|---|
 | `id` | uuid | no | PK |
 | `tenant_id` | uuid | no | FK organizations |
-| `application_id` | uuid | no | Composite FK |
-| `snapshot_id` | uuid | no | Composite FK |
+| `approval_request_id` | uuid | no | FK approval_requests; unique; the originating request |
+| `application_id` | uuid | no | Composite FK `(tenant_id, application_id, customer_id)` |
+| `customer_id` | uuid | no | Explicit customer binding |
+| `snapshot_id` | uuid | no | Composite FK `(tenant_id, snapshot_id, customer_id, application_id)` |
+| `integration_id` | uuid | yes | Must equal snapshot/integration; null for custom forms |
 | `approval_type` | approval_type | no | internal_review/customer |
 | `status` | approval_status | no | active/revoked/expired |
-| `approved_by_member_id` | uuid | yes | Required for internal |
-| `approved_by_customer_user_id` | uuid | yes | Required for customer |
+| `approved_by_member_id` | uuid | yes | Required for internal; null for customer |
+| `approved_by_customer_user_id` | uuid | yes | Required for customer; null for internal |
 | `approved_at` | timestamptz | no | |
 | `expires_at` | timestamptz | no | |
 | `revoked_at` | timestamptz | yes | |
 | `evidence_json` | jsonb | yes | Redacted evidence |
 
-Constraints: check exactly one approver per type; partial unique `(snapshot_id, approval_type) WHERE status='active'`.
+Constraints:
+- unique `approval_request_id` (one approval per request);
+- check exactly one approver per type;
+- partial unique `(snapshot_id, approval_type) WHERE status='active'`;
+- FK `(tenant_id, integration_id)` to `organization_site_access`;
+- trigger/transaction: request snapshot/type/customer/application/integration match the approval; snapshot `integration_id` equals application `integration_id`; request is `pending`, unexpired, unconsumed.
+
+**Binding summary:** an approval is bound to tenant, customer, application, snapshot, approval type, approver, target integration, and expiry. The snapshot hash is inside the immutable snapshot row; approvals reference the snapshot, not a mutable payload.
 
 ### 6.9 `application_annotations`
 
@@ -476,8 +516,10 @@ Constraints: unique `(tenant_id, integration_id)`.
 | `tenant_id` | uuid | no | FK organizations |
 | `application_id` | uuid | no | Composite FK |
 | `snapshot_id` | uuid | no | Composite FK |
-| `integration_id` | uuid | no | FK site_integrations |
+| `integration_id` | uuid | no | Composite FK `(tenant_id, integration_id)` to `organization_site_access` |
 | `job_id` | uuid | no | Composite FK jobs |
+| `internal_approval_id` | uuid | no | FK approvals; internal approval used |
+| `customer_approval_id` | uuid | no | FK approvals; customer approval used |
 | `status` | submission_status | no | queued/running/submitted/failed/cancelled/needs_review |
 | `approval_snapshot_hash` | text | no | Must equal snapshot hash |
 | `external_reference` | text | yes | Confirmation ID |
@@ -487,7 +529,7 @@ Constraints: unique `(tenant_id, integration_id)`.
 | `finished_at` | timestamptz | yes | |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `(tenant_id, idempotency_key)` via job; partial unique active attempt per application/snapshot.
+Constraints: unique `(tenant_id, idempotency_key)` via job; partial unique active attempt per application/snapshot; `internal_approval_id` and `customer_approval_id` must reference active approvals for the same snapshot/integration.
 
 ## 8. Jobs and AI
 
@@ -582,16 +624,20 @@ Insert-only; no update/delete grants.
 | `customer_status` | active, archived, deletion_requested, deleted |
 | `verification_status` | unverified, pending, verified, failed |
 | `assignment_role` | operator, reviewer |
-| `document_status` | uploaded, quarantined, available, archived, deleted |
+| `agreement_status` | pending, accepted, revoked, expired |
+| `agreement_capture_method` | portal, assisted_signed, guardian |
+| `document_processing_status` | pending_upload, uploaded, validating, scanning, available, quarantined |
+| `document_retention_status` | active, archived, deletion_requested, deleted, purged |
 | `scan_verdict` | clean, suspicious, malicious, error |
-| `consent_purpose` | service_access, document_storage, ai_extraction, ai_form_filling, external_submission, analytics, marketing |
+| `consent_purpose` | document_storage, ai_extraction, ai_form_filling, external_submission, analytics, marketing |
 | `consent_status` | granted, revoked, expired |
 | `consent_capture_method` | portal, assisted_signed, guardian |
 | `form_status` | draft, published, active, archived |
 | `field_type` | text, number, date, email, select, checkbox, file |
-| `application_status` | draft, in_preparation, awaiting_internal_review, changes_requested, awaiting_customer_approval, approved, submission_queued, submitting, submitted, failed, cancelled |
+| `application_status` | draft, in_preparation, awaiting_internal_review, changes_requested, awaiting_customer_approval, approved, submission_queued, submitting, submitted, failed, needs_review, cancelled |
 | `value_source` | user, ai, import |
 | `approval_type` | internal_review, customer |
+| `approval_request_status` | pending, approved, declined, expired, revoked |
 | `approval_status` | active, revoked, expired |
 | `job_type` | ai_extract, ai_map, submit |
 | `job_status` | queued, running, succeeded, failed, cancelled, dead |

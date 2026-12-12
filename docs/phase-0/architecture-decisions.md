@@ -77,8 +77,8 @@
 
 **Status:** Proposed (P-05)
 **Context:** Approval of mutable data is meaningless; replay is a risk.
-**Decision:** A canonical payload is serialized deterministically, hashed with SHA-256, and stored immutably. Approvals bind application, tenant, customer, snapshot hash, integration, approval type, approver, and expiry.
-**Consequences:** Any value edit creates a new snapshot and revokes prior approvals; submission checks the hash again.
+**Decision:** A canonical payload is serialized deterministically, hashed with SHA-256, and stored immutably. Snapshots include `customer_id` and `integration_id` (null for custom forms). Approvals reference the originating `approval_request_id` and bind application, tenant, customer, snapshot, integration, approval type, approver, and expiry.
+**Consequences:** Any value or integration change creates a new snapshot and revokes prior approvals; submission checks the hash and integration again.
 
 ### ADR-006 — Private storage with signed URLs
 
@@ -103,7 +103,7 @@
 
 ### ADR-009 — Durable queue with idempotency
 
-**Status:** Approved outcome (A-20); queue vendor Unresolved (U-03)
+**Status:** Approved outcome (A-20); queue vendor Unresolved (U-03C)
 **Context:** Long-running AI and submission jobs need retries, cancellation, and duplicate prevention.
 **Decision:** Durable job records with idempotency keys, attempts, leases, cancellation, and dead-letter state. Queue payloads reference rows, not raw PII.
 **Consequences:** Job table and worker protocol; vendor selection deferred.
@@ -124,10 +124,10 @@
 
 ### ADR-012 — Customer-granted, purpose-specific consent
 
-**Status:** Approved principle (A-06); legal basis Unresolved (U-08)
+**Status:** Approved principle (A-06); legal basis Unresolved (U-08, U-33)
 **Context:** Consent is not automatically the correct legal basis for every processing activity.
-**Decision:** Record service/document authorization, AI extraction, AI form filling, and external submission separately. Consent is versioned, revocable, and auditable.
-**Consequences:** Consent gates at job creation and execution; assisted capture exception requires evidence; legal review remains.
+**Decision:** Separate service delivery (contract evidence), document storage authorization, AI extraction, AI form filling, and external submission. Consent records are used only for consent-based purposes; service delivery is recorded in `service_agreements`, not `consents`. Consent is versioned, revocable, and auditable.
+**Consequences:** Consent gates at job creation and execution; assisted capture exception requires evidence; legal review remains; storage legal basis remains unresolved.
 
 ### ADR-013 — No external-site password storage in MVP
 
@@ -145,10 +145,17 @@
 
 ### ADR-015 — Hosting and vendor selection
 
-**Status:** Unresolved (U-03)
+**Status:** Unresolved (U-03D worker runtime/hosting, U-03E production hosting)
 **Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
 **Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
 **Consequences:** Phase 1 can scaffold locally but production topology is blocked.
+
+### ADR-016 — Service agreement is not consent
+
+**Status:** Proposed (P-19)
+**Context:** Treating every service activity as consent is legally and conceptually wrong.
+**Decision:** Service delivery acceptance is recorded in `service_agreements` with its own version and evidence. It authorizes the service relationship only; it does not authorize AI extraction, AI form filling, or external submission. Document storage legal basis is unresolved (contract vs consent).
+**Consequences:** Separate table, API endpoints, RLS, and UI; consent gates remain purpose-specific; legal review must approve the agreement template and basis.
 
 ## 4. Corrections to v0.2
 
@@ -164,6 +171,11 @@
 | C-08 | Submission approval is single-use and expiry-bound | Prevents replay |
 | C-09 | Operator/Reviewer access is assignment-scoped in API and RLS | Least privilege for agencies |
 | C-10 | Internal review does not imply customer approval | Distinct legal/control roles |
+| C-11 | Snapshots now carry `customer_id` and nullable `integration_id`; approvals reference `approval_request_id` | Closes approval/snapshot/integration binding gap |
+| C-12 | Service delivery is recorded in `service_agreements`, not consent | Separates contract basis from consent |
+| C-13 | Document processing and retention states are separate enums | Removes undefined lifecycle states |
+| C-14 | Application `needs_review` added; job retry returns to `queued` | Aligns state machines with enums |
+| C-15 | U-03 split into U-03A–E | Makes Phase 1 decisions actionable |
 
 ## 5. Deferred decisions
 

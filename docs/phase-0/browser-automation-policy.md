@@ -72,7 +72,7 @@ Integrations are global reference data; each tenant must explicitly enable one v
 - Egress restricted to the integration allowlist.
 - No inbound access.
 - Browser binaries pinned and verified; supply-chain review.
-- Job token binds `job_id`, `tenant_id`, `application_id`, `snapshot_hash`, `integration_id`, and expiry.
+- Job token binds `job_id`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `approval_request_ids`, `integration_id`, and expiry.
 
 ## 6. SSRF and network controls
 
@@ -89,15 +89,17 @@ Integrations are global reference data; each tenant must explicitly enable one v
 The worker must verify all of the following immediately before acting:
 
 1. Job is queued/running and not cancelled.
-2. Job token is valid and unexpired.
-3. Tenant, application, snapshot, integration match.
+2. Job token is valid and unexpired; it binds `job_id`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `approval_request_ids`, `integration_id`, and expiry.
+3. Tenant, customer, application, snapshot, and integration match the approved snapshot.
 4. `external_submission` consent is active and policy-current.
-5. Internal approval is active and bound to the snapshot hash.
-6. Customer approval is active, unexpired, and bound to the same hash/integration.
+5. Internal approval is active, references its `approval_request_id`, and is bound to the snapshot hash/customer/application/integration.
+6. Customer approval is active, unexpired, references its `approval_request_id`, and is bound to the same hash/customer/application/integration.
 7. Application status is `approved` or `submission_queued`.
 8. Integration is enabled for the tenant and `tos_status='approved'`.
 9. No existing successful submission for this application/snapshot (idempotency).
-10. Approval snapshot hash equals the current snapshot hash.
+10. Snapshot hash, snapshot `integration_id`, and application `integration_id` match.
+11. The snapshot is not a custom-form snapshot (`integration_id` is not null).
+12. No approval request is unconsumed, replayed, or expired.
 
 Failure at any check = abort, audit, and mark `needs_review`.
 
@@ -127,8 +129,8 @@ Store:
 - job ID, worker ID, integration version
 - start/end timestamps
 - target URL (canonical, no secrets)
-- snapshot hash
-- approval IDs
+- snapshot hash, snapshot ID, customer ID
+- approval IDs and `approval_request_id`s
 - confirmation reference/text
 - screenshot hash/object path
 - redacted error details
@@ -197,7 +199,7 @@ No test may use a real customer account or real documents.
 ## 16. Unresolved
 
 - U-01 selected sites and ToS.
-- U-03 worker hosting/runtime.
+- U-03D worker hosting/runtime.
 - U-23 submission evidence retention.
 - Credential storage (deferred; default no).
 - Human handoff UX for OTP/CAPTCHA.

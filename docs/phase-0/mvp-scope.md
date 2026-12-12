@@ -30,6 +30,7 @@ The MVP must prove three things:
 
 - Customer profile, contact details, and structured profile fields.
 - Customer-specific documents and applications.
+- Service agreement acceptance recorded separately from consent.
 - Customer consent and approval history.
 - Customer deletion request/retention flow.
 

@@ -10,9 +10,9 @@
 
 ## 1. What Phase 0 produced
 
-Phase 0 now has 19 consolidated documents under `docs/phase-0/`, covering product, scope, architecture, tenancy, database, RLS, roles, consent, documents, AI, automation, approval, threat model, API, hosting, Phase 1 planning, and open decisions.
+Phase 0 now has 20 consolidated documents under `docs/phase-0/`, covering product, scope, architecture, tenancy, database, RLS, roles, consent, documents, AI, automation, approval, threat model, API, hosting, Phase 1 planning, open decisions, and the technical audit.
 
-No existing audit report or `answer.md` was modified.
+Existing audit reports were not modified. The `answer.md` v0.2 baseline was preserved, with a separate remediation report appended.
 
 ## 2. Document index
 
@@ -37,6 +37,7 @@ No existing audit report or `answer.md` was modified.
 | 17 | [`phase-1-implementation-plan.md`](phase-1-implementation-plan.md) | Foundation tasks and acceptance criteria |
 | 18 | [`unresolved-decisions.md`](unresolved-decisions.md) | Approved/proposed/unresolved/deferred register |
 | 19 | `phase-0-summary.md` | This summary |
+| 20 | [`phase-0-technical-audit.md`](phase-0-technical-audit.md) | Remediation findings, corrections, validation, readiness |
 
 ## 3. Architecture summary
 
@@ -62,6 +63,11 @@ No existing audit report or `answer.md` was modified.
 8. **Approval requests are single-use, expiring, and bound** to snapshot + integration.
 9. **Assignment-scoped access is approved**, not merely proposed.
 10. **RLS is defense-in-depth**, not a replacement for API authorization.
+11. **Snapshots bind customer and integration; approvals reference `approval_request_id`.** Custom forms have null integration and cannot be externally submitted.
+12. **Service delivery is recorded in `service_agreements`, not consent.** Document storage legal basis remains unresolved.
+13. **Document processing and retention states are separate enums** with defined transitions.
+14. **Application `needs_review` and job retry semantics are aligned** with their enums.
+15. **U-03 split into U-03A–E** so Phase 1 tooling decisions are explicit.
 
 ## 5. Remaining unresolved decisions
 
@@ -69,7 +75,7 @@ Highest-impact:
 
 - **U-01:** exact 2–3 external sites and ToS.
 - **U-02:** AI provider/model/region/retention.
-- **U-03:** hosting/API/queue/worker/package manager.
+- **U-03A–E:** Node/package manager, API framework, queue, worker runtime, production hosting.
 - **U-04:** customer identity verification.
 - **U-05/U-06:** assisted consent and guardian/minor process.
 - **U-07/U-08:** retention/legal hold and controller/processor/DPAs.
@@ -111,8 +117,8 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 **Conditionally ready.** Phase 1 can start only after:
 
 1. Approval of the Phase 0 baseline (or a documented list of changes).
-2. Decision on U-03 package manager/Node (and preferably API/worker baseline).
-3. Acceptance of the monorepo and trust-boundary decisions (P-11, P-15–P-17).
+2. Decision on U-03A Node/package manager (and preferably U-03B–E baseline).
+3. Acceptance of the monorepo and trust-boundary decisions (P-11, P-20–P-22).
 4. Confirmation that Phase 1 remains foundation-only (no product features, SQL, or cloud).
 
 Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
@@ -121,8 +127,8 @@ Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later ph
 
 Performed:
 
-- All 19 required documents exist.
-- ERD entities appear in the data dictionary.
+- All 19 original Phase 0 documents exist, plus the technical audit.
+- ERD, data dictionary, and RLS cover the same 32 tables.
 - RLS predicates match the role matrix.
 - API authorization mirrors RLS and adds business-rule checks.
 - Consent gates appear in AI and worker workflows.
@@ -146,9 +152,10 @@ Known limitations:
 - No deployment.
 - No external website automation.
 - No credential access.
-- No commit or push.
-- No modification of `answer.md` or existing audit reports.
+- No application implementation files.
+- `answer.md` baseline preserved; remediation report appended.
+- Documentation changes committed/pushed as part of the remediation operation.
 
 ## 10. Next step
 
-Review this Phase 0 set. If approved, authorize Phase 1 foundation work (Task 1 of `phase-1-implementation-plan.md`) and resolve U-03. No code or cloud changes should begin before that approval.
+Review the technical audit. If approved, resolve U-03A Node/package manager and authorize Phase 1 foundation work. No code or cloud changes should begin before that approval.

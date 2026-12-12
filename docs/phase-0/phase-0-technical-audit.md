@@ -1,0 +1,350 @@
+# FormPilot AI — Phase 0 Technical Audit and Remediation
+
+**Status:** Documentation remediation complete; implementation not started
+**Version:** 1.0
+**Date:** 2026-12-12
+**Baseline commit:** `b3ac53b049f8f8650974cba24e7c483ed955e43a`
+**Scope:** `docs/phase-0/`, `README.md`, and the appended remediation report in `answer.md`
+**Implementation state:** No application code, SQL, schema, Supabase, cloud, or deployment exists.
+
+---
+
+## 1. Audit scope and method
+
+This audit reviewed the Phase 0 documentation set for internal consistency and implementation readiness. It checked:
+
+- approval and snapshot binding;
+- document lifecycle states versus database enums;
+- application, job, and submission state machines;
+- consent and legal-basis separation;
+- role matrix versus RLS and API authorization;
+- Phase 1 tooling decisions and README instructions;
+- ERD versus data dictionary versus RLS;
+- unresolved-decision traceability.
+
+This is a **documentation audit**, not a penetration test or runtime validation. No code or database exists to test.
+
+## 2. Executive summary
+
+The Phase 0 set was directionally sound but not internally coherent enough to start Phase 1. The most serious defects were:
+
+1. Approval records were not fully bound to an originating approval request, customer, or target integration.
+2. Service delivery was represented as a consent purpose, conflating contract and consent.
+3. Document lifecycle states used terms that did not exist in the database enum.
+4. Application and job state diagrams referenced states missing from their enums.
+5. U-03 bundled unrelated tooling decisions, blocking Phase 1.
+6. Several RLS/role statements contradicted each other.
+
+These are corrected in the documents. No product architecture decision was changed without recording it; unresolved legal/product questions remain unresolved.
+
+## 3. Findings
+
+### Critical
+
+#### C-01 — Approval/snapshot/integration binding was incomplete
+
+**Original issue:** `application_snapshots` had no `customer_id` or `integration_id`; `approvals` had no `approval_request_id`; custom-form behavior was undefined; integration changes did not explicitly invalidate approvals.
+
+**Correction:**
+- Added `customer_id` and nullable `integration_id` to `application_snapshots`.
+- Added `customer_id`, `integration_id`, and `approval_request_id` to approval records/requests.
+- Defined composite FKs and transactional/trigger validation for tenant/customer/application/snapshot/integration consistency.
+- Made approval requests single-use, expiring, and consumed exactly once.
+- Documented that custom-form snapshots have null integration and cannot be externally submitted.
+- Documented that any data or integration change creates a new snapshot and revokes approvals.
+- Added internal/customer approval IDs to submission attempts.
+
+**Affected:** `database-erd.md`, `database-data-dictionary.md`, `human-approval-workflow.md`, `browser-automation-policy.md`, `threat-model.md`, `api-contract.md`, `rls-policy-matrix.md`.
+
+**Status:** Fixed in documentation. No schema exists; DB constraints remain to be implemented in Phase 2.
+
+#### C-02 — Service delivery was conflated with consent
+
+**Original issue:** `service_access` appeared as a consent purpose, and document storage/AI/submission gates implied a single consent model. This risked treating contract-based service delivery as consent and treating consent as the legal basis for everything.
+
+**Correction:**
+- Removed `service_access` from `consent_purpose`.
+- Added `service_agreements` as a separate entity for contract/service-delivery acceptance evidence.
+- Added a legal-basis matrix distinguishing service delivery, document storage, AI extraction, AI form filling, and external submission.
+- Declared legal basis unresolved where legal review is required; no compliance claim is made.
+- Added service-agreement RLS, API endpoints, role capabilities, and audit separation.
+
+**Affected:** `consent-and-privacy.md`, `database-erd.md`, `database-data-dictionary.md`, `rls-policy-matrix.md`, `role-permission-matrix.md`, `api-contract.md`, `architecture-decisions.md`, `tenant-model.md`, `product-requirements.md`, `mvp-scope.md`, `threat-model.md`.
+
+**Status:** Fixed in documentation. Legal sufficiency remains unresolved (U-08, U-33).
+
+### High
+
+#### H-01 — Document lifecycle states did not match the database enum
+
+**Original issue:** Lifecycle used `requested_upload`, `validating`, `scanning`, `deletion_requested`, and `purged`, while `document_status` only had `uploaded`, `quarantined`, `available`, `archived`, `deleted`. Processing and retention were mixed in one state.
+
+**Correction:** Split into `document_processing_status` on `document_versions` and `document_retention_status` on `documents`, with explicit transitions and failure handling.
+
+**Affected:** `document-lifecycle.md`, `database-data-dictionary.md`, `database-erd.md`.
+
+**Status:** Fixed in documentation.
+
+#### H-02 — Application and job state diagrams used undefined states
+
+**Original issue:** Application workflow used `needs_review` but the enum did not include it; job retry used `retry_queued`, which was not in `job_status`.
+
+**Correction:** Added `needs_review` to `application_status`; job retry now returns to `queued`; documented manual-review versus retry semantics. Submission attempt state remains distinct.
+
+**Affected:** `database-erd.md`, `database-data-dictionary.md`, `human-approval-workflow.md`, `browser-automation-policy.md`.
+
+**Status:** Fixed in documentation.
+
+#### H-03 — Service-agreement data model was missing
+
+**Original issue:** The docs described a service agreement but had no table, RLS, API, or role capability for it.
+
+**Correction:** Added `service_agreements`, `agreement_status`, `agreement_capture_method`, RLS policies, API endpoints, role rows, and audit separation.
+
+**Affected:** `database-erd.md`, `database-data-dictionary.md`, `rls-policy-matrix.md`, `api-contract.md`, `role-permission-matrix.md`, `consent-and-privacy.md`.
+
+**Status:** Fixed in documentation.
+
+#### H-04 — U-03 bundled unrelated decisions and blocked Phase 1
+
+**Original issue:** One unresolved ID covered Node/package manager, API framework, queue, worker runtime, and production hosting.
+
+**Correction:** Split into U-03A–E; added proposed baseline, compatibility notes, and explicit non-approval language. README now labels pnpm/Node instructions provisional.
+
+**Affected:** `unresolved-decisions.md`, `phase-1-implementation-plan.md`, `hosting-and-environment-decision.md`, `architecture-decisions.md`, `README.md`, `phase-0-summary.md`.
+
+**Status:** Fixed in documentation; decisions remain unresolved.
+
+#### H-05 — RLS and role permissions contradicted each other
+
+**Original issue:** Organization settings were Owner-only in RLS but Owner/Admin in the role matrix; customer assignments were visible to all staff; customer creation used an assignment predicate that cannot apply before creation.
+
+**Correction:** Organization settings now Owner/Admin; assignments visible only to Owner/Admin or the assigned member; customer creation via controlled RPC with transactional assignment. Documented service-agreement RLS.
+
+**Affected:** `rls-policy-matrix.md`, `role-permission-matrix.md`, `api-contract.md`.
+
+**Status:** Fixed in documentation.
+
+#### H-06 — README contradicted the proposed package manager
+
+**Original issue:** README required npm and instructed `npm install`, while Phase 1 proposed pnpm; it also implied an app existed.
+
+**Correction:** README now states no app exists, labels the pnpm/Node baseline provisional, and points to Phase 0 docs and U-03A–E.
+
+**Affected:** `README.md`.
+
+**Status:** Fixed.
+
+### Medium
+
+#### M-01 — Duplicate `application_annotations` entity entry
+
+**Original issue:** The ERD entity catalog contained the table twice.
+
+**Correction:** Removed the duplicate; annotations are now a single table with RLS/API coverage.
+
+**Affected:** `database-erd.md`, `database-data-dictionary.md`, `rls-policy-matrix.md`, `api-contract.md`.
+
+**Status:** Fixed.
+
+#### M-02 — Approval request status was untyped
+
+**Original issue:** `approval_requests.status` was free text.
+
+**Correction:** Added `approval_request_status` enum and partial unique pending request constraint.
+
+**Affected:** `database-data-dictionary.md`, `database-erd.md`, `human-approval-workflow.md`.
+
+**Status:** Fixed in documentation.
+
+#### M-03 — Customer portal organization visibility was too broad
+
+**Original issue:** RLS allowed customers to select the full `organizations` row.
+
+**Correction:** Base table is staff-only; customers use a restricted view/RPC for name/logo.
+
+**Affected:** `rls-policy-matrix.md`.
+
+**Status:** Fixed in documentation.
+
+#### M-04 — Internal annotations had no persistence design
+
+**Original issue:** The role matrix allowed annotation, but no table/API existed.
+
+**Correction:** Added `application_annotations` with RLS and API endpoints.
+
+**Affected:** `database-erd.md`, `database-data-dictionary.md`, `rls-policy-matrix.md`, `api-contract.md`.
+
+**Status:** Fixed in documentation.
+
+#### M-05 — Threat-model controls lagged the new binding
+
+**Original issue:** Threat controls for approval tampering/replay did not mention approval request IDs or integration binding.
+
+**Correction:** Updated T03/T09/T11/T12; added T39 (integration mismatch) and T40 (service agreement treated as consent).
+
+**Affected:** `threat-model.md`.
+
+**Status:** Fixed in documentation.
+
+#### M-06 — Phase 1 tooling compatibility was not explained
+
+**Original issue:** The plan proposed Node/pnpm/Fastify/pg-boss without tradeoffs or compatibility notes.
+
+**Correction:** Added a proposal table with reasoning, tradeoffs, pg-boss connection caveat, Playwright runtime constraint, and pnpm/CI note.
+
+**Affected:** `phase-1-implementation-plan.md`, `hosting-and-environment-decision.md`.
+
+**Status:** Fixed in documentation; decisions remain proposed.
+
+### Low
+
+#### L-01 — Inconsistent integration field naming
+
+**Original issue:** `site_integration_id` on applications versus `integration_id` elsewhere.
+
+**Correction:** Standardized on `integration_id` across applications, snapshots, approval requests, approvals, and submission attempts.
+
+**Affected:** `database-data-dictionary.md`, `database-erd.md`.
+
+**Status:** Fixed.
+
+#### L-02 — Decision register duplicated tooling recommendations
+
+**Original issue:** P-15/P-16/P-17 overlapped U-03 without a clear distinction.
+
+**Correction:** Removed duplicate P rows; added P-20–P-22 recommendations tied to U-03A–C, with explicit non-approval.
+
+**Affected:** `unresolved-decisions.md`.
+
+**Status:** Fixed.
+
+#### L-03 — README linked outdated planning docs
+
+**Original issue:** README pointed to old audit/roadmap docs and not the consolidated Phase 0 set.
+
+**Correction:** Updated links and status language.
+
+**Affected:** `README.md`.
+
+**Status:** Fixed.
+
+## 4. Affected documents summary
+
+| Document | Change type |
+|---|---|
+| `database-erd.md` | Snapshot/approval/integration binding; service agreements; state alignment; duplicate removal |
+| `database-data-dictionary.md` | New columns/tables/enums; document state split; approval request binding |
+| `rls-policy-matrix.md` | Service agreements; approval/snapshot RPC-only writes; role/RLS corrections |
+| `human-approval-workflow.md` | Approval request/integration/customer binding; custom forms; state semantics |
+| `browser-automation-policy.md` | Worker token/precondition binding; approval request IDs |
+| `document-lifecycle.md` | Split processing/retention states; transitions; failure handling |
+| `consent-and-privacy.md` | Legal-basis separation; service agreements; purpose changes |
+| `architecture-decisions.md` | ADR-005/012/015 updates; ADR-016; corrections C-11–C-15 |
+| `role-permission-matrix.md` | Service agreement capabilities; correction |
+| `api-contract.md` | Service agreement endpoints; approval/snapshot binding; error codes |
+| `tenant-model.md` | Service agreement in hierarchy/ownership |
+| `product-requirements.md` | Separate service agreement/consent requirements |
+| `mvp-scope.md` | Service agreement in scope |
+| `threat-model.md` | Approval binding threats; T39/T40 |
+| `unresolved-decisions.md` | U-03A–E; U-33; P-19–P-22 |
+| `phase-1-implementation-plan.md` | Tooling proposal evaluation; U-03A–E |
+| `hosting-and-environment-decision.md` | U-03A–E; compatibility notes |
+| `phase-0-summary.md` | New corrections, document index, readiness |
+| `README.md` | Provisional pnpm/Node status; Phase 0 links |
+
+## 5. Remaining unresolved decisions
+
+- **U-01:** exact 2–3 external sites and ToS.
+- **U-02:** AI provider/model/region/retention/DPA.
+- **U-03A–E:** Node/package manager, API framework, queue, worker runtime, production hosting.
+- **U-04:** customer identity verification.
+- **U-05/U-06:** assisted consent and guardian/minor process.
+- **U-07/U-08:** retention/legal hold and controller/processor/DPAs.
+- **U-16:** solo-operator review.
+- **U-17:** approval expiry.
+- **U-19/U-23:** file limits and submission evidence retention.
+- **U-31:** consent validity.
+- **U-33:** service agreement template/versioning and document-storage legal basis.
+
+No recommendation above is an approval.
+
+## 6. Security and architecture risks
+
+- The remediation is documentation-only; no RLS, constraint, trigger, or test exists.
+- Approval binding depends on DB constraints/triggers plus API/worker revalidation; both must be implemented and tested.
+- Service agreement legal sufficiency and document-storage basis remain unresolved.
+- Customer identity assurance remains unresolved, weakening consent/approval attribution.
+- AI provider and external-site security terms remain unverified.
+- Cross-tenant isolation is designed but untested.
+- The worker, AI adapter, audit pipeline, and storage policies do not exist.
+- No penetration test, dependency scan, backup restore, or load test has run.
+
+## 7. Phase 1 readiness assessment
+
+**Conditionally ready.** Phase 1 may start only after:
+
+1. This remediation is reviewed/approved.
+2. U-03A (Node/package manager) is decided.
+3. U-03B–E are either decided or explicitly deferred without blocking the local foundation.
+4. Phase 1 remains foundation-only: no product features, SQL, migrations, or cloud resources.
+
+Phase 1 is **blocked** from production and from Phase 2 schema work until database decisions and legal review progress.
+
+## 8. Work not performed
+
+- No application code.
+- No SQL, migrations, schema, RLS, functions, triggers, or indexes.
+- No package installation or `package.json` changes.
+- No Supabase or cloud connection.
+- No deployment.
+- No external website automation.
+- No credential access.
+- No runtime build, typecheck, or test.
+- No penetration test.
+- No modification of existing audit reports; `answer.md` v0.2 content preserved with a separate appended report.
+
+## 9. Remediation checklist
+
+| Item | Status |
+|---|---|
+| Approval bound to tenant/customer/application/snapshot/type/approver | Documented |
+| Snapshot bound to target integration (nullable for custom forms) | Documented |
+| Approvals reference originating approval request | Documented |
+| Approval requests single-use/expiring/replay-resistant | Documented |
+| Composite FKs/transactional validation specified | Documented |
+| Data/integration change invalidates approval | Documented |
+| Internal/customer approvals separate | Preserved |
+| Document processing/retention states split | Documented |
+| Application `needs_review` / job retry aligned | Documented |
+| Service agreement separated from consent | Documented |
+| Legal basis marked unresolved | Documented |
+| U-03 split into A–E | Documented |
+| README/package manager consistency | Fixed |
+| ERD/data dictionary/RLS table sets align | Passed: 32/32/32 |
+| Links and secret scan | Passed: 0 broken links, 0 secret-pattern hits |
+| Git diff reviewed | Passed: documentation-only; `git diff --check` clean except CRLF warnings |
+| Documentation committed/pushed | Completed after validation; see commit SHA in `answer.md` report |
+
+## 10. Validation results
+
+| Check | Result |
+|---|---|
+| Original 19 documents present | 19/19 present; 20 total including this audit |
+| ERD/data dictionary/RLS table sets | 32 tables in each; no set differences |
+| Duplicate entity catalog rows | 0 |
+| Relative Markdown links | 0 broken |
+| Application/job state alignment | `needs_review` present; job retry uses `queued` |
+| Document state alignment | All processing/retention states present in enums |
+| Approval request states | pending/approved/declined/expired/revoked present |
+| Approval binding markers | `approval_request_id`, `customer_id`, `integration_id`, single-use, custom-form documented |
+| Consent separation | `service_access` appears only in explanatory/audit text, not the enum |
+| README package manager | pnpm provisional; no standalone `npm install`; no app-exists claim |
+| Secret/PII pattern scan | 0 hits on changed Markdown |
+| Implementation files changed | 0 (no `.ts`, `.tsx`, `.js`, `.json`, `.sql`) |
+| `package.json` changed | No |
+| `git diff --check` | No whitespace errors; CRLF conversion warnings only |
+| Build/typecheck/tests | Not run; no application exists |
+| Supabase/cloud/deployment | Not accessed |
+
+**Limitation:** This is static documentation validation. It is not a runtime test, penetration test, or legal review.

@@ -1,7 +1,7 @@
 # FormPilot AI — Hosting and Environment Decision
 
-**Status:** Unresolved (U-03); options and proposed baseline only
-**Version:** 1.0
+**Status:** Unresolved (U-03A–E); options and proposed baseline only
+**Version:** 1.1
 **Last updated:** 2026-12-12
 **Implementation state:** No hosting, environment, or deployment exists.
 
@@ -82,15 +82,25 @@ Select the hosting and runtime for:
 
 | Layer | Proposal | Reason |
 |---|---|---|
+| Runtime | Node.js 24 LTS | Current LTS; supports Vite/Fastify/Playwright; pin it |
+| Package manager | pnpm 10 workspace | Shared lockfile, efficient monorepo |
 | Frontend | Vercel or Cloudflare Pages | Fast previews, CDN, low ops |
-| API | Fly.io or Render container | Simple, regional, supports Node |
-| Worker | Fly Machines or Render worker container | Playwright needs a real runtime |
+| API | Fastify on Fly.io or Render container | Simple, regional, supports Node |
+| Worker | Fly Machines or Render worker container with Playwright | Playwright needs a real runtime |
 | Queue | pg-boss in Supabase Postgres (MVP) | Fewer vendors, transactional with DB |
 | DB/Auth/Storage | Supabase Cloud, one primary region | Integrated platform |
 | Email | Transactional provider (e.g. Resend/Postmark/SES) | Deliverability; DPA review |
 | Secrets | Hosting secret manager + GitHub Actions secrets | No client secrets |
 | CI/CD | GitHub Actions | Existing GitHub repo |
 | Observability | Structured logs + hosted metrics/tracing | Redaction first |
+
+**Compatibility notes:**
+
+- **Node 24 + Fastify:** Fastify’s current major requires a modern Node LTS; verify the exact peer range at install time.
+- **pg-boss:** needs a direct/session Postgres connection, not a transaction pooler; queue tables must be service-only and excluded from client RLS access.
+- **Playwright:** cannot run in Supabase Edge Functions or serverless-only runtimes; needs a container with browser dependencies and controlled egress.
+- **pnpm:** CI and hosting must use the committed pnpm lockfile; Vercel/Cloudflare build settings must be explicit.
+- **Supabase:** region/DPA and connection mode must be confirmed before production.
 
 **Why not Supabase Edge Functions for the worker:** Playwright needs a long-running browser process, larger memory, and controlled egress. `[Proposed]`
 
@@ -188,7 +198,11 @@ Database migrations are separate, reviewed, and applied to disposable/staging fi
 
 ## 13. Unresolved
 
-- U-03 vendor selection.
+- U-03A Node/package manager.
+- U-03B API framework.
+- U-03C queue technology.
+- U-03D worker runtime/hosting.
+- U-03E production hosting provider.
 - U-08 legal/residency/DPA.
 - U-07 backup/retention.
 - U-20 MFA requirement.

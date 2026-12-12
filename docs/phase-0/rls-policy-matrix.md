@@ -78,6 +78,10 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 | | D | — (retention/server only) |
 | `customer_assignments` | S | `is_owner_or_admin(tenant_id)` OR `member_id = current_member_id(tenant_id)` |
 | | I/U/D | `is_owner_or_admin(tenant_id)` |
+| `service_agreements` | S | `is_owner_or_admin(tenant_id)` OR `is_assigned(tenant_id, customer_id, ARRAY['operator','reviewer'])` OR `is_customer_user(tenant_id, customer_id)` |
+| | I | `is_customer_user(tenant_id, customer_id)` via portal RPC; assisted acceptance via audited RPC only |
+| | U | Status transitions only via RPC; no reconstructing acceptance |
+| | D | — (retain evidence) |
 
 ### 3.3 Documents
 
@@ -136,14 +140,14 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 | | I/U | Assigned Reviewer or Owner/Admin; author = current member; no customer writes |
 | | D | — (append-only in MVP) |
 | `application_snapshots` | S | Same as parent application |
-| | I | Server snapshot function only; staff with review/approval role |
+| | I | Server snapshot function only; must bind tenant, customer, application, integration, and immutable payload/hash |
 | | U/D | — (immutable) |
 | `approval_requests` | S | Staff assigned/owner/admin OR `is_customer_user` for customer requests |
-| | I | Staff assigned/owner/admin; customer type requires customer link |
-| | U | Server consume/expire only |
+| | I | Server RPC only; binds snapshot, customer, application, integration, type, approver, expiry, and token hash |
+| | U | Server consume/expire only; single-use |
 | | D | — |
 | `approvals` | S | Staff assigned/owner/admin OR customer own |
-| | I | Internal: `is_reviewer_for(application_id)` and not preparer and current snapshot. Customer: `is_customer_user` and current snapshot and active `external_submission` consent |
+| | I | Server RPC only; must reference consumed `approval_request_id`, current snapshot, matching customer/application/integration; internal: assigned Reviewer and not preparer; customer: own link + active `external_submission` consent |
 | | U | Server revoke/expire only; no overwrite |
 | | D | — |
 | `application_status_history` | S | Same as parent application |
@@ -177,10 +181,11 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 
 - Direct client writes are minimized. Use RPCs for:
   - customer profile updates,
+  - service agreement acceptance,
   - consent grant/revoke,
   - assisted consent,
   - document registration completion,
-  - snapshot creation,
+  - snapshot creation (server-only),
   - approval request/consume,
   - approval record,
   - submission enqueue,

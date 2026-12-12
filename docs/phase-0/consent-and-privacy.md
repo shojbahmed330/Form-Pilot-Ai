@@ -31,12 +31,26 @@ Staff cannot silently grant, edit, or resurrect customer consent. Assisted captu
 |---|---|---|
 | **Service agreement** | Contract between the organization and the customer for the service | Not automatically consent for AI processing or external submission |
 | **Privacy notice** | Transparency document describing processing, recipients, retention, rights | Not a consent record by itself |
-| **Document storage authorization** | Permission to store and access the customer's documents in the vault | Not permission to send documents to an AI provider |
+| **Document storage authorization** | Separate authorization to store and access the customer's documents in the vault | Not permission to send documents to an AI provider |
 | **AI extraction consent** | Permission to send selected document content to an AI provider for extraction | Not permission to draft/fill values or submit externally |
 | **AI form-filling consent** | Permission to map/draft application values using AI | Not permission for external submission |
 | **External submission consent** | Permission to perform an external application submission on the customer's behalf | Not a substitute for internal review or customer approval of the exact snapshot |
 
 A service agreement may rely on contract as its legal basis; that does **not** automatically authorize AI processing or external automation.
+
+### 2.1 Legal basis matrix
+
+| Processing activity | Proposed instrument | Proposed legal basis | Status |
+|---|---|---|---|
+| Service delivery / account relationship | `service_agreements` record | Contract | Proposed; legal sufficiency unresolved |
+| Document storage / vault processing | Separate document-storage authorization | Contract or consent (unresolved) | **Unresolved** |
+| AI extraction | `consents` for `ai_extraction` | Consent (proposed) | **Unresolved** pending legal review |
+| AI-assisted form filling | `consents` for `ai_form_filling` | Consent (proposed) | **Unresolved** pending legal review |
+| External submission | `consents` for `external_submission` | Consent (proposed) | **Unresolved** pending legal review |
+| Analytics | `consents` for `analytics` | Consent or aggregate basis (unresolved) | Deferred/unresolved |
+| Marketing | `consents` for `marketing` | Consent | Deferred |
+
+**Do not treat this matrix as a legal conclusion.** It separates instruments so legal review can decide the basis per jurisdiction. A service agreement acceptance is not stored as a consent record.
 
 ## 3. Legal roles (unresolved)
 
@@ -51,17 +65,18 @@ A service agreement may rely on contract as its legal basis; that does **not** a
 
 ## 4. Consent purposes
 
-| Purpose | Scope | Required for | Mandatory? | Revocable? |
-|---|---|---|---|---|
-| `service_access` | Organization staff managing the customer relationship | Service delivery | Contractual; not necessarily consent | Yes, ends service |
-| `document_storage` | Vault storage/retrieval | Document features | Yes for vault | Yes |
-| `ai_extraction` | Sending selected document content to AI for extraction | AI extraction | No | Yes |
-| `ai_form_filling` | AI mapping/drafting of application values | AI-assisted filling | No | Yes |
-| `external_submission` | Browser automation on customer's behalf | External submission | No | Yes |
-| `analytics` | Aggregate/de-identified product improvement | Analytics | No | Yes; deferred |
-| `marketing` | Promotions | Marketing | No | Yes; deferred |
+`service_access` is **not** a consent purpose. Service delivery is recorded separately in `service_agreements` under a proposed contract basis. The following purposes are consent-based or authorization-based as noted.
 
-Consent for `ai_extraction` must not imply `ai_form_filling` or `external_submission`.
+| Purpose | Scope | Required for | Legal basis status | Revocable? |
+|---|---|---|---|---|
+| `document_storage` | Vault storage/retrieval | Document features | Contract or consent — unresolved | Yes |
+| `ai_extraction` | Sending selected document content to AI for extraction | AI extraction | Consent proposed; legal review unresolved | Yes |
+| `ai_form_filling` | AI mapping/drafting of application values | AI-assisted filling | Consent proposed; legal review unresolved | Yes |
+| `external_submission` | Browser automation on customer's behalf | External submission | Consent proposed; legal review unresolved | Yes |
+| `analytics` | Aggregate/de-identified product improvement | Analytics | Unresolved; deferred | Yes |
+| `marketing` | Promotions | Marketing | Consent; deferred | Yes |
+
+Consent for `ai_extraction` must not imply `ai_form_filling` or `external_submission`. Document storage authorization must not imply AI processing.
 
 ## 5. Consent record
 
@@ -83,6 +98,8 @@ Consent for `ai_extraction` must not imply `ai_form_filling` or `external_submis
 
 The raw consent token, if any, is never stored; only a hash.
 
+**Service agreement acceptance is recorded in `service_agreements`, not in `consents`.** It has its own version, evidence, and status. It must not be queried as AI/submission consent.
+
 ## 6. Capture methods
 
 ### 6.1 Customer portal (preferred, proposed MVP)
@@ -102,11 +119,18 @@ The raw consent token, if any, is never stored; only a hash.
 5. Customer is notified where contact details exist.
 6. Assisted capture cannot be used to create retroactive consent for an already-run job.
 
-### 6.3 Guardian (unresolved)
+### 6.3 Service agreement acceptance
+
+1. Customer accepts the current service agreement version in the portal, or staff captures a signed agreement with evidence.
+2. Record `service_agreements` with version, capture method, evidence hash, timestamp.
+3. Acceptance is contractual evidence, not consent for AI/submission.
+4. A new material agreement version requires acceptance before continued service, subject to legal review.
+
+### 6.4 Guardian (unresolved)
 
 A verified guardian may consent for a minor or incapacitated customer. Relationship evidence, age verification, and jurisdiction rules are unresolved (U-06).
 
-### 6.4 Not accepted
+### 6.5 Not accepted
 
 - Checkbox buried in terms.
 - Staff verbal assurance without evidence.
@@ -115,14 +139,14 @@ A verified guardian may consent for a minor or incapacitated customer. Relations
 
 ## 7. Enforcement gates
 
-| Action | Required consent | Additional gate |
+| Action | Required authorization | Additional gate |
 |---|---|---|
-| Store/read profile and documents | `service_access` + `document_storage` | Role/assignment |
-| Send document content to AI | `ai_extraction` | Current policy version |
-| AI map/draft values | `ai_form_filling` | Current policy version |
-| External submission | `external_submission` | Internal review + customer approval + snapshot hash + expiry |
-| Analytics | `analytics` | Aggregate/de-identified only |
-| Marketing | `marketing` | Separate opt-in; deferred |
+| Store/read profile and documents | `service_agreements` acceptance + `document_storage` authorization | Role/assignment |
+| Send document content to AI | `ai_extraction` consent | Current policy version |
+| AI map/draft values | `ai_form_filling` consent | Current policy version |
+| External submission | `external_submission` consent | Internal review + customer approval + snapshot hash + integration + expiry |
+| Analytics | `analytics` consent or approved aggregate basis | Aggregate/de-identified only |
+| Marketing | `marketing` consent | Separate opt-in; deferred |
 
 Checks occur:
 
@@ -199,7 +223,7 @@ Consent revocation is a state transition, not a UI toggle.
 
 ## 13. Audit events
 
-Every consent grant, revocation, expiry, denial, re-consent, assisted capture, and policy-version change emits an audit event with actor, tenant, customer, purpose, policy version, outcome, and request ID.
+Every consent grant, revocation, expiry, denial, re-consent, assisted capture, and policy-version change emits an audit event. Service agreement acceptance/revocation emits its own audit event, separate from consent. Each event includes actor, tenant, customer, purpose or agreement version, outcome, and request ID.
 
 ## 14. Unresolved legal and product questions
 
@@ -208,7 +232,7 @@ Every consent grant, revocation, expiry, denial, re-consent, assisted capture, a
 - U-07 retention, legal hold, deletion.
 - U-08 controller/processor/DPA/jurisdictions.
 - U-31 consent validity periods.
-- Whether `service_access` is contract or consent.
+- U-33 service agreement template/versioning and whether document storage is contract- or consent-based.
 - Whether customer identity verification is sufficient to attribute consent.
 - Cross-border transfer mechanism.
 - Whether analytics can use aggregate data without consent.

@@ -39,7 +39,7 @@
 | 401 | `unauthenticated`, `session_expired` |
 | 403 | `forbidden` (only when revealing the resource is safe) |
 | 404 | `not_found` (also for unauthorized resources) |
-| 409 | `conflict`, `duplicate_submission`, `stale_snapshot` |
+| 409 | `conflict`, `duplicate_submission`, `stale_snapshot`, `stale_integration` |
 | 422 | `consent_required`, `approval_required`, `approval_expired` |
 | 429 | `rate_limited` |
 | 500 | `internal_error` |
@@ -116,6 +116,8 @@ RLS is a second layer. API checks are authoritative for business rules.
 | POST | `/v1/customers/:id/deletion-request` | Request deletion | Owner/Admin; customer via portal |
 | GET | `/v1/customers/:id/profile-fields` | Profile fields | `can_access_customer` |
 | PATCH | `/v1/customers/:id/profile-fields/:key` | Update field | `can_manage_customer` |
+| GET | `/v1/customers/:id/service-agreement` | Agreement status/version | `can_access_customer`; customer own via portal |
+| POST | `/v1/customers/:id/service-agreement/assisted` | Assisted acceptance with evidence | Owner/Admin/assigned Operator; disabled unless approved |
 
 ### 6.4 Documents
 
@@ -166,8 +168,8 @@ RLS is a second layer. API checks are authoritative for business rules.
 | POST | `/v1/applications/:id/submit-for-review` | Start internal review | Owner/Admin/assigned Operator |
 | POST | `/v1/applications/:id/review/request-changes` | Return | Assigned Reviewer |
 | POST | `/v1/applications/:id/review/approve` | Internal approval | Assigned Reviewer; not preparer |
-| POST | `/v1/applications/:id/snapshots` | Create snapshot (internal server operation, not a public client endpoint) | Server-only after internal approval |
-| POST | `/v1/applications/:id/approval-requests` | Request customer approval | Owner/Admin/assigned Operator |
+| POST | `/v1/applications/:id/snapshots` | Create snapshot (internal server operation, not a public client endpoint) | Server-only; binds tenant/customer/application/integration/payload hash |
+| POST | `/v1/applications/:id/approval-requests` | Request customer or internal approval | Owner/Admin/assigned Operator; must include snapshot_id and integration_id; single-use, expiring |
 | POST | `/v1/applications/:id/submit` | Enqueue submission | Owner/Admin/assigned Operator; all gates |
 | POST | `/v1/applications/:id/cancel` | Cancel job | Owner/Admin/assigned Operator |
 
@@ -193,6 +195,8 @@ RLS is a second layer. API checks are authoritative for business rules.
 | POST | `/portal/v1/documents/upload-request` | Upload own document | Customer |
 | POST | `/portal/v1/documents/:id/versions/:versionId/download-url` | Download own | Customer |
 | GET | `/portal/v1/consent-policies` | Policies | Customer |
+| GET | `/portal/v1/service-agreement` | Own agreement status/version | Customer |
+| POST | `/portal/v1/service-agreement` | Accept current agreement | Customer |
 | GET | `/portal/v1/consents` | Own consent history | Customer |
 | POST | `/portal/v1/consents` | Grant purpose consent | Customer |
 | POST | `/portal/v1/consents/:id/revoke` | Revoke | Customer |
@@ -213,7 +217,7 @@ Customer responses must not include internal notes, staff identities beyond a di
 | POST | `/internal/v1/jobs/:id/fail` | Failure | Job token |
 | POST | `/internal/v1/jobs/:id/cancel-ack` | Cancellation | Job token |
 
-Job token binds job, tenant, application, snapshot, integration, and expiry. Worker cannot call staff/customer endpoints.
+Job token binds job, tenant, customer, application, snapshot, snapshot hash, approval request IDs, integration, and expiry. Worker cannot call staff/customer endpoints.
 
 ## 9. Authorization matrix summary
 
@@ -224,6 +228,7 @@ Job token binds job, tenant, application, snapshot, integration, and expiry. Wor
 | Customers | RW | RW | RW assigned | R assigned | R own |
 | Documents | RW | RW | RW assigned | R assigned | RW own |
 | Consent | R | R | R assigned | R assigned | RW own |
+| Service agreement | R | R | R assigned | R assigned | RW own |
 | Forms | RW | RW | R | R | — |
 | Applications | RW | RW | RW assigned | R + approve assigned | R own |
 | Submission | RW | RW | RW assigned | — | — |
@@ -235,7 +240,8 @@ Job token binds job, tenant, application, snapshot, integration, and expiry. Wor
 - Reusing a key returns the original result, not a new job.
 - `PATCH values` requires `If-Match` with an application version/ETag.
 - Snapshot creation and approval are transactional.
-- Stale snapshot/approval returns `409 stale_snapshot`.
+- Stale snapshot/approval returns `409 stale_snapshot`; changed integration returns `409 stale_integration`.
+- Approval requests are single-use; reusing a consumed request returns `409 conflict`.
 
 ## 11. Open items
 
