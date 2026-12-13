@@ -8,15 +8,21 @@ import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { RegisterPage } from "./pages/RegisterPage";
 
 type PortalAppProps = {
   pathname: string;
 };
 
-const authPaths = new Set(["/portal/login", "/portal/register", "/portal/forgot-password"]);
+const authPaths = new Set(["/portal/login", "/portal/forgot-password"]);
 
 export function PortalApp({ pathname }: PortalAppProps) {
   const normalized = pathname.replace(/\/+$/, "") || "/portal";
+
+  if (normalized === "/portal/register") {
+    return <RegisterPage />;
+  }
+
   const item = findPortalNavItem(normalized);
   const isOverview = normalized === "/portal" || normalized === "/portal/overview";
   const isProfile = normalized === "/portal/profile";

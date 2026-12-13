@@ -28,13 +28,13 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
               Keep your application details ready.
             </h1>
             <p className="mt-4 text-base leading-7 text-teal-100">
-              Sign in to review your profile, keep your contact details current, and prepare for
-              document uploads.
+              Access your profile, documents, and application updates in one secure customer
+              workspace.
             </p>
             <ul className="mt-8 space-y-3 text-sm text-teal-100">
               <li>• Your information stays scoped to your account.</li>
-              <li>• Update contact details before an application.</li>
-              <li>• Document Vault is the next portal feature.</li>
+              <li>• Keep contact details current before an application.</li>
+              <li>• Review documents and application updates in one place.</li>
             </ul>
           </div>
 

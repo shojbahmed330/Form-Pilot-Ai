@@ -155,6 +155,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           };
         }
 
+        setSession(data.session);
         return {};
       },
       async signOut() {

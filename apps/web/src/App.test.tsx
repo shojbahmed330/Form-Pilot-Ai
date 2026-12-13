@@ -47,11 +47,27 @@ describe("App", () => {
     expect(screen.getByText(/Preview mode/i)).toBeInTheDocument();
   });
 
+  it("renders the public registration page", () => {
+    renderApp({ pathname: "/portal/register" });
+
+    expect(
+      screen.getByRole("heading", { name: "Create your customer account" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Full name")).toBeInTheDocument();
+    expect(screen.getByText("Preview only")).toBeInTheDocument();
+  });
+
   it("keeps the customer sign-in route public", () => {
     renderApp({ pathname: "/portal/login" });
 
     expect(screen.getByRole("heading", { name: "Account access", level: 1 })).toBeInTheDocument();
     expect(screen.queryByText(/Preview mode/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps password recovery as a placeholder", () => {
+    renderApp({ pathname: "/portal/forgot-password" });
+
+    expect(screen.getByRole("heading", { name: "Account access", level: 1 })).toBeInTheDocument();
   });
 
   it("renders the health status", () => {

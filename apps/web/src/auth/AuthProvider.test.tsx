@@ -60,6 +60,18 @@ function AuthProbe() {
       <button type="button" onClick={() => void auth.refreshSession()}>
         Refresh session
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          void auth.signUp({
+            email: "new@example.test",
+            password: "SecurePass123",
+            fullName: "New Customer",
+          })
+        }
+      >
+        Sign up
+      </button>
     </div>
   );
 }
@@ -212,6 +224,24 @@ describe("AuthProvider", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("email")).toHaveTextContent("refreshed@example.test");
+    });
+  });
+
+  it("applies an immediate session returned by sign-up", async () => {
+    renderAuth();
+    await waitFor(() => {
+      expect(screen.getByTestId("status")).toHaveTextContent("unauthenticated");
+    });
+
+    mocks.signUp.mockResolvedValue({
+      data: { session: sessionFor("new@example.test") },
+      error: null,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /sign up/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("email")).toHaveTextContent("new@example.test");
     });
   });
 
