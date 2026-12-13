@@ -64,7 +64,7 @@ describe.skipIf(!canRunLocal)("real local deletion lifecycle", () => {
   }
 
   it("deletes database, Storage, and Auth data through the real worker path", async () => {
-    const customerId = asCustomerId(randomUUID());
+    let customerId = asCustomerId(randomUUID());
     const tenantId = asTenantId(randomUUID());
     const shopId = asShopId(randomUUID());
     const linkId = randomUUID();
@@ -75,7 +75,7 @@ describe.skipIf(!canRunLocal)("real local deletion lifecycle", () => {
     const requestId = asDeletionRequestId(randomUUID());
     const jobId = asDeletionJobId(randomUUID());
     const bucket = `deletion-e2e-${Date.now()}`;
-    const objectPath = `customers/${customerId}/passport.pdf`;
+    let objectPath = "";
     const requestedAt = new Date().toISOString();
     const deadlineAt = computeDeletionDeadline(requestedAt);
     const email = `deletion-e2e-${Date.now()}@example.test`;
@@ -108,11 +108,32 @@ describe.skipIf(!canRunLocal)("real local deletion lifecycle", () => {
     let requestCreated = false;
 
     try {
-      const identity = await post("/rest/v1/customer_identities", {
-        id: customerId,
-        status: "active",
+      const authUser = await post("/auth/v1/admin/users", {
+        email,
+        password,
+        email_confirm: true,
       });
-      expect(identity.ok).toBe(true);
+      expect(authUser.status).toBe(200);
+      const authBody = (await authUser.json()) as { id?: string };
+      authUserId = authBody.id;
+
+      if (authUserId === undefined) {
+        throw new Error("Auth user creation did not return an ID.");
+      }
+
+      const mappingResponse = await fetch(
+        `${baseUrl}/rest/v1/customer_auth_identities?auth_user_id=eq.${authUserId}&select=customer_id`,
+        { headers: headers() },
+      );
+      expect(mappingResponse.ok).toBe(true);
+      const mappings = (await mappingResponse.json()) as Array<{ customer_id: string }>;
+
+      if (mappings[0] === undefined) {
+        throw new Error("Auth signup trigger did not create a customer mapping.");
+      }
+
+      customerId = asCustomerId(mappings[0].customer_id);
+      objectPath = `customers/${customerId}/passport.pdf`;
 
       const link = await post("/rest/v1/shop_customer_links", {
         id: linkId,
@@ -181,22 +202,6 @@ describe.skipIf(!canRunLocal)("real local deletion lifecycle", () => {
         body: "synthetic passport",
       });
       expect(upload.ok).toBe(true);
-
-      const authUser = await post("/auth/v1/admin/users", {
-        email,
-        password,
-        email_confirm: true,
-      });
-      expect(authUser.status).toBe(200);
-      const authBody = (await authUser.json()) as { id?: string };
-      authUserId = authBody.id;
-      expect(authUserId).toBeDefined();
-
-      const authLink = await post("/rest/v1/customer_auth_identities", {
-        customer_id: customerId,
-        auth_user_id: authUserId,
-      });
-      expect(authLink.ok).toBe(true);
 
       const request: CustomerDeletionRequest = {
         requestId,
@@ -289,22 +294,25 @@ describe.skipIf(!canRunLocal)("real local deletion lifecycle", () => {
       });
       expect(await pending.json()).toBe(false);
     } finally {
+      if (requestCreated) {
+        await remove(`/rest/v1/customer_deletion_audit?request_id=eq.${requestId}`);
+        await remove(`/rest/v1/customer_deletion_requests?id=eq.${requestId}`);
+      }
+
+      await post("/rest/v1/rpc/customer_deletion_purge", {
+        p_customer_id: customerId,
+      });
+
       if (authUserId !== undefined) {
-        await remove(`/rest/v1/customer_auth_identities?auth_user_id=eq.${authUserId}`);
         await remove(`/auth/v1/admin/users/${authUserId}`);
       }
 
       if (bucketCreated) {
-        if (await storage.exists({ bucket, path: objectPath })) {
+        if (objectPath.length > 0 && (await storage.exists({ bucket, path: objectPath }))) {
           await storage.remove({ bucket, paths: [objectPath] });
         }
 
         await remove(`/storage/v1/bucket/${bucket}`);
-      }
-
-      if (requestCreated) {
-        await remove(`/rest/v1/customer_deletion_audit?request_id=eq.${requestId}`);
-        await remove(`/rest/v1/customer_deletion_requests?id=eq.${requestId}`);
       }
 
       await rm(tempRoot, { recursive: true, force: true });
