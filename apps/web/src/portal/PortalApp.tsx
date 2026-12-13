@@ -6,6 +6,7 @@ import { PortalPageContainer } from "./components/PortalPageContainer";
 import { findPortalNavItem, portalNavItems } from "./navigation";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { ProfilePage } from "./pages/ProfilePage";
 
 type PortalAppProps = {
   pathname: string;
@@ -17,6 +18,7 @@ export function PortalApp({ pathname }: PortalAppProps) {
   const normalized = pathname.replace(/\/+$/, "") || "/portal";
   const item = findPortalNavItem(normalized);
   const isOverview = normalized === "/portal" || normalized === "/portal/overview";
+  const isProfile = normalized === "/portal/profile";
   const isKnownDestination =
     isOverview || portalNavItems.some((candidate) => candidate.href === normalized);
 
@@ -30,6 +32,8 @@ export function PortalApp({ pathname }: PortalAppProps) {
         />
       ) : isOverview ? (
         <OverviewPage />
+      ) : isProfile ? (
+        <ProfilePage />
       ) : isKnownDestination ? (
         <ComingSoonPage title={item.label} description={item.description} icon={item.icon} />
       ) : (

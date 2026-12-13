@@ -96,6 +96,15 @@ describe("PortalApp", () => {
     expect(screen.getByText("Loading applications overview")).toBeInTheDocument();
   });
 
+  it("renders the profile page for the profile route", async () => {
+    render(<PortalApp pathname="/portal/profile" />);
+
+    expect(
+      await screen.findByRole("heading", { name: "My Profile", level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit profile/i })).toBeInTheDocument();
+  });
+
   it("marks unfinished destinations as coming soon instead of faking data", async () => {
     render(<PortalApp pathname="/portal/documents" />);
 

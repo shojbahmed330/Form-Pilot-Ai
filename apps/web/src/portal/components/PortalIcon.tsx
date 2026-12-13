@@ -17,6 +17,17 @@ export type PortalIconName =
   | "user"
   | "clock"
   | "checkCircle"
+  | "mail"
+  | "phone"
+  | "calendar"
+  | "globe"
+  | "mapPin"
+  | "home"
+  | "hash"
+  | "briefcase"
+  | "shield"
+  | "edit"
+  | "alertCircle"
   | "sparkles";
 
 type PortalIconProps = SVGProps<SVGSVGElement> & {
@@ -129,6 +140,65 @@ const paths: Record<PortalIconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="m8.5 12.2 2.4 2.4 4.6-4.9" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
+    </>
+  ),
+  phone: (
+    <path d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16.5 16.5 0 0 1 4.5 5.5a2 2 0 0 1 2-2Z" />
+  ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M8 3v4M16 3v4M3.5 10h17" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17" />
+      <path d="M12 3.5c2.5 2.4 3.8 5.3 3.8 8.5s-1.3 6.1-3.8 8.5c-2.5-2.4-3.8-5.3-3.8-8.5S9.5 5.9 12 3.5Z" />
+    </>
+  ),
+  mapPin: (
+    <>
+      <path d="M12 21s6.5-5.2 6.5-10.2a6.5 6.5 0 1 0-13 0C5.5 15.8 12 21 12 21Z" />
+      <circle cx="12" cy="10.5" r="2.5" />
+    </>
+  ),
+  home: <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1Z" />,
+  hash: (
+    <>
+      <path d="M9 3 7 21M17 3l-2 18M4 9h16M3 15h16" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect x="3.5" y="7" width="17" height="12" rx="2" />
+      <path d="M9 7V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5V7" />
+      <path d="M3.5 12h17" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3.5 20 6v5.5c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6Z" />
+      <path d="m8.5 12 2.4 2.4 4.6-4.9" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M4 20h4L20 8l-4-4L4 16v4Z" />
+      <path d="m14.5 5.5 4 4" />
+    </>
+  ),
+  alertCircle: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 8v5M12 16.5h.01" />
     </>
   ),
   sparkles: (

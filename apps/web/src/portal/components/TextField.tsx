@@ -2,14 +2,30 @@ import { useId, type InputHTMLAttributes } from "react";
 
 type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
-  error?: string;
-  hint?: string;
+  error?: string | undefined;
+  hint?: string | undefined;
+  tone?: "teal" | "blue";
 };
 
-export function TextField({ label, error, hint, id, className, ...props }: TextFieldProps) {
+export function TextField({
+  label,
+  error,
+  hint,
+  tone = "teal",
+  id,
+  className,
+  ...props
+}: TextFieldProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
-  const describedBy = error === undefined ? undefined : `${inputId}-error`;
+  const describedBy =
+    [error === undefined ? null : `${inputId}-error`, hint === undefined ? null : `${inputId}-hint`]
+      .filter((value) => value !== null)
+      .join(" ") || undefined;
+  const focusClasses =
+    tone === "blue"
+      ? "focus:border-blue-500 focus:ring-blue-100"
+      : "focus:border-teal-600 focus:ring-teal-100";
 
   return (
     <div className={className}>
@@ -20,12 +36,16 @@ export function TextField({ label, error, hint, id, className, ...props }: TextF
         id={inputId}
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={describedBy}
-        className={`mt-2 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-100 ${
+        className={`mt-2 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:ring-2 focus-visible:!outline-none ${focusClasses} ${
           error === undefined ? "border-slate-300" : "border-rose-400"
         }`}
         {...props}
       />
-      {hint === undefined ? null : <p className="mt-1.5 text-xs text-slate-500">{hint}</p>}
+      {hint === undefined ? null : (
+        <p id={`${inputId}-hint`} className="mt-1.5 text-xs text-slate-500">
+          {hint}
+        </p>
+      )}
       {error === undefined ? null : (
         <p id={describedBy} className="mt-1.5 text-xs font-medium text-rose-700">
           {error}

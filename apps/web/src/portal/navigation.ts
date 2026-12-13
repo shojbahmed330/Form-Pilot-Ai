@@ -24,7 +24,7 @@ export const portalNavItems: readonly PortalNavItem[] = [
     shortLabel: "Profile",
     icon: "profile",
     description: "Personal details and profile completeness",
-    comingSoon: true,
+    comingSoon: false,
   },
   {
     href: "/portal/documents",
