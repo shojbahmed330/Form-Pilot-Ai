@@ -1580,3 +1580,305 @@ This report was appended to `answer.md` without rewriting prior reports. The hea
 - Existing uncommitted project changes were preserved.
 - `.gitignore` now excludes generated Supabase `.branches/` and `.temp/` metadata.
 - Tool installation and `dev-env.ps1` are outside the repository and untracked.
+
+---
+
+# Phase 2 — Final Deployment Integration and Deletion Compliance Execution Report
+
+**Date:** 2026-12-13
+
+**Branch:** `main`
+
+**Status:** Deployment worker integration and restore startup gate implemented and locally tested. Signed-URL authorization service implemented and unit-tested; HTTP route and Storage signer remain unwired. Encryption integration remains not implemented. Seven-day physical deletion from managed backups remains **not guaranteed**.
+
+## 1. Initial environment status
+
+- Windows 11 Pro `10.0.22621`, 64-bit.
+- Docker client/server `29.10.1`, Compose `5.8.1`.
+- Local Supabase stack healthy: DB `54322`, Kong/API `54321`, Auth, Storage, REST, pg-meta, Mailpit.
+- Supabase CLI `3.6.0`; psql `17.12`; pnpm `12.27.0`.
+- Node 26.13.0 available at `C:\Users\rajsh\AppData\Local\FormPilotTools\node-v26.13.0-win-x64`; system default remains Node 24.15.0.
+- Six local migrations already applied.
+- WSL Ubuntu remains broken (missing `F:\WSL\...\ext4.vhdx`), but Docker Linux containers work.
+
+## 2. Initial Git status
+
+- Branch: `main`.
+- HEAD: `c1b473e7dbad9704f29bf746d4870b515e6254ae`.
+- `origin/main`: `c1b473e7dbad9704f29bf746d4870b515e6254ae`.
+- 22 modified tracked files and 64 untracked paths existed before this task, covering Gate 5A, Task 2.1, the deletion system, and environment verification.
+- No staged files.
+- No reset, clean, prune, force-push, or history rewrite was performed.
+
+## 3. Backup architecture investigation
+
+Created `docs/phase-0/backup-deletion-architecture.md`.
+
+Verified constraints:
+
+- Pro daily backups: 7 days; Team: 14; Enterprise: up to 30.
+- PITR: 7-, 14-, or 28-day recovery retention; PITR replaces daily backups when enabled.
+- Database backups do not include Storage object bytes.
+- Supabase does not document per-customer selective deletion from managed backups.
+- Project deletion removes all project data and backups, but deletes the entire project.
+
+Options evaluated:
+
+1. **Per-customer encryption with externally controlled keys** — strong cryptographic erasure and restore protection, but ciphertext remains in backups. It is not physical deletion.
+2. **Independently controlled backup system** — can provide verifiable per-customer physical deletion, but requires new infrastructure, key custody, lifecycle automation, and restore drills.
+3. **Provider with verified per-customer deletion** — viable only with written provider evidence and a reproducible deletion test.
+
+Recommendation: independent backups with per-customer deletion for literal physical compliance, plus per-customer encryption as defense-in-depth. No external infrastructure was created.
+
+## 4. Seven-day deletion compliance assessment
+
+```text
+SEVEN_DAY_PHYSICAL_DELETION_GUARANTEE = NOT_GUARANTEED
+```
+
+- Live database, Auth, and Storage deletion is implemented and tested.
+- Restore replay blocks reactivation.
+- Managed backup copies remain provider-controlled and cannot be selectively purged per customer.
+- The implementation refuses to claim completion when retention exceeds seven days or Storage versioning may retain versions.
+- No compliance claim is based on key destruction alone.
+
+## 5. Deployment worker implementation
+
+**Status: IMPLEMENTED / TESTED SUCCESSFULLY (local, not deployed).**
+
+Created a dedicated deletion runtime and entrypoint:
+
+- `apps/worker/src/deletion/main.ts`
+- `apps/worker/src/deletion/bootstrap.ts`
+- `apps/worker/src/deletion/runtime.ts`
+- `apps/worker/src/deletion/health.ts`
+- `apps/worker/src/config/deletion-env.ts`
+- `apps/worker/src/deletion/hasher.ts` (moved out of test-only code)
+
+Behavior:
+
+- Strict environment validation for Supabase URL/key, worker ID, HMAC key, ledger path, health, interval, lease, attempts, retry, and backup policy.
+- Missing or invalid configuration exits non-zero without printing secret values.
+- Health server starts first; restore replay runs before readiness.
+- The deletion loop and deadline monitor start only after replay succeeds.
+- `/health` stays alive during a blocked gate; `/ready` returns 503.
+- Gate retry is bounded and single-flight.
+- Graceful shutdown stops gate retry, monitor, deletion loop, and health server.
+- Job leases prevent duplicate destructive execution.
+- The existing AI and Browser health-only entrypoints are unchanged.
+
+Package commands added:
+
+- `pnpm dev:worker:deletion`
+- `pnpm start:worker:deletion`
+
+## 6. Restore startup gate implementation
+
+**Status: IMPLEMENTED / TESTED SUCCESSFULLY.**
+
+Created `apps/worker/src/deletion/restore-gate.ts`.
+
+- Replays the external append-only ledger before worker readiness.
+- Reinstalls deletion blocks, revokes access, purges restored rows, deletes mapped Auth users, verifies residual data, and marks the ledger purged.
+- Partial failure or interruption leaves the gate blocked.
+- Readiness remains 503 and customer access remains blocked until replay succeeds.
+- Duplicate replay is idempotent.
+- Corrupted ledger, unavailable database, and partial failure are covered by unit tests.
+- Real integration replay purged a synthetic restored customer and reinstalled the block.
+- Real corrupted-ledger startup kept `/health` at 200, `/ready` at 503, and `restore_blocked=true`.
+
+## 7. Signed URL authorization implementation
+
+**Status: PARTIALLY IMPLEMENTED / TESTED SUCCESSFULLY (service only).**
+
+Created `apps/api/src/documents/access.ts`.
+
+It authorizes before URL issuance and denies:
+
+- Unauthenticated principals.
+- Cross-customer access.
+- Tenant mismatch.
+- Missing, revoked, or expired `documents.read` grants for staff.
+- Pending deletions.
+- Completed deletions.
+- Revoked, purged, expired, or superseded documents.
+- Service-role/non-customer/staff principals.
+- Invalid lifetimes outside 30–3600 seconds.
+
+Issuer failures return a generic dependency error. The service does not log URLs, paths, or credentials.
+
+Not wired: the HTTP document route and real Storage signed-URL issuer, because the document API/vault persistence is not implemented.
+
+## 8. Encryption integration status
+
+**Primitive: IMPLEMENTED / TESTED.**
+
+**Integration: NOT IMPLEMENTED.**
+
+**Production encryption: NOT VERIFIED.**
+
+Created `docs/phase-0/encryption-integration-plan.md` with data inventory, key management, profile/document/cache/backup coverage, migration sequence, authorization requirements, and tests.
+
+Current plaintext locations include `customer_profile_fields.field_value`, Storage object bytes, and provider-managed backups. No bulk encryption migration was performed. Key destruction is cryptographic erasure, not physical deletion.
+
+## 9. Database and migration changes
+
+No new schema migration was added in this task. The existing six local migrations remain applied:
+
+- identity/profile schema
+- identity/profile RLS
+- deletion lifecycle
+- deletion RLS
+- claim-job forward fix
+- customer-to-Auth identity mapping
+
+Added a shared-package production build so Node runtime resolves compiled JS via the `node` export condition while tests resolve source via a `source` condition. This fixes the deletion worker's production module resolution without changing test behavior.
+
+## 10. Real local integration test results
+
+All executed against local Docker/Supabase with synthetic data:
+
+| Check | Result |
+|---|---|
+| Identity/profile RLS test | Pass, exit 0 |
+| Deletion lifecycle RLS test | Pass, exit 0 |
+| Storage create/upload/list/pagination/delete | Pass |
+| Auth create/sign-in/delete/refresh rejection | Pass |
+| Deletion store create/claim/renew/step/target/audit/finalize/reinstall | Pass |
+| Full end-to-end deletion | Pass |
+| Restore replay integration | Pass |
+| Combined local integration suite | **4 files / 6 tests passed** |
+| Deletion runtime `/health` and `/ready` | `/health` ok; `/ready` 200 |
+| Corrupted ledger startup | `/health` 200; `/ready` 503; `restore_blocked=true` |
+| Missing runtime configuration | Exit 1, safe message |
+| Migrations | 6 applied |
+
+No test data remained: identities, requests, Auth links, buckets, and Auth users were cleaned.
+
+## 11. Unit and mocked test results
+
+- New unit tests: **29 passed**
+  - deletion runtime/config validation
+  - restore gate
+  - signed-URL authorization
+- Existing deletion unit tests passed.
+- Mocked issuer tests do not prove real Storage signed-URL issuance.
+- Mocked HTTP adapter tests do not prove hosted Supabase behavior.
+
+## 12. Regression test results
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm test` | **47 passed, 4 skipped files; 396 passed, 6 skipped tests**; scripts fail 0 |
+| `pnpm build` | Pass |
+| `pnpm check:links` | 44 Markdown files, 0 broken |
+| `pnpm check:bundle-secrets` | Pass |
+| `pnpm check:env-example` | Pass |
+| `pnpm check:vite-env` | Pass |
+| `pnpm audit --audit-level high` | No known vulnerabilities |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass; CRLF warnings only |
+
+Skipped tests are the four local-integration files that require local Supabase environment variables; they were executed separately and passed.
+
+## 13. Failed and skipped checks
+
+Not executed:
+
+- Hosted Supabase connection or migration.
+- Managed backup deletion or restore.
+- Real Storage signed-URL issuer.
+- HTTP document route.
+- Production deployment of the deletion runtime.
+- Restore replay at the API/web startup gate.
+- Encryption integration into database columns or Storage bytes.
+- Real queue wake-up delivery.
+- WSL Ubuntu (broken VHDX; not required).
+
+No executed test failed.
+
+## 14. Remaining blockers
+
+- Seven-day physical deletion from managed backups is **not guaranteed**.
+- A backup architecture decision and implementation are required.
+- The deletion runtime is not deployed.
+- The API/web startup gate does not yet run restore replay.
+- Signed-URL service is not connected to an HTTP route or real Storage signer.
+- Encryption is not integrated into plaintext data paths.
+- U-07, U-08, U-25, and U-33 remain unresolved.
+
+## 15. Security and compliance risks
+
+- Managed backup copies may retain deleted customer rows beyond seven days.
+- A restored database could reactivate customers if the external ledger/replay is bypassed.
+- The dedicated worker requires a service-role key; deployment must isolate it from client bundles and logs.
+- Signed-URL authorization is only a service boundary until the route and issuer are wired.
+- Encryption key custody, rotation, recovery, and destruction evidence are not implemented.
+- No production verification or legal review was performed.
+- Local synthetic tests are not production evidence.
+
+## 16. Created files
+
+- `apps/api/src/documents/access.ts`
+- `apps/api/src/documents/access.test.ts`
+- `apps/worker/src/config/deletion-env.ts`
+- `apps/worker/src/config/deletion-env.test.ts`
+- `apps/worker/src/deletion/bootstrap.ts`
+- `apps/worker/src/deletion/main.ts`
+- `apps/worker/src/deletion/runtime.ts`
+- `apps/worker/src/deletion/runtime.test.ts`
+- `apps/worker/src/deletion/health.ts`
+- `apps/worker/src/deletion/restore-gate.ts`
+- `apps/worker/src/deletion/restore-gate.test.ts`
+- `apps/worker/src/deletion/restore-gate.integration.test.ts`
+- `apps/worker/src/deletion/hasher.ts`
+- `packages/shared/tsconfig.build.json`
+- `packages/shared/vitest.config.ts`
+- `packages/testing/vitest.config.ts`
+- `docs/phase-0/backup-deletion-architecture.md`
+- `docs/phase-0/encryption-integration-plan.md`
+
+## 17. Modified files
+
+- `answer.md`
+- `README.md`
+- `package.json`
+- `apps/api/package.json`
+- `apps/api/vitest.config.ts`
+- `apps/worker/package.json`
+- `apps/worker/README.md`
+- `apps/worker/vitest.config.ts`
+- `apps/worker/src/deletion/testing/in-memory-adapters.ts` (production hasher re-export)
+- `packages/shared/package.json`
+- `packages/shared/src/index.ts`
+- `vitest.config.ts`
+- `docs/phase-0/customer-account-deletion.md`
+- `docs/phase-0/phase-2-implementation-plan.md`
+- `docs/phase-0/security-checklist.md`
+
+Pre-existing Gate 5A, Task 2.1, deletion-system, and environment files remain uncommitted and preserved. No source, migration, test, or configuration file was committed or pushed in this report-only push.
+
+## 18. Final Git status
+
+- Branch: `main`.
+- HEAD before report commit: `c1b473e7dbad9704f29bf746d4870b515e6254ae`.
+- All implementation changes remain in the working tree.
+- The report-only commit contains exactly `answer.md`.
+- No source, migration, test, or configuration file was included in the commit.
+- No force-push or history rewrite was used.
+
+## 19. Exact next recommended task
+
+1. Approve and implement the independent backup architecture or verified provider capability for literal seven-day physical deletion.
+2. Deploy the dedicated deletion runtime and connect its readiness gate to deployment orchestration.
+3. Wire restore replay into the API/web startup gate.
+4. Connect the signed-URL authorization service to the document route and real Storage signer.
+5. Approve the KMS/key-custody design and execute a controlled encryption migration.
+6. Resolve U-07, U-08, U-25, and U-33.
+
+```text
+GITHUB_PUSH_SCOPE = answer.md ONLY
+OTHER_PROJECT_FILES_PUSHED = NO
+```
