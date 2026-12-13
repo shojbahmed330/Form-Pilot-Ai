@@ -6,6 +6,7 @@ import { PortalPageContainer } from "./components/PortalPageContainer";
 import { findPortalNavItem, portalNavItems } from "./navigation";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
+import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -14,13 +15,17 @@ type PortalAppProps = {
   pathname: string;
 };
 
-const authPaths = new Set(["/portal/login", "/portal/forgot-password"]);
+const authPaths = new Set(["/portal/forgot-password"]);
 
 export function PortalApp({ pathname }: PortalAppProps) {
   const normalized = pathname.replace(/\/+$/, "") || "/portal";
 
   if (normalized === "/portal/register") {
     return <RegisterPage />;
+  }
+
+  if (normalized === "/portal/login") {
+    return <LoginPage />;
   }
 
   const item = findPortalNavItem(normalized);

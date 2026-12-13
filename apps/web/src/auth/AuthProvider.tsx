@@ -125,12 +125,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
       async signIn(email, password) {
         if (supabase === null) return unavailable;
 
-        const { error: signInError } = await supabase.auth.signInWithPassword({
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({
           email,
           password,
         });
 
-        return signInError ? { error: friendlyAuthError(signInError.message) } : {};
+        if (signInError) {
+          return { error: friendlyAuthError(signInError.message) };
+        }
+
+        if (data.session !== null) {
+          setSession(data.session);
+        }
+
+        return {};
       },
       async signUp({ email, password, fullName }) {
         if (supabase === null) return unavailable;

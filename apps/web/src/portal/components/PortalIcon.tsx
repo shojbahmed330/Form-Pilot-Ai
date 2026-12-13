@@ -31,6 +31,7 @@ export type PortalIconName =
   | "folder"
   | "upload"
   | "graduationCap"
+  | "logout"
   | "sparkles";
 
 type PortalIconProps = SVGProps<SVGSVGElement> & {
@@ -218,6 +219,12 @@ const paths: Record<PortalIconName, ReactNode> = {
       <path d="m3 9 9-4 9 4-9 4-9-4Z" />
       <path d="M7 11v5c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-5" />
       <path d="M21 9v5" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H9" />
+      <path d="m14 8 4 4-4 4M18 12H9" />
     </>
   ),
   sparkles: (

@@ -44,7 +44,7 @@ describe("App", () => {
     );
     expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /customer portal/i })).toBeInTheDocument();
-    expect(screen.getByText(/Preview mode/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Preview mode/i).length).toBeGreaterThan(0);
   });
 
   it("renders the public registration page", () => {
@@ -57,11 +57,13 @@ describe("App", () => {
     expect(screen.getByText("Preview only")).toBeInTheDocument();
   });
 
-  it("keeps the customer sign-in route public", () => {
+  it("renders the public sign-in page", () => {
     renderApp({ pathname: "/portal/login" });
 
-    expect(screen.getByRole("heading", { name: "Account access", level: 1 })).toBeInTheDocument();
-    expect(screen.queryByText(/Preview mode/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByText("Preview only")).toBeInTheDocument();
   });
 
   it("keeps password recovery as a placeholder", () => {

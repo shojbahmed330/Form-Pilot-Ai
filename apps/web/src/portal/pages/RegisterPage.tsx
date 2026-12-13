@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/context";
 import { navigate } from "../../lib/navigate";
 import { Alert } from "../components/Alert";
+import { AuthSessionStatus } from "../components/AuthSessionStatus";
 import { AuthShell } from "../components/AuthShell";
 import { Button } from "../components/Button";
 import { Link } from "../components/Link";
@@ -9,43 +10,6 @@ import { TextField } from "../components/TextField";
 import { PROFILE_FIELD_LIMITS, validateEmail, validatePassword } from "../validation";
 
 const MAX_NAME_LENGTH = PROFILE_FIELD_LIMITS.full_name;
-
-function SessionStatus({
-  title,
-  description,
-  message,
-}: {
-  title: string;
-  description: string;
-  message: string;
-}) {
-  return (
-    <AuthShell
-      title={title}
-      subtitle={description}
-      footer={
-        <p>
-          Need to sign in instead?{" "}
-          <Link href="/portal/login" className="font-semibold text-teal-800">
-            Go to sign in
-          </Link>
-        </p>
-      }
-    >
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-4 text-sm text-blue-900"
-      >
-        <span
-          aria-hidden="true"
-          className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-blue-700 border-t-transparent"
-        />
-        <span>{message}</span>
-      </div>
-    </AuthShell>
-  );
-}
 
 export function RegisterPage() {
   const { configured, loading, session, signUp } = useAuth();
@@ -68,7 +32,7 @@ export function RegisterPage() {
 
   if (loading) {
     return (
-      <SessionStatus
+      <AuthSessionStatus
         title="Checking your session"
         description="Please wait while we confirm whether you already have an active customer session."
         message="Checking your session…"
@@ -78,7 +42,7 @@ export function RegisterPage() {
 
   if (session !== null || awaitingSession) {
     return (
-      <SessionStatus
+      <AuthSessionStatus
         title="Opening your portal"
         description="Your customer session is being prepared."
         message={

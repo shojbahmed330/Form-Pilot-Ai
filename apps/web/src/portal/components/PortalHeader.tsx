@@ -1,14 +1,58 @@
+import { useRef, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { useOptionalAuth } from "../../auth/context";
+import { navigate } from "../../lib/navigate";
+import { findPortalNavItem } from "../navigation";
 import { Link } from "./Link";
 import { PortalIcon } from "./PortalIcon";
-import { findPortalNavItem } from "../navigation";
 
 type PortalHeaderProps = {
   pathname: string;
   onOpenNavigation: () => void;
 };
 
+function customerDisplayName(user: User | null): string {
+  if (user === null) return "Customer account";
+
+  const metadata = user.user_metadata;
+  const fullName = typeof metadata.full_name === "string" ? metadata.full_name.trim() : "";
+
+  return fullName || user.email || "Customer account";
+}
+
 export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) {
   const current = findPortalNavItem(pathname);
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const signingOutRef = useRef(false);
+  const displayName = customerDisplayName(user);
+  const previewMode = auth !== null && !auth.configured;
+
+  const handleSignOut = async () => {
+    if (auth === null || signingOutRef.current) return;
+
+    signingOutRef.current = true;
+    setSigningOut(true);
+    setLogoutError(null);
+
+    try {
+      const result = await auth.signOut();
+
+      if (result.error !== undefined) {
+        setLogoutError(result.error);
+        return;
+      }
+
+      navigate("/portal/login");
+    } catch {
+      setLogoutError("We couldn't sign you out. Please try again.");
+    } finally {
+      signingOutRef.current = false;
+      setSigningOut(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
@@ -65,7 +109,9 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
               <span className="grid h-8 w-8 place-items-center rounded-full border border-slate-200 bg-slate-50 text-slate-500">
                 <PortalIcon name="user" className="h-4 w-4" />
               </span>
-              <span className="hidden text-xs font-medium text-slate-600 sm:block">Account</span>
+              <span className="hidden max-w-32 truncate text-xs font-medium text-slate-600 sm:block">
+                {user === null ? "Account" : displayName}
+              </span>
               <PortalIcon
                 name="chevronDown"
                 className="hidden h-4 w-4 text-slate-400 transition group-open:rotate-180 sm:block"
@@ -74,11 +120,37 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
 
             <div className="absolute right-0 top-full z-40 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
               <div className="border-b border-slate-100 px-4 py-3">
-                <p className="text-xs font-semibold text-slate-800">Guest preview</p>
-                <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                  Account access will appear here after authentication is connected.
-                </p>
+                {user === null ? (
+                  <>
+                    <p className="text-xs font-semibold text-slate-800">
+                      {previewMode ? "Preview mode" : "Guest preview"}
+                    </p>
+                    <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                      {previewMode
+                        ? "Authentication is not configured in this development environment."
+                        : "Sign in to access your customer account."}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="truncate text-xs font-semibold text-slate-800">{displayName}</p>
+                    {user.email === undefined ? null : (
+                      <p className="mt-0.5 truncate text-xs text-slate-500">{user.email}</p>
+                    )}
+                    <p className="mt-0.5 text-[11px] text-slate-400">Customer account</p>
+                  </>
+                )}
               </div>
+
+              {logoutError === null ? null : (
+                <p
+                  role="alert"
+                  className="mx-1.5 mt-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800"
+                >
+                  {logoutError}
+                </p>
+              )}
+
               <div className="p-1.5">
                 <Link
                   href="/portal/settings"
@@ -87,15 +159,30 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                   <PortalIcon name="settings" className="h-4 w-4 text-slate-400" />
                   Account settings
                 </Link>
-                <button
-                  type="button"
-                  disabled
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-400 disabled:cursor-not-allowed"
-                  title="Authentication will be implemented in a later task"
-                >
-                  <PortalIcon name="lock" className="h-4 w-4" />
-                  Sign in — later task
-                </button>
+
+                {user === null ? (
+                  <Link
+                    href="/portal/login"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <PortalIcon name="lock" className="h-4 w-4 text-slate-400" />
+                    Sign in
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleSignOut();
+                    }}
+                    disabled={signingOut}
+                    aria-busy={signingOut}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <PortalIcon name="logout" className="h-4 w-4 text-slate-400" />
+                    {signingOut ? "Signing out…" : "Sign out"}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled

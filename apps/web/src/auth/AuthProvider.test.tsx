@@ -72,6 +72,9 @@ function AuthProbe() {
       >
         Sign up
       </button>
+      <button type="button" onClick={() => void auth.signIn("ada@example.test", "SecretPass123")}>
+        Sign in
+      </button>
     </div>
   );
 }
@@ -242,6 +245,24 @@ describe("AuthProvider", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("email")).toHaveTextContent("new@example.test");
+    });
+  });
+
+  it("applies an immediate session returned by sign-in", async () => {
+    renderAuth();
+    await waitFor(() => {
+      expect(screen.getByTestId("status")).toHaveTextContent("unauthenticated");
+    });
+
+    mocks.signInWithPassword.mockResolvedValue({
+      data: { session: sessionFor("ada@example.test") },
+      error: null,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("email")).toHaveTextContent("ada@example.test");
     });
   });
 
