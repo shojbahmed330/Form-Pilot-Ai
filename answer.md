@@ -3604,3 +3604,201 @@ Task 08 was not started. Password recovery, email verification callbacks, profil
 - No commit was created for Task 07.
 - No push was performed.
 - The remote `main` remains at `47ecd3d5f19c082e7664835116069f48f9e2e664`.
+
+---
+
+# Phase 3 — Task 08: Customer Password Recovery Execution Report
+
+**Date/time:** 2026-12-14T04:05:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `878ec8b1d6b2187331635504efc181ccd3bbf62e`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Initial branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `878ec8b1d6b2187331635504efc181ccd3bbf62e`
+- `origin/main`: `878ec8b1d6b2187331635504efc181ccd3bbf62e`
+- `git status`: clean before implementation.
+- No local/remote divergence.
+
+## 2. Existing implementation discovered
+
+- `AuthProvider` already exposed `resetPassword(email)` and `updatePassword(password)`.
+- `resetPassword()` redirected to `/portal/login` instead of a dedicated reset route.
+- `ForgotPasswordPage.tsx` contained an initial email form but `/portal/forgot-password` still rendered a placeholder.
+- Supabase client already used `persistSession`, `autoRefreshToken`, and `detectSessionInUrl`.
+- `@supabase/supabase-js` is version `2.120.0`.
+- No dedicated reset-password route or page existed.
+- Login, registration, returnTo handling, session initialization, logout, and preview mode were already implemented and preserved.
+
+## 3. Files inspected
+
+- `answer.md` (Phase 3 Task 01–07 reports)
+- `apps/web/src/auth/AuthProvider.tsx`
+- `apps/web/src/auth/context.ts`
+- `apps/web/src/auth/ProtectedRoute.tsx`
+- `apps/web/src/lib/supabase.ts`
+- `apps/web/src/lib/navigate.ts`
+- `apps/web/src/portal/pages/ForgotPasswordPage.tsx`
+- `apps/web/src/portal/pages/LoginPage.tsx`
+- `apps/web/src/portal/pages/RegisterPage.tsx`
+- `apps/web/src/portal/PortalApp.tsx`
+- `apps/web/src/App.tsx`
+- Existing auth components, validation helpers, tests, and Supabase client configuration.
+
+## 4. Files created
+
+- `apps/web/src/portal/pages/ResetPasswordPage.tsx`
+- `apps/web/src/portal/pages/ResetPasswordPage.test.tsx`
+- `apps/web/src/portal/pages/ForgotPasswordPage.test.tsx`
+
+## 5. Files modified
+
+- `apps/web/src/portal/pages/ForgotPasswordPage.tsx` — active recovery-request experience.
+- `apps/web/src/portal/PortalApp.tsx` — real forgot-password and reset-password routes outside the portal shell.
+- `apps/web/src/portal/PortalApp.test.tsx` — updated unfinished-destination regression.
+- `apps/web/src/App.tsx` — reset-password added to public portal routes.
+- `apps/web/src/App.test.tsx` — recovery request/reset route coverage.
+- `apps/web/src/auth/AuthProvider.tsx` — recovery redirect changed to `/portal/reset-password` and generic reset message.
+- `apps/web/src/auth/AuthProvider.test.tsx` — recovery redirect and `PASSWORD_RECOVERY` event coverage.
+- `answer.md` — this report.
+
+## 6. Recovery request implementation
+
+- `/portal/forgot-password` now renders the real `ForgotPasswordPage` using `AuthShell`.
+- Email is trimmed and lowercased, validated with `validateEmail()`, and uses `type="email"` plus `autocomplete="email"`.
+- Inline email error, safe provider error, loading state, duplicate-submission ref, and `aria-busy`.
+- Unexpected exceptions restore the form with a generic message.
+- The confirmation state uses a generic message: “If an account exists for this email, a password reset link has been sent.”
+- No email address is echoed in the confirmation, avoiding account enumeration.
+- The customer can return to sign-in or try a different email.
+- Unconfigured development preview shows the form with an explicit “Preview only” notice and disabled submission.
+
+## 7. Recovery redirect and session handling
+
+- `resetPassword()` now redirects to `${window.location.origin}/portal/reset-password`.
+- No production hostname is hardcoded.
+- No recovery token is stored, logged, or manually exchanged.
+- Supabase `detectSessionInUrl` processes the recovery link, and `AuthProvider` applies `PASSWORD_RECOVERY` sessions through the existing `onAuthStateChange` subscription.
+- `ResetPasswordPage` distinguishes:
+  - session initialization in progress;
+  - session initialization error with retry;
+  - unconfigured Supabase;
+  - missing/invalid/expired recovery session;
+  - valid authenticated session;
+  - update in progress;
+  - successful update;
+  - failed update.
+- Missing or invalid sessions show an explanation and a request-new-link action, with no active password form.
+- A valid authenticated session shows the password form. ProtectedRoute and existing authorization boundaries were not changed.
+
+## 8. Password update implementation
+
+- New password and confirmation fields use `autocomplete="new-password"`.
+- Password values are never trimmed or transformed.
+- Password policy reuses `validatePassword()` (8–72 characters).
+- Empty password, policy failure, and mismatch are validated with inline errors and an accessible summary.
+- Duplicate updates are prevented with a ref.
+- Loading disables fields and submit, shows “Updating password…”, and sets `aria-busy`.
+- Successful update shows an explicit “Password updated” confirmation with links to continue to the portal or return to sign-in.
+- Failed update shows a safe error and keeps the form.
+- Unexpected exceptions show a generic error.
+- If the session is lost, the form disappears and the invalid-link state is shown.
+
+## 9. Security considerations
+
+- Only the existing Supabase client is used.
+- No second auth provider, client, or custom token exchange was introduced.
+- No credentials or recovery tokens are logged or stored manually.
+- No localStorage/sessionStorage authentication was added.
+- Raw Supabase errors are not exposed.
+- Recovery redirects are same-origin and limited to `/portal/reset-password`.
+- Account enumeration is avoided in the request confirmation.
+- ProtectedRoute and customer/staff boundaries were not weakened.
+- No database migrations, RLS policies, or backend authorization were changed.
+
+## 10. Tests added
+
+- Forgot-password form rendering and login link.
+- Empty/invalid email validation.
+- Email normalization.
+- Generic confirmation state.
+- “Use a different email” reset.
+- Provider error and unexpected exception recovery.
+- Loading state and duplicate request prevention.
+- Unconfigured preview state.
+- Reset-password route rendering.
+- Recovery-session checking, error, unconfigured, missing, and valid states.
+- Password policy, empty, and mismatch validation.
+- Password passed through unchanged.
+- Correct `updatePassword()` call.
+- Loading and duplicate prevention.
+- Success state and links.
+- Failed and unexpected update errors.
+- Session loss removing the form.
+- `PASSWORD_RECOVERY` session handling and dedicated reset redirect in `AuthProvider`.
+- Login, registration, protected-route, and unfinished-route regressions.
+
+## 11. Exact test results
+
+- Web test files: 13 passed.
+- Web tests: 114 passed.
+- Workspace test files: 58 passed, 4 skipped.
+- Workspace tests: 505 passed, 7 skipped.
+- No failures in executed suites.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials.
+
+## 12. Typecheck, lint, formatting, and build results
+
+- `pnpm --filter @formpilot/web typecheck`: pass.
+- `pnpm lint`: pass.
+- `pnpm format:check`: pass.
+- `pnpm build`: pass.
+- `pnpm test`: pass as reported above.
+
+## 13. Browser verification
+
+- Unconfigured `/portal/forgot-password`: form renders with “Preview only”, disabled submit, login link; no console errors; no overflow at 390px and 1440px.
+- Unconfigured `/portal/reset-password`: “Password reset unavailable” state, no form, request-new-link and sign-in actions; no console errors; no overflow at 390px and 1440px.
+- Temporary fake-configured environment:
+  - Forgot-password form enabled; empty submit produced `aria-invalid` and “Email is required.”
+  - Reset-password without a recovery session showed “Reset link unavailable” and no form.
+  - No console errors.
+- The reset form with a valid recovery session, successful update, and failure states were verified with mocked context tests, not a live browser session.
+- No live recovery email was sent and no real password was changed.
+
+## 14. Live Supabase verification limitations
+
+- No real Supabase credentials or recovery email delivery were available.
+- Supabase dashboard redirect allowlist configuration was not verified.
+- The required allowlist entry should be the origin plus `/portal/reset-password`, for example:
+  - `http://localhost:5173/portal/reset-password`
+  - the deployed origin plus `/portal/reset-password`
+- The local Vite port may differ (5175/5176 in this workspace), so the exact local allowlist entry must match the development origin.
+- Recovery-link expiry and real session exchange were not live-tested.
+
+## 15. Known issues and unresolved defects
+
+- No blocking UI, validation, routing, TypeScript, test, lint, build, or console defects remain from this task.
+- Live Supabase recovery email delivery and password update remain unverified.
+- Password visibility controls were not added; existing component patterns do not provide them.
+- The development preview cannot process a recovery link and shows an explicit unavailable state.
+- Password recovery assumes Supabase URL session detection and dashboard allowlisting are configured correctly.
+
+## 16. Task 09 confirmation
+
+Task 09 was not started. No profile editing, uploads, document processing, applications, AI, browser automation, staff/business portal, database migrations, or RLS changes were implemented.
+
+## 17. Final branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `878ec8b1d6b2187331635504efc181ccd3bbf62e`
+- `origin/main`: `878ec8b1d6b2187331635504efc181ccd3bbf62e`
+- Modified tracked files: 7 code/test files plus `answer.md`.
+- Untracked: 3 new recovery files.
+- No commit, push, reset, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
