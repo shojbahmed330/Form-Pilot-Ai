@@ -62,5 +62,8 @@ jobs:
       - name: Verify worker production bundle boundary
         run: pnpm --filter @formpilot/worker exec vitest run src/production-boundary.test.ts
 
+      - name: Verify API production bundle boundary
+        run: pnpm --filter @formpilot/api exec vitest run src/queue/enqueue.test.ts
+
       - name: Format check
         run: pnpm format:check

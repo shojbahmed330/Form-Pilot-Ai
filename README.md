@@ -6,7 +6,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 
 ## Current status
 
-**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`). Gate 3 Worker Foundation implemented locally and uncommitted.** U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is awaiting review/commit authorization. The repository now has:
+**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`). Gate 3 Worker Foundation accepted and committed (`c40fd57`). Gate 4 Task 15 queue contract foundation implemented locally and uncommitted.** U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. Gate 4 is not complete; production queue backend selection remains deferred. The repository now has:
 
 - A pnpm workspace monorepo.
 - Node.js `26.13.0` / runtime policy `26.x`.
@@ -14,9 +14,10 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 - A minimal React + Vite + TypeScript web shell.
 - A Fastify API foundation with health/readiness, request IDs, error envelopes, auth boundaries, logging, and redaction.
 - A worker foundation with separate AI/Browser entrypoints, explicit health-only runtime mode, mock identity/queue/claim boundaries, EdDSA job-token verification, authorization-version and authenticated-context binding, paired approval checks, revocation/replay interfaces, health, logging, and lifecycle handling.
+- A queue contract foundation with typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a clearly identified test-only in-memory adapter.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** Real queue, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue are test-only. Gate 3 is not committed. Gate 4 remains unauthorized. U-03C and U-03E remain unresolved; U-03B, U-03D, U-34, and U-35 are approved. Playwright is deferred.
+**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`. Gate 4 Task 15 remains uncommitted and Gate 4 is not complete. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
 
 Do not treat planning documents as evidence of runtime security testing.
 
@@ -72,6 +73,8 @@ Approved toolchain (A-21):
 Approved API framework (U-03B / A-22): Fastify `5.12.9`. The API package is committed at `d89c64c`; no product endpoints exist.
 
 Approved Gate 3 architecture (U-03D / A-23, U-34 / A-24): separate AI and Browser Worker runtimes and an EdDSA job-token contract v1. The local worker implementation now uses the approved **v2 contract (U-35 / A-25)** with paired approvals, authorization version, instance binding, and a runtime-issued authenticated-context boundary. V1 tokens are rejected. Production job execution remains disabled. Playwright is deferred.
+
+Approved queue contract foundation (U-03C / A-26): typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a test-only in-memory adapter. No production queue vendor is selected; Gate 4 is not complete.
 
 ```bash
 pnpm install --frozen-lockfile

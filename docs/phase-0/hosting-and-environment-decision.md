@@ -1,6 +1,6 @@
 # FormPilot AI — Hosting and Environment Decision
 
-**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B approved (Fastify 5.12.9); U-03D approved (worker runtime/isolation); U-34 approved (job-token contract v1); U-03C queue and U-03E production hosting unresolved; Playwright deferred. Options and proposed baseline only.
+**Status:** U-03A approved (Node 26 / pnpm 12.27.0); U-03B approved (Fastify 5.12.9); U-03D approved (worker runtime/isolation); U-34 approved (job-token contract v1); U-35 approved (job-token contract v2); U-03C approved for the queue contract/foundation with no production vendor selected; U-03E production hosting unresolved; Playwright deferred. Options and proposed baseline only.
 **Version:** 1.4
 **Last updated:** 2026-12-13
 **Implementation state:** No hosting, environment, or deployment exists.
@@ -198,7 +198,7 @@ Database migrations are separate, reviewed, and applied to disposable/staging fi
 
 ## 13. Unresolved
 
-- U-03C queue technology.
+- Production queue backend selection (U-03C approves the queue contract/foundation only; pg-boss remains proposed).
 - U-03E production hosting provider; it does not block local repository/toolchain foundation work.
 - Playwright 1.66.0 browser automation (deferred; not approved).
 - U-08 legal/residency/DPA.

@@ -6,11 +6,11 @@
 
 **Architecture:** A workspace monorepo with separate `web`, `api`, and `worker` runtimes, shared schemas/types, and a `supabase/` integration boundary. The API is the trusted authorization layer; the worker is a separate constrained runtime; the web app never holds server secrets.
 
-**Tech Stack:** Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0 workspace monorepo, React 19, Vite 6, TypeScript 5.8 strict, Tailwind CSS; Fastify 5.12.9 (API, approved U-03B); worker runtime approved (U-03D) with separate AI/Browser entrypoints; Playwright deferred; pg-boss queue remains proposed (U-03C).
+**Tech Stack:** Node.js 26 LTS (baseline 26.13.0, policy 26.x), pnpm 12.27.0 workspace monorepo, React 19, Vite 6, TypeScript 5.8 strict, Tailwind CSS; Fastify 5.12.9 (API, approved U-03B); worker runtime approved (U-03D) with separate AI/Browser entrypoints; queue contract/foundation approved (U-03C / A-26) with no production vendor selected; Playwright deferred.
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is authorized and implemented locally but uncommitted; it awaits review and separate commit/push authorization. Gate 4 requires U-03C; U-03E is required only before production hosting.
+**Status:** Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is accepted and committed at `c40fd57`. U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. Gate 4 Task 15 is implemented locally but uncommitted; production queue backend selection remains deferred and Gate 4 is not complete. U-03E is required only before production hosting.
 
 ---
 
@@ -23,7 +23,7 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 | **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); Gate 1 complete at `8b48b81` | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
 | **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests (committed/pushed at `d89c64c`) | **U-03B approved** (Fastify 5.12.9); Gate 2 complete | API health/error/env/request-ID skeleton, auth principal/guards, API structured logging/redaction, API workspace/build/CI integration, API container | Product endpoints, schema, queue, worker or web changes, browser automation |
 | **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries (implemented locally; uncommitted) | **U-03D approved** (worker runtime) **plus U-34 approved** (job-token contract v1) **plus U-35 approved** (job-token contract v2); implementation authorized, commit/push not authorized | Worker process/health, job-token verification with `jose`, mock identity/queue, worker logging/redaction, container boundary, no automation | Playwright/browser launch, real queue, external sites, AI provider calls |
-| **Gate 4 — Queue Integration** | Durable queue wiring | **U-03C** (queue technology) | Queue producer/consumer skeleton, idempotency/lease tests, no product jobs | Product AI/submission jobs, migrations, cloud resources |
+| **Gate 4 — Queue Integration** | Queue contract and foundation implemented locally; production backend deferred | **U-03C approved** (queue contract/foundation, A-26); production queue vendor not selected | Queue producer/consumer contracts, tenant-scoped idempotency, lease/ack/nack/cancel tests, test-only adapter; no product jobs | Production queue vendor, durable wiring, API routes, worker execution |
 | **Production hosting** | Selecting/provisioning production hosts | **U-03E** (production hosting provider) | Production topology decision and provisioning approval | Provisioning production before approval; blocking local Gate 1 work |
 
 **Gate mapping to tasks:** Gate 1 = Tasks 1, 2, 3, 6, 8, 9, 10, 13. Gate 2 = Tasks 4, 7, 11 (API observability only), API workspace/build/CI integration, and the API container portion of Task 12. Gate 3 = Task 5 (including worker observability), the job-token contract tests, and the worker container portion of Task 12. Gate 4 = Task 15. Task 14 is the final gate review after the approved gates. U-03E does not block local foundation work; it blocks production hosting.
@@ -32,7 +32,7 @@ Gate 2 workspace/build/CI integration includes updating `scripts/verify-workspac
 
 **Gate 3 dependency:** U-03D and U-34 are approved. Gate 3 may use a mock issuer, mock worker identity, and a mock/in-memory queue adapter. End-to-end token issuance still requires a separately authorized API extension; the Gate 2 API currently has no internal worker endpoints. If end-to-end issuance is required, a separate API authorization is a prerequisite.
 
-Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify 5.12.9 is approved (U-03B / A-22). Worker runtime is approved (U-03D / A-23); the job-token contract v1 is approved (U-34 / A-24) and v2 is approved (U-35 / A-25). Playwright is deferred; pg-boss remains **proposed** until U-03C is approved.
+Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify 5.12.9 is approved (U-03B / A-22). Worker runtime is approved (U-03D / A-23); the job-token contract v1 is approved (U-34 / A-24) and v2 is approved (U-35 / A-25); U-03C approves the queue contract/foundation (A-26). Playwright is deferred; pg-boss remains **proposed** and is not approved by U-03C.
 
 ## Gate 3 shared job-token contract (v1, approved U-34 / A-24)
 
@@ -114,7 +114,7 @@ The API issuer, token fixtures, and worker must move to v2 together. Production 
 | `playwright@1.66.0` | **Deferred; not approved** |
 | `@playwright/test@1.66.0` | **Deferred; not approved** |
 | `pino@10.4.0` | **Not approved**; use a minimal safe logger |
-| `pg-boss@12.41.0` | **Not approved**; Gate 4 decision |
+| `pg-boss@12.41.0` | **Not approved**; U-03C approves the queue contract/foundation only; vendor selection deferred |
 | `close-with-grace@2.5.0` | **Deferred**; use native process signals |
 | Existing TypeScript, Vitest, `@types/node`, and workspace packages | Reuse existing versions |
 
@@ -127,18 +127,18 @@ The API issuer, token fixtures, and worker must move to v2 together. Production 
 | Frontend | React 19 + Vite + TypeScript | Existing direction | Fast SPA, strong typing | React 19 peer ranges; Vite 6 config |
 | API | Fastify 5.12.9 | **Approved (U-03B / A-22)** | Fast, schema-friendly, Node-native | Smaller ecosystem than Express; plugin choices |
 | Worker | Separate Node.js AI and Browser Workers | **Approved (U-03D / A-23)**; Playwright deferred | Worker isolation and API-mediated state | No application DB/service role; Playwright not installed |
-| Queue | PostgreSQL + pg-boss | U-03C / P-22 | Fewer vendors; transactional with Postgres; retries/leases | Needs direct/session Postgres connection, not transaction pooler; queue tables must be service-only |
+| Queue | PostgreSQL + pg-boss (proposed) | **Contract approved (U-03C / A-26)**; production vendor deferred | Fewer vendors; transactional with Postgres; retries/leases | Needs direct/session Postgres connection, not transaction pooler; queue tables must be service-only |
 | DB/Auth/Storage | Supabase | Approved direction | Managed Postgres/Auth/Storage/RLS | Region/DPA unresolved (U-08/U-25) |
 | Repository | pnpm workspace monorepo | **Approved (A-21)** | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
 
-Node 26 and pnpm 12.27.0 are approved. Fastify 5.12.9 is approved (U-03B / A-22); worker runtime is approved (U-03D / A-23); job-token contract v1 is approved (U-34 / A-24) and v2 is approved (U-35 / A-25). Playwright is deferred; pg-boss remains proposed until U-03C is approved.
+Node 26 and pnpm 12.27.0 are approved. Fastify 5.12.9 is approved (U-03B / A-22); worker runtime is approved (U-03D / A-23); job-token contract v1 is approved (U-34 / A-24) and v2 is approved (U-35 / A-25); U-03C approves the queue contract/foundation (A-26). Playwright is deferred; pg-boss remains proposed and is not approved by U-03C.
 
 ## Global Constraints
 
 - Node.js 26 LTS; baseline `26.13.0`; runtime policy `26.x`; pin exact version in project and CI configuration. `[Approved: A-21]`
 - pnpm `12.27.0`; pnpm workspace monorepo; commit lockfile; exact version pinning in project and CI. `[Approved: A-21]`
 - Project pinning: `.nvmrc = 26.13.0`, `engines.node = 26.x`, `packageManager = pnpm@12.27.0`. CI pinning: Node `26.13.0`, pnpm `12.27.0`.
-- Fastify 5.12.9 API approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract v1 approved (U-34 / A-24) and v2 approved (U-35 / A-25). Playwright is deferred; pg-boss queue remains proposed, not approved. `[U-03C]`
+- Fastify 5.12.9 API approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract v1 approved (U-34 / A-24) and v2 approved (U-35 / A-25); queue contract/foundation approved (U-03C / A-26). Playwright is deferred; pg-boss queue remains proposed, not approved. `[U-03C]`
 - TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
 - No `VITE_` secret; server secrets only in server runtimes.
 - No product features, schema, migrations, SQL, or Supabase cloud calls in Phase 1.
@@ -507,25 +507,30 @@ formpilot/
 
 ## Task 15 — Queue integration (Gate 4 only)
 
+**Status:** U-03C / A-26 approved 2026-12-13 for the queue contract and foundation. Task 15 is implemented locally; production queue backend selection, API routes, durable wiring, and worker execution remain deferred. Gate 4 is not complete.
+
 **Files:**
-- Create: `packages/shared/src/jobs.ts`
+- Update: `packages/shared/src/jobs.ts` (queue contract and state types)
 - Create: `apps/api/src/queue/enqueue.ts`
 - Create: `apps/worker/src/queue/consumer.ts`
+- Test: `apps/api/src/queue/enqueue.test.ts`
 - Test: `apps/worker/src/queue/consumer.test.ts`
+- Test-only: `apps/api/src/testing/in-memory-queue-producer.ts`
+- Test-only: `apps/worker/src/testing/in-memory-queue-consumer.ts`
 
 **Interfaces:**
-- Produces: `enqueueJob({ type, tenantId, payloadRef, idempotencyKey })`.
-- Produces: consumer lease/ack/nack/cancel boundary.
-- Consumes: `@formpilot/shared` job types.
+- Produces: `createJobEnqueuer(producer).enqueueJob({ jobType, tenantId, payloadRef, idempotencyKey })`.
+- Produces: `QueueConsumer` lease/ack/nack/cancel boundary and explicit queue state machine.
+- Consumes: `@formpilot/shared` queue and job types.
 
-- [ ] **Step 1:** Confirm U-03C is explicitly approved. Do not start otherwise.
-- [ ] **Step 2:** Write failing idempotency/lease/cancel tests.
-- [ ] **Step 3:** Implement queue skeleton with no product jobs.
-- [ ] **Step 4:** Verify jobs carry IDs only, no raw PII.
-- [ ] **Step 5:** Run tests; expect pass.
-- [ ] **Step 6:** Commit.
+- [x] **Step 1:** Confirm U-03C is explicitly approved. Approved 2026-12-13 as U-03C / A-26 for the queue contract/foundation; no production backend selected.
+- [x] **Step 2:** Write failing idempotency/lease/cancel tests.
+- [x] **Step 3:** Implement queue skeleton with no product jobs.
+- [x] **Step 4:** Verify jobs carry IDs only, no raw PII.
+- [x] **Step 5:** Run tests; expect pass.
+- [ ] **Step 6:** Commit. (Not authorized; Task 15 remains uncommitted.)
 
-**Acceptance:** Queue skeleton works against the approved queue; duplicate idempotency key is rejected/returns existing job; cancellation is honored; no product AI/submission job is implemented.
+**Acceptance:** Queue foundation works against the approved contract; duplicate idempotency key returns the existing job or rejects a conflicting logical request; cancellation is honored; no product AI/submission job is implemented. The test-only in-memory adapter is single-process and non-durable. No production queue backend or consumer wiring is selected.
 
 ---
 
@@ -535,7 +540,7 @@ formpilot/
 Gate 1: Task 1 → Task 2 → Task 3/6/8/9/10/13
 Gate 2 (U-03B approved): Task 4 → Task 7 → Task 11 (API observability only) → API container (Task 12)
 Gate 3 (U-03D/U-34 approved; separate authorization): Task 5 (including worker observability) → worker container (Task 12)
-Gate 4 (after U-03C): Task 15
+Gate 4 (U-03C approved for the queue contract): Task 15
 Final: Task 14 after the approved gates
 ```
 
@@ -564,7 +569,7 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 | Risk | Mitigation |
 |---|---|
-| Package manager/hosting not decided | Node/pnpm/Fastify/worker runtime approved (A-21/A-22/A-23); U-34 approved; Playwright deferred; U-03C/U-03E are decision gates; use pg-boss only if approved |
+| Package manager/hosting not decided | Node/pnpm/Fastify/worker runtime and job-token contracts approved; U-03C queue contract approved with production vendor deferred; Playwright deferred; U-03E is a decision gate; pg-boss is not approved |
 | Overbuilding the scaffold | Limit to health/shell/contracts; no product features |
 | Secret leakage | Bundle checks, env schema, CI |
 | Monorepo tooling churn | Pin versions and lockfile |
@@ -573,6 +578,6 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 ## Current implementation status
 
-Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is implemented locally but uncommitted and awaits review plus separate commit/push authorization. U-03B, U-03D, U-34, and U-35 are approved. U-03C and U-03E remain unresolved. Playwright is deferred.
+Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is accepted and committed at `c40fd57`. Gate 4 Task 15 is implemented locally but uncommitted; production queue backend selection remains deferred and Gate 4 is not complete. U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. U-03E remains unresolved. Playwright is deferred.
 
 The API foundation exists. The worker foundation exists locally with mock identity/queue boundaries, EdDSA token verification, revocation/replay interfaces, authorization-version and authenticated-context binding, health, logging, and lifecycle handling. The entrypoints run in explicit health-only mode and cannot execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue are test-only. Durable replay/revocation providers, an authenticated API context provider, and runtime job execution are not implemented; production job execution must fail closed until they are authorized. No real queue, database schema, SQL, Supabase cloud, authentication login flow, AI provider call, browser automation, or deployment exists. Historical Gate 1 and Gate 2 evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.

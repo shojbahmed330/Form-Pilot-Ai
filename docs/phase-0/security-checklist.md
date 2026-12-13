@@ -42,11 +42,11 @@
 
 ## Scope
 
-- [x] Gate 1 and Gate 2 complete; Gate 3 implemented locally and uncommitted; Gate 4 not started.
-- [x] U-03B, U-03D, U-34, and U-35 are approved; U-03C and U-03E remain unresolved; Playwright is deferred.
+- [x] Gate 1 and Gate 2 complete; Gate 3 accepted and committed at `c40fd57`; Gate 4 Task 15 implemented locally and uncommitted; Gate 4 is not complete.
+- [x] U-03B, U-03D, U-34, U-35, and U-03C (queue contract/foundation) are approved; production queue backend selection and U-03E remain deferred; Playwright is deferred.
 - [ ] `answer.md` and historical audit decisions unchanged.
 
-## Gate 3 Worker Foundation (implemented locally; uncommitted)
+## Gate 3 Worker Foundation (accepted and committed at c40fd57)
 
 ### Implemented and locally tested
 
@@ -77,6 +77,23 @@
 - [x] Browser Worker contains isolation configuration only; no browser launch or external-site automation.
 - [x] No AI provider calls or external submissions exist.
 
+## Gate 4 Task 15 — Queue contract foundation (implemented locally; uncommitted)
+
+- [x] U-03C / A-26 approves the queue producer/consumer contract and foundation; no production queue vendor is approved.
+- [x] Producer requests require an allowed job type, UUID tenant ID, opaque UUID payload reference, and bounded opaque idempotency key.
+- [x] Idempotency is tenant-scoped; same-key/same-request returns the existing job and same-key/different-request is rejected.
+- [x] Cross-tenant idempotency keys do not collide.
+- [x] Concurrent enqueue is serialized by the test-only adapter's single-process critical section; no cross-process or restart durability is claimed.
+- [x] Consumer leases bind worker ID, instance ID, job ID, and attempt; ack/nack/cancel reject wrong ownership.
+- [x] Expired leases reject stale acknowledgement and are reaped to queued or failed state.
+- [x] Queue states are `queued`, `leased`, `completed`, `failed`, and `cancelled`; invalid transitions are rejected.
+- [x] Cancellation is represented in the lifecycle and prevents further claims.
+- [x] Duplicate delivery does not create a second logical job.
+- [x] Queue payloads contain references only; unsupported fields and non-opaque payload references are rejected before enqueue.
+- [x] Queue foundation modules do not log payloads or raw customer data.
+- [x] The API and worker test-only adapters live under `src/testing` and are excluded from production builds.
+- [x] No production queue backend, API route, worker consumer wiring, durable queue, or job execution is introduced.
+
 ### Test/mock provider only
 
 - [x] In-memory replay store lives under `src/testing`, is excluded from the production build, and is not exported from the production verifier module; the production verifier rejects test-kind stores.
@@ -90,6 +107,7 @@
 - [ ] Durable, shared replay store.
 - [ ] Durable, shared revocation provider.
 - [ ] Authenticated API execution-context provider.
+- [ ] Production queue backend, durable queue storage, API route, and worker consumer wiring.
 
 Production job execution must remain disabled until these providers exist. Multi-process and restart durability are not verified.
 

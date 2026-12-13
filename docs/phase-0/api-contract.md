@@ -223,6 +223,38 @@ Job token binds job, tenant, customer, application, snapshot, snapshot hash, app
 
 **Status note (2026-12-13):** v1 remains the historical approved contract (U-34 / A-24). The v2 revision (`token_version=2`, `authorization_version`, `instance_id`, paired `approvals`, authenticated-context boundary) is approved as **U-35 / A-25**. The local Gate 3 worker implements v2 and rejects v1 tokens. Production job execution remains disabled pending a real authenticated API adapter and durable providers.
 
+### Queue producer contract (Gate 4 Task 15)
+
+U-03C / A-26 approves the queue producer/consumer contract and foundation only. No production queue backend is selected, and no API route is wired.
+
+The API producer surface is:
+
+```ts
+createJobEnqueuer(producer).enqueueJob({
+  jobType,
+  tenantId,
+  payloadRef,
+  idempotencyKey,
+});
+```
+
+Validation:
+
+- `jobType` must be one of `ai_extract`, `ai_map`, or `submit`.
+- `tenantId` and `payloadRef` must be UUIDs; `payloadRef` is an opaque reference, not raw customer data.
+- `idempotencyKey` must be a bounded opaque token.
+- Unknown fields are rejected, including raw customer PII fields.
+
+Idempotency:
+
+- Keys are scoped by tenant.
+- Same tenant + key + same logical request returns the existing job.
+- Same tenant + key + different `jobType` or `payloadRef` is rejected as `idempotency_conflict`.
+- Different tenants do not collide.
+- The test-only in-memory adapter serializes concurrent submissions in one process and is non-durable; no cross-process or restart guarantee is claimed.
+
+The production queue backend and durable storage remain deferred. The queue foundation does not log payloads or raw customer data.
+
 ## 9. Authorization matrix summary
 
 | Resource | Owner | Admin | Operator | Reviewer | Customer |

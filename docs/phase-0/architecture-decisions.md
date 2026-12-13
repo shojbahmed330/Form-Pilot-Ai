@@ -109,7 +109,7 @@
 
 ### ADR-009 — Durable queue with idempotency
 
-**Status:** Approved outcome (A-20); queue vendor Unresolved (U-03C)
+**Status:** Approved outcome (A-20); queue contract approved (U-03C / A-26); production queue vendor deferred
 **Context:** Long-running AI and submission jobs need retries, cancellation, and duplicate prevention.
 **Decision:** Durable job records with idempotency keys, attempts, leases, cancellation, and dead-letter state. Queue payloads reference rows, not raw PII.
 **Consequences:** Job table and worker protocol; vendor selection deferred.
@@ -153,12 +153,12 @@
 
 ### ADR-015 — Hosting and vendor selection
 
-**Status:** Unresolved (U-03C queue, U-03E production hosting); API framework approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract v1 approved (U-34 / A-24) and v2 approved (U-35 / A-25)
+**Status:** Production hosting unresolved (U-03E); queue contract approved (U-03C / A-26) with production vendor deferred; API framework approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract v1 approved (U-34 / A-24) and v2 approved (U-35 / A-25)
 **Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
 **Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
 **Consequences:** Phase 1 Gate 1 can scaffold after separate authorization; production topology remains blocked.
 
-> **Status update (2026-12-13):** Gate 1 is complete at `8b48b81`. The “can scaffold after separate authorization” consequence above is historical as of 2026-12-12; production topology remains blocked. U-03D and U-34 are now approved; Playwright remains deferred; U-03C queue and U-03E production hosting remain unresolved.
+> **Status update (2026-12-13):** Gate 1 is complete at `8b48b81`. The “can scaffold after separate authorization” consequence above is historical as of 2026-12-12; production topology remains blocked. U-03D and U-34 are now approved; U-35 approves job-token contract v2; U-03C approves the queue contract/foundation with production vendor selection deferred; Playwright remains deferred; U-03E production hosting remains unresolved.
 
 ### ADR-017 — Approved Node.js and pnpm baseline
 
@@ -193,7 +193,7 @@
 **Context:** Gate 3 requires an isolated worker runtime without prematurely introducing browser automation, AI provider calls, real queue integration, or production credentials.
 **Decision:** Node.js `26.13.0`; one `apps/worker` package with separate AI Worker and Browser Worker entrypoints/containers. AI Worker has no browser automation. Browser Worker has no AI provider credentials. Neither worker receives application database or Supabase service-role credentials; state changes are API-mediated. Gate 3 uses a mock `WorkerIdentityResolver`, mock claim/lease services, and a mock/in-memory queue adapter. Initial Browser Worker concurrency is one job per container. Worker logging uses a minimal safe logger with recursive redaction. Graceful shutdown, lease handling, job-scoped temporary files, resource limits, and worker health are part of the foundation.
 **Consequences:** Gate 3 can build the worker skeleton and security boundaries without Playwright, a real queue, AI provider calls, or external-site automation. Production identity, real queue integration, browser launch, AI integration, and hosting remain later approvals.
-**Caveats:** Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. U-03C queue and U-03E production hosting remain unresolved. Gate 3 implementation is authorized and implemented locally but uncommitted; commit/push requires separate authorization.
+**Caveats:** Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. U-03C approves the queue contract/foundation with production vendor selection deferred; U-03E production hosting remains unresolved. Gate 3 is accepted and committed at `c40fd57`; Gate 4 Task 15 is local and uncommitted.
 
 ### ADR-020 — Approved shared job-token contract v1
 
@@ -211,6 +211,16 @@
 **Decision:** Bump the token contract to `token_version=2`; retain EdDSA/Ed25519, issuer/audience, timing, job/tenant/customer/application/snapshot/integration/scope/pool/worker/lease/attempt binding. Add required `authorization_version` and `instance_id`. Replace parallel approval arrays with exactly two paired `approvals` records containing `approvalId`, `approvalRequestId`, and `role`; enforce canonical `internal_review` then `customer` order and distinct approval/request IDs. Require a runtime-issued authenticated execution context from a private module-owned WeakSet; do not use a string, boolean, enum, or caller-controlled `kind` as proof. V1 tokens are rejected by the v2 verifier; no ambiguous dual-version acceptance.
 **Consequences:** The API issuer must move to v2 in a coordinated change; v1 tokens are not interchangeable. The local worker implements v2, but production job execution remains disabled until a real authenticated API adapter and durable replay/revocation providers are implemented and separately reviewed.
 **Caveats:** Production context issuance is unavailable in Gate 3; the production WeakSet remains empty. Durable replay/revocation providers and production identity are not implemented. Docker builds are unverified.
+
+### ADR-022 — Approved queue contract and integration foundation
+
+**Status:** Approved (U-03C / A-26), 2026-12-13
+**Context:** Gate 4 Task 15 needs a typed API-to-worker queue boundary with idempotency, leases, acknowledgement, cancellation, and tenant isolation. No production queue vendor has been approved.
+**Decision:** Define a `QueueProducer` contract for the API and a `QueueConsumer` contract for workers. Payloads carry a job type, tenant ID, opaque payload reference, and tenant-scoped idempotency key only. Enforce a `queued`, `leased`, `completed`, `failed`, `cancelled` lifecycle with explicit legal transitions. Require lease ownership and expiry checks for heartbeat, ack, nack, and cancel. Implement the foundation with a clearly identified test-only in-memory adapter. Do not wire a production consumer into the health-only worker entrypoints.
+**Consequences:** The API and worker can code against stable queue contracts without selecting a queue vendor. Idempotency and lease behavior are testable in-process. Production queue backend selection, durable storage, API routes, and worker execution remain deferred.
+**Caveats:** The test-only adapter is single-process and non-durable. No cross-process or restart guarantee is claimed. pg-boss, SQS, Redis, Supabase Queues, RabbitMQ, and other vendors are not approved by U-03C.
+
+> **Status update (2026-12-13):** ADR-009's durable-queue outcome remains approved; U-03C/A-26 approves the queue contract and foundation only. Queue vendor selection remains deferred.
 
 ## 4. Corrections to v0.2
 

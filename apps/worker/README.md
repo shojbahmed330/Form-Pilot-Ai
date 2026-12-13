@@ -1,6 +1,6 @@
 # FormPilot Worker Foundation (Gate 3)
 
-This package is a mock-only worker foundation. It is not a production worker, queue consumer, browser automation runtime, or AI runtime.
+This package contains the accepted mock-only worker foundation (Gate 3) and the local queue contract foundation (Gate 4 Task 15). It is not a production worker, production queue consumer, browser automation runtime, or AI runtime.
 
 ## Status matrix
 
@@ -15,6 +15,7 @@ This package is a mock-only worker foundation. It is not a production worker, qu
 - Minimal structured logger with recursive redaction.
 - Job-token signature, issuer/audience, algorithm, timing, claim-matrix v2, authorization-version, runtime-issued authenticated-context, paired-approval, revocation, and replay checks.
 - **Approved v2 contract:** `token_version=2` is implemented locally and v1 tokens are rejected. U-35 / A-25 approved 2026-12-13.
+- **Queue contract foundation:** U-03C / A-26 approved 2026-12-13 for the producer/consumer contract only; no production queue backend is selected.
 - Test-only in-memory queue in `src/testing` with mandatory tenant scope, lease, retry, cancellation, pool-affinity, duplicate-delivery, and explicit lease-reaping behavior.
 
 ### Test/mock only
@@ -32,6 +33,8 @@ The production verifier factory always rejects test-kind replay and revocation p
 - Durable, shared replay store.
 - Durable, shared revocation provider.
 - Authenticated API execution-context provider.
+- Production queue backend and durable queue storage.
+- Production queue consumer wiring.
 
 No Redis, PostgreSQL, Supabase, or other external infrastructure is authorized or implemented. Until a real shared provider and authenticated API boundary exist, production job execution must remain disabled. The current entrypoints run in `health-only` mode and cannot claim, authorize, or execute jobs.
 
@@ -82,6 +85,19 @@ The concurrency gate and `WORKER_JOB_TIMEOUT_MS` are primitives for a later auth
 The production verifier hardcodes the module-private production WeakSet check. Gate 3 exposes **no production context-issuing factory** and **no production-exported verifier core that accepts a caller-supplied authentication predicate or test-provider policy**; the production WeakSet remains empty until a separately reviewed authenticated API adapter is added.
 
 Positive unit tests use the production verifier with a test-only mocked context predicate. The test-only context boundary and durable-labeled fixtures live under `src/testing`. A plain object, type cast, raw queue claim, forged `provenance` string, or test-only context is rejected by the real production verifier.
+
+## Queue consumer contract (Gate 4 Task 15)
+
+U-03C / A-26 approves the queue contract and foundation only. No production queue backend, API route, durable queue, or worker consumer wiring exists.
+
+- `apps/worker/src/queue/consumer.ts` defines the typed `QueueConsumer` boundary and the explicit `queued`, `leased`, `completed`, `failed`, `cancelled` state machine.
+- `apps/worker/src/testing/in-memory-queue-consumer.ts` is a clearly identified test-only adapter. It is single-process and non-durable.
+- Leases bind worker ID, instance ID, job ID, and attempt. Heartbeat, ack, nack, and cancel reject wrong ownership and expired leases.
+- Duplicate enqueue with the same tenant, idempotency key, and logical request returns the existing job; conflicting reuse is rejected.
+- Queue claims carry references only, not raw customer PII. The queue foundation does not log payloads or raw customer data.
+- The worker entrypoints remain `health-only`; no production consumer or job execution is wired.
+
+The pg-boss, SQS, Redis, Supabase Queues, and RabbitMQ options remain unapproved. Production queue vendor selection and durable behavior are deferred.
 
 ## Token contract remediation fields
 

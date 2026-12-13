@@ -45,6 +45,7 @@
 | A-23 | U-03D approved: Node.js 26.13.0 worker runtime; one `apps/worker` package with separate AI and Browser Worker entrypoints; API-mediated state changes; no application DB/service-role credentials; mock identity/queue in Gate 3; Playwright deferred | Approved |
 | A-24 | U-34 approved: EdDSA/Ed25519 job-token contract v1 with 300-second TTL, 30-second skew, claim-time issuance, `jti`/worker/lease binding, and per-job-type claims; submission approvals only for `submit` | Approved |
 | A-25 | U-35 approved: job-token contract v2 with `token_version=2`, `authorization_version`, `instance_id`, paired approval records, v1 rejection, and runtime-issued authenticated context | Approved |
+| A-26 | U-03C approved: queue producer/consumer contract, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, tenant isolation, and a test-only in-memory foundation; production queue backend not selected | Approved |
 
 ## 3. Proposed (awaiting approval)
 
@@ -74,7 +75,6 @@
 |---|---|---|---|---|---|
 | U-01 | Exact 2–3 external sites/form families | Module B cannot be specified or tested without them | Candidate sites; ToS review; technical feasibility | Phase 7–10 | Product + legal |
 | U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
-| U-03C | Queue technology | Durable AI/submission jobs | pg-boss on Postgres (proposed), SQS, BullMQ/Redis | Phase 1/10 | Engineering |
 | U-03E | Production hosting provider | Frontend/API/worker deployment and region | Vercel/Cloudflare + Fly/Render/AWS/GCP | Phase 1/12 | Engineering + legal |
 | U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
 | U-05 | Assisted consent evidence/witness standard | Prevents forged consent; supports low-digital customers | Single staff + signed form; two staff; OTP; none | Phase 5 | Legal + product |
@@ -141,10 +141,10 @@ Phase 1 is staged. Each gate needs explicit human approval.
 - **Gate 1 — Repository/Toolchain:** complete at commit `8b48b81`; U-03A is **Approved**. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
 - **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 is complete and committed at `d89c64c`. API skeleton, foundational tests, and API workspace/build/CI integration are implemented.
 - **Gate 3 — Worker Foundation:** U-03D, U-34, and U-35 are **Approved**; Gate 3 is authorized and implemented locally but uncommitted, awaiting review plus separate commit/push authorization. It uses mock worker identity, a mock issuer, and a mock/in-memory queue adapter; worker skeleton and security boundaries only. Playwright/browser launch, real queue, AI provider calls, and external sites remain out of scope.
-- **Gate 4 — Queue Integration:** requires **U-03C** (queue technology). Queue work waits for approval.
+- **Gate 4 — Queue Integration:** U-03C is **Approved** for the queue contract/foundation; Task 15 is implemented locally but uncommitted. Production queue backend selection remains deferred; Gate 4 is not complete.
 - **Production hosting:** requires **U-03E**; does not block local Gate 1 work.
 
-Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A, U-03B, U-03D, U-34, and U-35 are approved; U-03C and U-03E remain unresolved. Proposed technologies are not approved by appearing in the plan.
+Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A, U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved; production queue backend selection and U-03E remain unresolved. Proposed technologies are not approved by appearing in the plan.
 
 ## 8. Explicit non-decisions
 
@@ -279,3 +279,25 @@ This register does not approve:
 **Summary:** Bumped the job-token contract to `token_version=2`, added `authorization_version` and `instance_id`, replaced parallel approval arrays with paired `approvals` records, and required runtime-issued authenticated execution context from a private trust boundary. V1 tokens are rejected by the v2 verifier. Production job execution remains disabled until a real authenticated API adapter and durable replay/revocation providers exist.
 
 **History:** U-34 / A-24 remains the approved original v1 decision. U-35 / A-25 is the approved v2 revision; v1 and v2 are not interchangeable.
+
+---
+
+## 13. U-03C approval record — Queue contract
+
+**Status:** **Approved (U-03C / A-26), 2026-12-13.**
+
+| Field | Value |
+|---|---|
+| Decision | U-03C — Queue contract and integration foundation |
+| Decision identifier | A-26 / ADR-022 |
+| Status | Human approved |
+| Approval date | 2026-12-13 |
+| Approved scope | Producer/consumer contracts, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, state transitions, tenant isolation, reference-only payloads, and a test-only in-memory adapter |
+| Production queue backend | Not selected |
+| Production consumer wiring | Not approved; worker entrypoints remain health-only |
+| Durable queue behavior | Not claimed |
+| pg-boss / SQS / Redis / other vendor | Not approved by U-03C |
+
+**Contract record:** Task 15 in [`phase-1-implementation-plan.md`](phase-1-implementation-plan.md) and ADR-022 in [`architecture-decisions.md`](architecture-decisions.md).
+
+**Deferred:** Production queue vendor selection and durable queue deployment remain deferred. The test-only in-memory adapter is single-process and non-durable. Gate 4 is not complete.
