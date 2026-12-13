@@ -1,78 +1,68 @@
-import type { ReactNode } from "react";
-import { usePathname } from "../../lib/navigate";
-import { Button } from "./Button";
-import { Link } from "./Link";
+import { useEffect, useState, type ReactNode } from "react";
+import { PortalHeader } from "./PortalHeader";
+import { PortalSidebar } from "./PortalSidebar";
+import { ResponsiveNavigationDrawer } from "./ResponsiveNavigationDrawer";
 
 type PortalLayoutProps = {
-  email: string;
+  pathname: string;
   children: ReactNode;
-  onSignOut: () => Promise<void>;
 };
 
-const navItems = [
-  { href: "/portal", label: "Dashboard" },
-  { href: "/portal/profile", label: "Profile" },
-  { href: "/portal/documents", label: "Documents" },
-] as const;
+export function PortalLayout({ pathname, children }: PortalLayoutProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-export function PortalLayout({ email, children, onSignOut }: PortalLayoutProps) {
-  const pathname = usePathname();
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center justify-between gap-4">
-            <Link href="/portal" className="flex items-center gap-3">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-teal-700 text-sm font-bold text-white">
-                FP
-              </span>
-              <span>
-                <span className="block text-sm font-semibold leading-tight">FormPilot AI</span>
-                <span className="block text-xs text-slate-500">Customer portal</span>
-              </span>
-            </Link>
-            <div className="flex items-center gap-2 lg:hidden">
-              <span className="max-w-40 truncate text-xs text-slate-500">{email}</span>
-              <Button variant="ghost" onClick={() => void onSignOut()}>
-                Sign out
-              </Button>
+    <div className="min-h-screen overflow-x-hidden bg-[#f4f7fb] text-slate-900">
+      <a
+        href="#portal-main"
+        className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to portal content
+      </a>
+
+      <div className="flex min-h-screen">
+        <aside
+          className={`sticky top-0 hidden h-screen shrink-0 border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-out lg:block ${
+            collapsed ? "w-[88px]" : "w-[272px]"
+          }`}
+        >
+          <PortalSidebar
+            pathname={pathname}
+            collapsed={collapsed}
+            onToggle={() => setCollapsed((value) => !value)}
+          />
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <PortalHeader pathname={pathname} onOpenNavigation={() => setMobileOpen(true)} />
+          <main
+            id="portal-main"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8"
+          >
+            {children}
+          </main>
+          <footer className="border-t border-slate-200/70 px-4 py-5 sm:px-6 lg:px-8">
+            <div className="mx-auto flex max-w-[1500px] flex-col gap-1 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+              <p>FormPilot AI · Customer portal UI preview</p>
+              <p>No live account data is displayed in this shell.</p>
             </div>
-          </div>
-
-          <nav aria-label="Customer portal" className="flex gap-1 overflow-x-auto pb-1 lg:pb-0">
-            {navItems.map((item) => {
-              const active =
-                item.href === "/portal"
-                  ? pathname === "/portal" || pathname === "/portal/dashboard"
-                  : pathname.startsWith(item.href);
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    active
-                      ? "bg-teal-50 text-teal-800"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="hidden items-center gap-3 lg:flex">
-            <span className="max-w-56 truncate text-sm text-slate-500">{email}</span>
-            <Button variant="secondary" onClick={() => void onSignOut()}>
-              Sign out
-            </Button>
-          </div>
+          </footer>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-10">{children}</main>
+      <ResponsiveNavigationDrawer open={mobileOpen} onClose={() => setMobileOpen(false)}>
+        <PortalSidebar
+          pathname={pathname}
+          onClose={() => setMobileOpen(false)}
+          onNavigate={() => setMobileOpen(false)}
+        />
+      </ResponsiveNavigationDrawer>
     </div>
   );
 }

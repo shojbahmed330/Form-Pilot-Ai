@@ -1,10 +1,12 @@
 import { appEnv } from "./config/env";
+import { usePathname } from "./lib/navigate";
+import { PortalApp } from "./portal/PortalApp";
 
 const foundationItems = [
   { label: "Web shell", value: "Ready", state: "ready" },
-  { label: "API foundation", value: "Not authorized (Gate 2)", state: "pending" },
-  { label: "Worker foundation", value: "Not authorized (Gate 3)", state: "pending" },
-  { label: "Queue integration", value: "Not authorized (Gate 4)", state: "pending" },
+  { label: "Customer portal UI", value: "Shell ready", state: "ready" },
+  { label: "Authentication", value: "Later task", state: "pending" },
+  { label: "API foundation", value: "Foundation only", state: "pending" },
 ] as const;
 
 type AppProps = {
@@ -45,12 +47,15 @@ function HealthPage() {
   );
 }
 
-export default function App({ pathname = window.location.pathname }: AppProps) {
-  if (pathname === "/health") {
+export default function App({ pathname }: AppProps = {}) {
+  const livePathname = usePathname();
+  const currentPathname = pathname ?? livePathname;
+
+  if (currentPathname === "/health") {
     return <HealthPage />;
   }
 
-  if (pathname.startsWith("/app")) {
+  if (currentPathname.startsWith("/app")) {
     return (
       <PlaceholderPage
         eyebrow="Staff route"
@@ -60,14 +65,8 @@ export default function App({ pathname = window.location.pathname }: AppProps) {
     );
   }
 
-  if (pathname.startsWith("/portal")) {
-    return (
-      <PlaceholderPage
-        eyebrow="Customer route"
-        title="Customer portal placeholder"
-        description="This route is reserved for the customer portal. Consent, approval, document access, and account flows are not implemented in Gate 1."
-      />
-    );
+  if (currentPathname.startsWith("/portal")) {
+    return <PortalApp pathname={currentPathname} />;
   }
 
   return (

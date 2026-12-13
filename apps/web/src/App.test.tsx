@@ -21,7 +21,7 @@ describe("App", () => {
     expect(screen.queryByText(/customer dashboard/i)).not.toBeInTheDocument();
   });
 
-  it("renders the staff and customer portal placeholders", () => {
+  it("renders the staff placeholder and the customer portal shell", async () => {
     const { rerender } = render(<App pathname="/app" />);
     expect(
       screen.getByRole("heading", { name: /staff application placeholder/i }),
@@ -29,9 +29,8 @@ describe("App", () => {
     expect(screen.getByText(/not implemented in Gate 1/i)).toBeInTheDocument();
 
     rerender(<App pathname="/portal" />);
-    expect(
-      screen.getByRole("heading", { name: /customer portal placeholder/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: /customer portal/i })).toBeInTheDocument();
   });
 
   it("renders the health status", () => {

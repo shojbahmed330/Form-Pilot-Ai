@@ -1,14 +1,16 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { navigate } from "../../lib/navigate";
 
 type LinkProps = {
   href: string;
   children: ReactNode;
   className?: string;
-  onClick?: () => void;
+  onClick?: (() => void) | undefined;
+  style?: CSSProperties | undefined;
+  title?: string | undefined;
 };
 
-export function Link({ href, children, className, onClick }: LinkProps) {
+export function Link({ href, children, className, onClick, style, title }: LinkProps) {
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       event.defaultPrevented ||
@@ -26,7 +28,7 @@ export function Link({ href, children, className, onClick }: LinkProps) {
   };
 
   return (
-    <a href={href} className={className} onClick={handleClick}>
+    <a href={href} className={className} style={style} title={title} onClick={handleClick}>
       {children}
     </a>
   );
