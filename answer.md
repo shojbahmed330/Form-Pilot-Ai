@@ -1039,3 +1039,302 @@ No application code, SQL, migrations, schema, package installation, `package.jso
 - Branch: `main`
 - HEAD: `18090196576b2aecc816567f8cdac8139604bc24`
 - Working tree: uncommitted Task 2.1/Gate 5A changes; no commit or push.
+
+---
+
+# Phase 2 — Customer Account Deletion Lifecycle Execution Report
+
+**Date:** 2026-12-13
+
+**Branch:** `main`
+
+**HEAD:** `d94eeb0ba54f56d83f11184dc94f315406805a95`
+
+**Status:** Local implementation authored and locally tested. Database migrations, RLS, real Supabase Storage/Auth operations, and managed backup deletion were **not executed or verified**. The seven-day physical deletion requirement is **not guaranteed** with the current managed backup model. No commit or push.
+
+## 1. Actual implementation completed
+
+- Added shared deletion contracts and a state machine:
+  - `requested`, `access_revoked`, `processing`, `storage_cleanup_pending`, `database_cleanup_pending`, `backup_expiration_pending`, `verification_pending`, `completed`, `failed`, `requires_attention`.
+  - Seven-calendar-day deadline calculation and validation.
+  - Access-blocking semantics for any existing request.
+  - Exponential retry backoff with cap.
+  - Backup deletion guarantee evaluation that never upgrades provider-controlled expiry to a guarantee.
+  - Minimal tombstone contract using a 64-character keyed hash.
+- Added a deletion runner with six ordered, idempotent steps:
+  1. `access_revocation`
+  2. `auth_deletion`
+  3. `storage_cleanup`
+  4. `database_cleanup`
+  5. `backup_expiration`
+  6. `verification`
+- Added lease-based job claiming, lease renewal, retry scheduling, attempts, and `requires_attention` handling.
+- Added a scheduled worker cycle and `createDeletionWorker` loop. It is not wired into the Gate 3 health-only entrypoints.
+- Added a customer deletion API service that rejects unauthenticated, staff, cross-customer, and tenant-mismatched requests; duplicate requests return the existing request without a second job.
+- Added Supabase HTTP adapters:
+  - Storage list/delete/exists/versioning using the Storage API, never SQL writes to `storage.objects`.
+  - Auth admin user deletion using the service-role key in headers only.
+  - Database RPC adapter for revoke/purge/verify/storage-index operations.
+- Added an append-only JSONL deletion ledger outside the database and a restore replay that re-blocks, purges, deletes a restored Auth user, verifies, and keeps the block on failure.
+- Added a per-customer AES-256-GCM key ring and key destruction. This is cryptographic erasure, not physical erasure.
+- Added SQL schema, trusted RPCs, RLS blocking policies, and disposable-database test plans.
+- Updated Phase 2, ERD, data dictionary, RLS matrix, security checklist, Supabase setup notes, README, and the new deletion documentation.
+
+## 2. Files created
+
+Deletion implementation:
+
+- `apps/api/src/deletion/service.ts`
+- `apps/api/src/deletion/service.test.ts`
+- `apps/worker/src/deletion/types.ts`
+- `apps/worker/src/deletion/runner.ts`
+- `apps/worker/src/deletion/runner.test.ts`
+- `apps/worker/src/deletion/worker.ts`
+- `apps/worker/src/deletion/crypto-erasure.ts`
+- `apps/worker/src/deletion/crypto-erasure.test.ts`
+- `apps/worker/src/deletion/ledger.ts`
+- `apps/worker/src/deletion/ledger.test.ts`
+- `apps/worker/src/deletion/deadline-monitor.ts`
+- `apps/worker/src/deletion/deadline-monitor.test.ts`
+- `apps/worker/src/deletion/restore-protection.ts`
+- `apps/worker/src/deletion/restore-protection.test.ts`
+- `apps/worker/src/deletion/supabase-storage.ts`
+- `apps/worker/src/deletion/supabase-storage.test.ts`
+- `apps/worker/src/deletion/supabase-auth.ts`
+- `apps/worker/src/deletion/supabase-auth.test.ts`
+- `apps/worker/src/deletion/supabase-database.ts`
+- `apps/worker/src/deletion/testing/in-memory-adapters.ts`
+- `packages/shared/src/customer-deletion.ts`
+- `packages/shared/src/customer-deletion.test.ts`
+
+Database and tests:
+
+- `supabase/migrations/20261213130000_customer_deletion_lifecycle.sql`
+- `supabase/migrations/20261213130100_customer_deletion_rls.sql`
+- `supabase/tests/customer_deletion_lifecycle_rls.sql`
+
+Documentation:
+
+- `docs/phase-0/customer-account-deletion.md`
+
+## 3. Files modified
+
+- `answer.md` (this report appended)
+- `README.md`
+- `docs/phase-0/database-data-dictionary.md`
+- `docs/phase-0/database-erd.md`
+- `docs/phase-0/phase-0-summary.md`
+- `docs/phase-0/phase-0-technical-audit.md`
+- `docs/phase-0/phase-2-implementation-plan.md`
+- `docs/phase-0/rls-policy-matrix.md`
+- `docs/phase-0/security-checklist.md`
+- `docs/phase-0/supabase-setup-notes.md`
+- `apps/worker/tsconfig.build.json` (exclude the deletion test adapter from production `dist`)
+- `packages/shared/package.json`
+- `packages/shared/src/index.ts`
+- `packages/shared/src/domain-ids.ts` (deletion request/job branded IDs)
+
+Existing Task 2.1/Gate 5A files and unrelated modified documents remain in the working tree and were not removed or rewritten.
+
+## 4. Database schema and migration details
+
+Authored but not applied:
+
+- `customer_document_objects` — minimal bucket/path index; no document content.
+- `customer_deletion_requests` — state, seven-day deadline, breach timestamp, verification status, backup status.
+- `customer_deletion_jobs` — one durable job per request, attempts, lease owner/expiry, next attempt.
+- `customer_deletion_steps` — six ordered steps with status/attempt/error code.
+- `customer_deletion_storage_targets` — per-object deletion state and retry count.
+- `customer_deletion_tombstones` — request ID, keyed hash, completion time, verification/backup status, breach flag.
+- `customer_deletion_audit` — append-only event code and keyed hash; no PII.
+
+Key constraints:
+
+- One active request per customer via a partial unique index.
+- One job per request.
+- Deadline must be greater than `requested_at` and at most `requested_at + 7 days`.
+- Deadline-breach timestamp cannot precede the deadline.
+- Storage paths reject `..` traversal segments.
+- Tombstone hash must be 64 lowercase hex characters.
+- Finalization refuses to run while identity, profile, grants, links, or document-index rows remain.
+
+Trusted service-role RPCs authored:
+
+- `customer_deletion_revoke_access`
+- `customer_deletion_storage_buckets`
+- `customer_deletion_storage_targets`
+- `customer_deletion_purge`
+- `customer_deletion_verify`
+- `customer_deletion_create_request`
+- `customer_deletion_claim_job`
+- `customer_deletion_renew_lease`
+- `customer_deletion_release_job`
+- `customer_deletion_set_step`
+- `customer_deletion_upsert_storage_targets`
+- `customer_deletion_mark_storage_target`
+- `customer_deletion_mark_deadline_breached`
+- `customer_deletion_finalize`
+- `customer_deletion_reinstall_block`
+
+`public.customer_deletion_is_pending(uuid)` is executable by `authenticated` so RLS can block access. It returns only a boolean.
+
+RLS migration `20261213130100_customer_deletion_rls.sql` adds `not public.customer_deletion_is_pending(customer_id)` to every authenticated customer/profile select policy. Deletion tables have no authenticated policies and remain service-role/trusted-worker only.
+
+No migration was applied to a local or hosted database.
+
+## 5. Deletion lifecycle and state transitions
+
+Implemented transitions:
+
+```text
+requested -> access_revoked -> processing -> storage_cleanup_pending
+-> database_cleanup_pending -> backup_expiration_pending? -> verification_pending -> completed
+
+failed -> processing
+requires_attention -> processing
+```
+
+- Completed steps are skipped after worker restart.
+- A second worker cannot lease the same job.
+- A failed step is retried with exponential backoff.
+- Exhausted attempts or terminal failures produce `requires_attention`, not `completed`.
+- A deadline breach is recorded and alerted. A late completion may be stored as `completed` only with `deadlineBreached=true`; it is not reported as compliant.
+- Verification checks residual database counts, Auth absence, and Storage object absence before completion.
+
+## 6. Storage cleanup behavior
+
+- Uses Storage list/delete/HEAD endpoints only.
+- Supports pagination, nested virtual folders, and a 20-level depth limit.
+- Deletes at most 1000 objects per request, matching Supabase's documented limit.
+- Rejects paths outside the customer prefix.
+- Enforces a 50,000-object run limit and fails closed above it.
+- Treats already-missing objects as `absent` (idempotent).
+- Verifies each successful delete with `exists`; a still-present object is a failure.
+- Retains only failed/pending targets for retry.
+- Checks bucket versioning before cleanup. `ENABLED`, `SUSPENDED`, or unknown versioning sets `backup_status=not_guaranteed`; completion is refused because noncurrent versions/delete markers may remain.
+- No SQL delete against `storage.objects` is used.
+
+## 7. Auth and session revocation behavior
+
+- Uses `DELETE /auth/v1/admin/users/{id}` with the service-role key in `apikey` and `Authorization` headers only.
+- `404` is treated as already absent.
+- Deleting the Auth user invalidates its sessions and refresh tokens.
+- Immediate pre-deletion blocking is enforced by revoked grants, the access-block port, and the RLS pending check.
+- Supabase's documented admin sign-out requires a user JWT, so no unsupported "revoke by user ID" behavior is claimed.
+
+## 8. Backup retention and restore protection
+
+Supabase documentation checked on 2026-12-13:
+
+- Pro daily backups: 7-day retention.
+- Team: 14 days; Enterprise: up to 30 days.
+- PITR add-on: 7/14/28-day recovery retention and replaces daily backups when enabled.
+- Database backups do not include Storage objects; restoring an old database backup does not restore Storage objects deleted after that backup.
+- Per-customer selective deletion from managed database backups is not documented.
+
+Conclusion:
+
+- A 7-day daily/PITR window is provider-controlled and **not independently verifiable**. The implementation records `provider_expiry_unverified`.
+- Team/Enterprise or PITR retention beyond seven days is **not guaranteed**. The worker moves the request to `requires_attention` and raises a critical alert.
+- Storage object versioning without a version-purge path also prevents a guarantee.
+- The seven-day product requirement was not weakened or redefined.
+
+Restore protection:
+
+- Append-only JSONL ledger stored outside the database being restored.
+- Replay before application traffic or workers start.
+- Reinstall deletion block, revoke access, purge database rows, delete restored Auth user, verify residual data.
+- On failure, the block remains and `restore.deletion_replay_failed` is raised; access is never re-enabled.
+- Local snapshot/restore simulation verifies the customer cannot become active again.
+
+## 9. Physical deletion versus cryptographic erasure
+
+- Physical deletion implemented: Storage API object removal, database row deletion, Auth user deletion.
+- Cryptographic erasure implemented locally: per-customer AES-256-GCM key destruction.
+- Key destruction makes retained ciphertext unreadable. It does **not** physically erase ciphertext from backups or storage copies, and the report does not claim that it does.
+- The crypto primitive is not yet wired into existing plaintext profile/document columns or Storage object bytes.
+
+## 10. Automated test results
+
+Commands and results:
+
+| Command/check | Exit code | Result |
+|---|---:|---|
+| `pnpm verify:workspace` | 0 | Pass |
+| `pnpm typecheck` | 0 | Pass |
+| `pnpm lint` | 0 | Pass |
+| `pnpm test` | 0 | **43 files / 367 tests passed**; scripts `fail 0` |
+| Deletion-focused tests | 0 | **9 files / 67 tests passed** |
+| `pnpm build` | 0 | Pass |
+| `pnpm check:links` | 0 | **42 Markdown files, 0 broken links** |
+| `pnpm check:bundle-secrets` | 0 | Pass |
+| `pnpm check:env-example` | 0 | Pass |
+| `pnpm check:vite-env` | 0 | Pass |
+| `pnpm audit --audit-level high` | 0 | No known vulnerabilities |
+| `pnpm format:check` | 0 | Pass |
+| `git diff --check` | 0 | Pass; CRLF warnings only |
+
+Deletion-focused coverage includes:
+
+- Customer deletion request and duplicate idempotency.
+- Immediate global shop-access revocation before destructive steps.
+- Cross-customer and tenant-mismatch rejection.
+- Storage deletion, nested folders, pagination, partial failure/retry, and absent objects.
+- Worker restart recovery.
+- Auth deletion failure and retry.
+- Deadline breach detection.
+- Backup retention and Storage versioning refusal.
+- Concurrent lease exclusion.
+- Residual-data verification failure.
+- Restore replay and post-restore access blocking.
+- Cryptographic key destruction.
+- Log redaction/no customer identifier or storage-path leakage.
+
+Storage and Auth adapter tests use a mocked `fetch`. They are not real Supabase integration tests.
+
+## 11. Failed, skipped, and unverified checks
+
+- Migration application: **not run**.
+- RLS and deletion SQL test plan: **not run**.
+- SQL syntax/execution validation: **not run** against PostgreSQL.
+- Real Supabase Storage list/delete: **not run**.
+- Real Supabase Auth admin deletion: **not run**.
+- Real managed backup expiry/deletion: **not run**.
+- Real restore from a Supabase backup: **not run**.
+- Real queue delivery: **not run**.
+- Production durable `DeletionStore` adapter: **not implemented/wired**; the worker uses an in-memory durable store in tests.
+- Deletion worker is **not enabled** in the Gate 3 health-only runtime.
+- Document signed-URL issuance is not implemented in this phase. The future signing route must check the deletion-pending block and revoked grants; RLS alone does not cover a service-role signing route.
+- Restore replay is implemented and tested as a function but is not yet wired into a deployment startup gate.
+- Crypto erasure is **not integrated** into existing plaintext data.
+- Cache cleanup is implemented through an injected port; search indexes, AI artifacts, generated exports, webhooks, and application snapshots do not exist yet and are documented as not implemented.
+
+Reason: Docker daemon is unreachable, and `supabase` and `psql` are not installed.
+
+## 12. Known Supabase limitations and remaining blockers
+
+- Supabase managed backups do not support documented per-customer selective deletion.
+- Even a seven-day retention window is provider-controlled and cannot be independently verified by the application.
+- Team/Enterprise or PITR retention beyond seven days cannot satisfy the seven-day physical deletion requirement.
+- Enabling Storage object versioning without a version-purge implementation leaves noncurrent versions or delete markers.
+- A production backup architecture decision is still required: customer-level encryption with externally controlled keys, an independently controlled backup system, or a provider with per-customer deletion.
+- U-07, U-08, U-25, and U-33 remain unresolved.
+- No hosted Supabase, production credentials, real customer data, cloud resources, or paid services were used.
+- No commit or push was performed.
+
+## 13. Seven-day requirement status
+
+**Not guaranteed.**
+
+- Live database, Auth, and Storage deletion is implemented locally and tested with synthetic adapters.
+- Managed backup physical deletion is **conditional at best** with a seven-day provider window and **not guaranteed** with longer retention.
+- The implementation refuses to claim completion when retention exceeds seven days or when Storage versioning may retain versions.
+- Cryptographic erasure is available as a primitive but is not integrated into production data, so it cannot yet be presented as the compliance mechanism.
+
+## 14. Exact next recommended task
+
+Run the four migrations and `supabase/tests/customer_deletion_lifecycle_rls.sql` against a disposable local PostgreSQL/Supabase database. Then run the real Storage and Auth adapters against a disposable local Supabase stack with synthetic objects and users. Record actual results. After that, resolve the managed-backup architecture before claiming seven-day deletion compliance.
+
+## 15. `answer.md` verification
+
+This section was appended to `answer.md` without rewriting prior content. The heading and report are verified after the append.
