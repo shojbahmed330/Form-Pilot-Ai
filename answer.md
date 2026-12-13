@@ -2011,3 +2011,93 @@ Live deletion and restore blocking are tested. Managed backup copies remain prov
 ## 10. Next product task
 
 Stop infrastructure expansion. Proceed to the main Form-Pilot-Ai product features, starting with the customer portal identity/profile flow and document upload/vault workflow. Treat the deferred items above as documented limitations, not blockers to starting product work.
+
+---
+
+# Local-to-GitHub Main Synchronization Report
+
+**Synchronization date/time:** 2026-12-14T00:19:00+06:00
+
+**Branch:** `main`
+
+## 1. Before synchronization
+
+- Previous local commit: `484930542c0c5a0b4655c861f952d8e9a3d7fad2`
+- Previous `origin/main`: `484930542c0c5a0b4655c861f952d8e9a3d7fad2`
+- Local and remote histories matched; no remote-only commits.
+- Working tree contained 28 modified tracked files and 87 untracked project files.
+- No staged files.
+- No `.env` file; only `.env.example`.
+- Ignored and excluded: `node_modules/`, `dist/`, `.vite/`, `coverage/`, `supabase/.branches/`, `supabase/.temp/`, logs, and machine-specific IDE folders.
+
+## 2. Synchronization result
+
+- Created synchronization commit: `2d6d6edd9b39b4820f89ded2b1660b0b901c9d80`
+- Commit message: `chore: sync local FormPilot implementation`
+- Files in synchronization commit: **87 added, 28 modified, 0 deleted**
+- Push: `4849305..2d6d6ed main -> main`
+- Remote verification: `origin/main = 2d6d6edd9b39b4820f89ded2b1660b0b901c9d80`
+- No merge conflicts; fast-forward push.
+- No force-push, reset, clean, or history rewrite.
+
+This report is a subsequent report-only commit containing `answer.md`. Its exact SHA is the repository `HEAD` after that commit and is recorded in the final synchronization response.
+
+## 3. Validation results
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm test` | **400 passed, 7 skipped** |
+| `pnpm build` | Pass |
+| `pnpm format:check` | Pass |
+| `pnpm check:links` | 44 Markdown files, 0 broken |
+| `pnpm check:env-example` | Pass |
+| `pnpm check:vite-env` | Pass |
+| `pnpm check:bundle-secrets` | Pass |
+| `pnpm audit --audit-level high` | No known vulnerabilities |
+| `git diff --check` | Pass |
+
+Skipped tests are local Supabase integration tests that require local service environment variables; they are not reported as passed.
+
+## 4. Included work
+
+The synchronization includes:
+
+- Gate 5A shared customer-domain contracts.
+- Customer identity/profile schema and RLS migrations.
+- Customer deletion lifecycle, worker runtime, restore gate, and tests.
+- Local environment and backup/encryption documentation.
+- Phase 3 customer portal foundation files:
+  - Supabase Auth provider and session state.
+  - Login, registration, and password-reset pages.
+  - Portal layout, form controls, alerts, and validation helpers.
+  - Customer profile API, avatar upload boundary, and dashboard/profile data access.
+  - Customer portal migration, Auth trigger, profile-save RPC, avatar bucket, RLS test plan.
+- Shared package build/export updates and the public anon-key bundle-check refinement.
+
+## 5. Known incomplete work
+
+The Phase 3 customer portal is **not fully wired**:
+
+- `App.tsx` still renders the foundation shell and does not yet route `/portal` to the new portal pages.
+- Dashboard, profile, and document pages are not yet implemented.
+- The portal has not been verified in a browser with live local credentials.
+- The customer portal feature is therefore **WIP**, not complete or production-ready.
+
+This work was preserved and pushed because it is legitimate local work; it is not claimed as a finished feature.
+
+## 6. Intentionally excluded files
+
+- `node_modules/` and workspace dependency folders.
+- `dist/` build output.
+- `.vite/`, `coverage/`, logs, and generated caches.
+- `supabase/.branches/` and `supabase/.temp/` local metadata.
+- Any `.env` file (none existed).
+- IDE and machine-specific files.
+
+## 7. Final status
+
+- The synchronized project code is on `origin/main` at `2d6d6ed`.
+- The report-only commit follows immediately and contains only `answer.md`.
+- No real credentials, service-role keys, tokens, or customer data were committed.
