@@ -1,276 +1,393 @@
-import { useEffect, useState } from "react";
+import { ActivityFeed, type ActivityFeedItem } from "../components/ActivityFeed";
 import { EmptyState } from "../components/EmptyState";
 import { Link } from "../components/Link";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
-import { PortalIcon, type PortalIconName } from "../components/PortalIcon";
+import { PortalIcon } from "../components/PortalIcon";
 import { PortalPageContainer } from "../components/PortalPageContainer";
+import { PortalSectionHeader } from "../components/PortalSectionHeader";
+import { QuickActionCard } from "../components/QuickActionCard";
 import { StatCard } from "../components/StatCard";
 import { portalNavItems } from "../navigation";
 
-const quickLinks: Array<{
-  href: string;
-  label: string;
-  description: string;
-  icon: PortalIconName;
-}> = [
+const stats = [
   {
-    href: "/portal/profile",
-    label: "My Profile",
-    description: "Keep your personal details ready for applications.",
-    icon: "profile",
+    label: "Total applications",
+    value: "6",
+    hint: "Across all application workspaces",
+    icon: "applications",
+    accent: "blue",
   },
   {
-    href: "/portal/documents",
-    label: "My Documents",
-    description: "A secure home for reusable identity documents.",
+    label: "Active applications",
+    value: "2",
+    hint: "Currently in progress",
+    icon: "clock",
+    accent: "amber",
+  },
+  {
+    label: "Completed applications",
+    value: "4",
+    hint: "Finished application workspaces",
+    icon: "checkCircle",
+    accent: "emerald",
+  },
+  {
+    label: "Total documents",
+    value: "5",
+    hint: "Files stored in the document vault",
     icon: "documents",
+    accent: "cyan",
   },
+] as const;
+
+const quickActions = [
   {
     href: "/portal/applications",
-    label: "Applications",
-    description: "Follow applications prepared on your behalf.",
+    title: "View applications",
+    description: "See application workspaces and their progress.",
     icon: "applications",
   },
   {
+    href: "/portal/documents",
+    title: "View documents",
+    description: "Open your secure document vault.",
+    icon: "documents",
+  },
+  {
+    href: "/portal/profile",
+    title: "Complete profile",
+    description: "Add the personal details applications need.",
+    icon: "profile",
+  },
+  {
     href: "/portal/activity",
-    label: "Activity",
+    title: "View activity",
     description: "Review account and application events.",
     icon: "activity",
   },
+] as const;
+
+const workspaceStatus = [
+  { label: "Profile", value: "Not started", tone: "amber" },
+  { label: "Documents", value: "Not connected", tone: "slate" },
+  { label: "Applications", value: "Not connected", tone: "slate" },
+] as const;
+
+const activityItems: readonly ActivityFeedItem[] = [
+  {
+    id: "application-workspace",
+    icon: "applications",
+    title: "Application workspace created",
+    description: "A sample event showing where a new application workspace will appear.",
+    badge: "Sample",
+  },
+  {
+    id: "profile-checklist",
+    icon: "profile",
+    title: "Profile details awaiting completion",
+    description: "A sample reminder showing where profile tasks will appear.",
+    badge: "Sample",
+  },
+  {
+    id: "document-vault",
+    icon: "documents",
+    title: "Document vault not populated",
+    description: "A sample event showing where document activity will appear.",
+    badge: "Sample",
+  },
 ];
 
-export function OverviewPage() {
-  const [ready, setReady] = useState(false);
+const gettingStartedSteps = [
+  {
+    href: "/portal/profile",
+    title: "Review your profile",
+    description: "Check the personal details applications will use.",
+  },
+  {
+    href: "/portal/documents",
+    title: "Explore documents",
+    description: "See where reusable identity files will live.",
+  },
+  {
+    href: "/portal/applications",
+    title: "Check applications",
+    description: "Preview the application workspace.",
+  },
+] as const;
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setReady(true), 180);
-    return () => window.clearTimeout(timer);
-  }, []);
+const actionLinkClass =
+  "inline-flex min-h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100";
 
-  if (!ready) {
-    return (
-      <div className="portal-page-enter space-y-5 sm:space-y-6">
-        <LoadingSkeletonCard label="Loading portal overview" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <LoadingSkeletonCard />
-          <LoadingSkeletonCard />
-          <LoadingSkeletonCard />
-          <LoadingSkeletonCard />
-        </div>
-        <LoadingSkeletonCard label="Loading overview sections" />
+function DemoBadge() {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+      Demo data
+    </span>
+  );
+}
+
+export function OverviewSkeleton() {
+  return (
+    <div className="portal-page-enter space-y-5 sm:space-y-6">
+      <LoadingSkeletonCard label="Loading dashboard welcome" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <LoadingSkeletonCard key={index} label="Loading dashboard statistics" />
+        ))}
       </div>
-    );
-  }
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <LoadingSkeletonCard key={index} label="Loading quick actions" />
+        ))}
+      </div>
+      <div className="grid gap-5 md:grid-cols-2">
+        <LoadingSkeletonCard label="Loading applications overview" />
+        <LoadingSkeletonCard label="Loading documents overview" />
+      </div>
+    </div>
+  );
+}
 
+export function OverviewPage() {
   return (
     <PortalPageContainer
       eyebrow="Customer workspace"
       title="Overview"
       description="A clear starting point for your profile, documents, and applications."
     >
-      <section className="portal-card-enter relative overflow-hidden rounded-2xl bg-navy-900 p-6 text-white shadow-[0_24px_60px_-32px_rgba(15,23,42,0.75)] sm:p-8">
+      <section className="portal-card-enter relative overflow-hidden rounded-2xl bg-navy-900 text-white shadow-[0_24px_60px_-32px_rgba(15,23,42,0.75)]">
         <div
           aria-hidden="true"
-          className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-blue-500/25 blur-3xl"
+          className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-blue-500/25 blur-3xl"
         />
         <div
           aria-hidden="true"
-          className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-cyan-400/10 blur-3xl"
+          className="absolute -bottom-28 left-1/4 h-56 w-56 rounded-full bg-cyan-400/10 blur-3xl"
         />
-        <div className="relative max-w-2xl">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-cyan-100">
-            <PortalIcon name="sparkles" className="h-3.5 w-3.5" />
-            UI preview
-          </span>
-          <h2 className="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">
-            Welcome to your customer portal
-          </h2>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300 sm:text-base sm:leading-7">
-            Your personalized account overview will appear here once authentication and customer
-            data are connected. This shell is ready for the next Phase 3 features.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <Link
-              href="/portal/profile"
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-navy-900 transition hover:bg-cyan-50"
-            >
-              Explore profile area
-              <PortalIcon name="arrowRight" className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/portal/documents"
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
-            >
-              View documents area
-            </Link>
+        <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-cyan-100">
+              <PortalIcon name="sparkles" className="h-3.5 w-3.5" />
+              Your workspace
+            </span>
+            <h2 className="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">
+              Welcome back!
+            </h2>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300 sm:text-base sm:leading-7">
+              This is your personal workspace for keeping profile details, documents, and
+              applications in one place.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-slate-400">
+              Account data will appear here once authentication is connected.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Link
+                href="/portal/profile"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-navy-900 transition hover:bg-cyan-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200/60"
+              >
+                Complete your profile
+                <PortalIcon name="arrowRight" className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/portal/documents"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
+              >
+                View documents
+              </Link>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-300">
+                Workspace status
+              </p>
+              <PortalIcon name="lock" className="h-4 w-4 text-slate-400" />
+            </div>
+            <dl className="mt-4 space-y-3">
+              {workspaceStatus.map((row) => (
+                <div key={row.label} className="flex items-center justify-between gap-3">
+                  <dt className="text-sm text-slate-300">{row.label}</dt>
+                  <dd className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-200">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        row.tone === "amber" ? "bg-amber-400" : "bg-slate-400"
+                      }`}
+                    />
+                    {row.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-4 text-[11px] leading-5 text-slate-400">
+              Preview only. No account data is connected.
+            </p>
           </div>
         </div>
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="portal-card-enter" style={{ animationDelay: "40ms" }}>
-          <StatCard
-            label="Account status"
-            value="Not connected"
-            hint="Authentication will be enabled later."
-          />
-        </div>
-        <div className="portal-card-enter" style={{ animationDelay: "80ms" }}>
-          <StatCard
-            label="Profile completion"
-            value="—"
-            hint="Profile data is not connected yet."
-          />
-        </div>
-        <div className="portal-card-enter" style={{ animationDelay: "120ms" }}>
-          <StatCard label="Documents" value="—" hint="The Document Vault is a later task." />
-        </div>
-        <div className="portal-card-enter" style={{ animationDelay: "160ms" }}>
-          <StatCard label="Applications" value="—" hint="Application data is not connected yet." />
-        </div>
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-        <PortalCard
-          title="Profile completion"
-          description="A visual guide for the details that will strengthen your applications."
-          className="portal-card-enter"
-        >
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <p className="text-3xl font-semibold tracking-tight text-slate-950">0%</p>
-              <p className="mt-1 text-sm text-slate-500">Waiting for account data</p>
-            </div>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">
-              Not started
-            </span>
-          </div>
-          <div
-            className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"
-            role="progressbar"
-            aria-label="Profile completion"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={0}
-          >
-            <div className="h-full w-0 rounded-full bg-blue-600" />
-          </div>
-          <ul className="mt-5 space-y-3">
-            {["Personal details", "Contact information", "Profile photo"].map((item) => (
-              <li key={item} className="flex items-center justify-between gap-3 text-sm">
-                <span className="flex items-center gap-2 text-slate-600">
-                  <span className="grid h-5 w-5 place-items-center rounded-full border border-slate-200 bg-slate-50 text-slate-400">
-                    <PortalIcon name="lock" className="h-3 w-3" />
-                  </span>
-                  {item}
-                </span>
-                <span className="text-xs font-medium text-slate-400">Waiting</span>
-              </li>
-            ))}
-          </ul>
-        </PortalCard>
-
-        <PortalCard
-          title="Account status"
-          description="Your access and account state will be shown here."
-          className="portal-card-enter"
-          tone="muted"
-        >
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-amber-400" />
-              <p className="text-sm font-semibold text-slate-800">Not connected</p>
-            </div>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              Sign-in, session state, and account status will be connected in a later Phase 3 task.
-              No customer information is displayed here yet.
-            </p>
-          </div>
-        </PortalCard>
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-2">
-        <PortalCard title="Documents" description="Reusable files for your applications.">
-          <EmptyState
-            icon="documents"
-            title="No document data connected"
-            description="Your secure Document Vault will be added in a later task. Counts and files are intentionally not simulated."
-            compact
-          />
-        </PortalCard>
-        <PortalCard title="Applications" description="Applications prepared on your behalf.">
-          <EmptyState
-            icon="applications"
-            title="No application data connected"
-            description="Application summaries will appear here after the application workflow is implemented."
-            compact
-          />
-        </PortalCard>
-      </div>
-
-      <PortalCard
-        title="Recent activity"
-        description="Account and application events will be listed here."
-        action={
-          <Link
-            href="/portal/activity"
-            className="text-xs font-semibold text-blue-700 underline-offset-4 hover:underline"
-          >
-            View activity
-          </Link>
-        }
-      >
-        <EmptyState
-          icon="activity"
-          title="No activity to show"
-          description="There are no live account events in this UI shell. Activity will appear after authentication and application workflows are connected."
+      <section aria-labelledby="workspace-stats-heading">
+        <PortalSectionHeader
+          id="workspace-stats-heading"
+          title="Workspace at a glance"
+          description="A preview of the summary cards your connected account will use."
+          action={<DemoBadge />}
         />
-      </PortalCard>
-
-      <section aria-labelledby="quick-navigation-heading">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 id="quick-navigation-heading" className="text-base font-semibold text-slate-900">
-              Quick navigation
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">Jump to a portal area.</p>
-          </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+          {stats.map((stat, index) => (
+            <div
+              key={stat.label}
+              className="portal-card-enter h-full"
+              style={{ animationDelay: `${index * 40}ms` }}
+            >
+              <StatCard
+                label={stat.label}
+                value={stat.value}
+                hint={stat.hint}
+                icon={stat.icon}
+                accent={stat.accent}
+                badge="Sample"
+              />
+            </div>
+          ))}
         </div>
+        <p className="mt-3 text-xs leading-5 text-slate-400">
+          Illustrative values only. Live counts appear after your account is connected.
+        </p>
+      </section>
+
+      <section aria-labelledby="quick-actions-heading">
+        <PortalSectionHeader
+          id="quick-actions-heading"
+          title="Quick actions"
+          description="Jump straight to the areas you will use most."
+        />
         <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {quickLinks.map((link, index) => {
-            const item = portalNavItems.find((candidate) => candidate.href === link.href);
+          {quickActions.map((action, index) => {
+            const navItem = portalNavItems.find((candidate) => candidate.href === action.href);
 
             return (
-              <Link
-                key={link.href}
-                href={link.href}
-                className="portal-card-enter group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_18px_40px_-24px_rgba(37,99,235,0.45)]"
+              <div
+                key={action.href}
+                className="portal-card-enter h-full"
                 style={{ animationDelay: `${index * 40}ms` }}
               >
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-700 transition group-hover:bg-blue-100">
-                  <PortalIcon name={link.icon} className="h-5 w-5" />
-                </span>
-                <span className="mt-4 flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-slate-900">{link.label}</span>
-                  <PortalIcon
-                    name="arrowRight"
-                    className="h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600"
-                  />
-                </span>
-                <span className="mt-1 block text-xs leading-5 text-slate-500">
-                  {link.description}
-                </span>
-                {item?.comingSoon === true ? (
-                  <span className="mt-3 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                    Coming soon
-                  </span>
-                ) : null}
-              </Link>
+                <QuickActionCard
+                  href={action.href}
+                  title={action.title}
+                  description={action.description}
+                  icon={action.icon}
+                  comingSoon={navItem?.comingSoon === true}
+                />
+              </div>
             );
           })}
         </div>
       </section>
+
+      <div className="grid gap-5 md:grid-cols-2">
+        <PortalCard
+          title="Applications"
+          description="Applications prepared on your behalf will appear here."
+          className="portal-card-enter"
+        >
+          <EmptyState
+            icon="applications"
+            title="No applications connected yet"
+            description="Your application workspace is ready for the next Phase 3 task. No application records are simulated in this section."
+            compact
+            action={
+              <Link href="/portal/applications" className={actionLinkClass}>
+                View applications
+                <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+              </Link>
+            }
+          />
+        </PortalCard>
+
+        <PortalCard
+          title="Documents"
+          description="Reusable files for your applications will appear here."
+          className="portal-card-enter"
+        >
+          <EmptyState
+            icon="documents"
+            title="No documents connected yet"
+            description="Your secure Document Vault will be added in a later task. No files or counts are simulated in this section."
+            compact
+            action={
+              <Link href="/portal/documents" className={actionLinkClass}>
+                View documents
+                <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+              </Link>
+            }
+          />
+        </PortalCard>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
+        <PortalCard
+          title="Recent activity"
+          description="A preview of how account and application updates will appear."
+          className="portal-card-enter"
+          action={
+            <Link
+              href="/portal/activity"
+              className="text-xs font-semibold text-blue-700 underline-offset-4 transition hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
+            >
+              View activity
+            </Link>
+          }
+        >
+          <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-3 text-xs leading-5 text-blue-900">
+            <PortalIcon name="sparkles" className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+            <p>
+              <span className="font-semibold">Demo preview.</span> These sample events show the
+              activity layout; no real account events are recorded yet.
+            </p>
+          </div>
+          <div className="mt-4">
+            <ActivityFeed items={activityItems} />
+          </div>
+        </PortalCard>
+
+        <PortalCard
+          title="Getting started"
+          description="Three short steps to prepare your workspace."
+          className="portal-card-enter"
+          tone="muted"
+        >
+          <ol className="space-y-1">
+            {gettingStartedSteps.map((step, index) => (
+              <li key={step.href}>
+                <Link
+                  href={step.href}
+                  className="group flex items-start gap-3 rounded-xl px-2 py-2.5 transition hover:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
+                >
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-slate-200 bg-white text-xs font-semibold text-slate-600 transition group-hover:border-blue-200 group-hover:text-blue-700">
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2 text-sm font-semibold text-slate-800">
+                      {step.title}
+                      <PortalIcon
+                        name="arrowRight"
+                        className="h-3.5 w-3.5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600"
+                      />
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+                      {step.description}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </PortalCard>
+      </div>
     </PortalPageContainer>
   );
 }

@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { PortalApp } from "./PortalApp";
+import { OverviewSkeleton } from "./pages/OverviewPage";
 
 describe("PortalApp", () => {
-  it("renders the overview shell with honest empty states", async () => {
+  it("renders the dashboard shell with honest empty states", async () => {
     render(<PortalApp pathname="/portal" />);
 
     expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument();
@@ -20,10 +21,79 @@ describe("PortalApp", () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
 
-    expect(screen.getByText("No activity to show")).toBeInTheDocument();
-    expect(screen.getByText("No document data connected")).toBeInTheDocument();
-    expect(screen.getByText("No application data connected")).toBeInTheDocument();
+    expect(screen.getByText("No applications connected yet")).toBeInTheDocument();
+    expect(screen.getByText("No documents connected yet")).toBeInTheDocument();
+    expect(screen.getByText(/no real account events are recorded yet/i)).toBeInTheDocument();
     expect(screen.getByText(/no live account data is displayed/i)).toBeInTheDocument();
+  });
+
+  it("labels dashboard statistics as demo data", async () => {
+    render(<PortalApp pathname="/portal" />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Workspace at a glance" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Demo data")).toBeInTheDocument();
+    expect(screen.getAllByText("Sample")).toHaveLength(7);
+
+    const statsSection = screen.getByRole("region", { name: "Workspace at a glance" });
+
+    for (const label of [
+      "Total applications",
+      "Active applications",
+      "Completed applications",
+      "Total documents",
+    ]) {
+      expect(within(statsSection).getByText(label)).toBeInTheDocument();
+    }
+
+    expect(within(statsSection).getByText("6")).toBeInTheDocument();
+    expect(within(statsSection).getByText("2")).toBeInTheDocument();
+    expect(within(statsSection).getByText("4")).toBeInTheDocument();
+    expect(within(statsSection).getByText("5")).toBeInTheDocument();
+    expect(screen.getByText(/illustrative values only/i)).toBeInTheDocument();
+  });
+
+  it("links quick actions to existing portal destinations", async () => {
+    render(<PortalApp pathname="/portal" />);
+
+    await screen.findByRole("heading", { name: "Quick actions" });
+
+    expect(
+      screen.getByRole("link", { name: /See application workspaces and their progress/i }),
+    ).toHaveAttribute("href", "/portal/applications");
+    expect(screen.getByRole("link", { name: /Open your secure document vault/i })).toHaveAttribute(
+      "href",
+      "/portal/documents",
+    );
+    expect(
+      screen.getByRole("link", { name: /Add the personal details applications need/i }),
+    ).toHaveAttribute("href", "/portal/profile");
+    expect(
+      screen.getByRole("link", { name: /Review account and application events/i }),
+    ).toHaveAttribute("href", "/portal/activity");
+  });
+
+  it("shows a labeled activity preview and getting started steps", async () => {
+    render(<PortalApp pathname="/portal" />);
+
+    expect(await screen.findByRole("heading", { name: "Recent activity" })).toBeInTheDocument();
+    expect(screen.getByText("Application workspace created")).toBeInTheDocument();
+    expect(screen.getByText("Profile details awaiting completion")).toBeInTheDocument();
+    expect(screen.getByText("Document vault not populated")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Getting started" })).toBeInTheDocument();
+    expect(screen.getByText("Review your profile")).toBeInTheDocument();
+    expect(screen.getByText("Explore documents")).toBeInTheDocument();
+    expect(screen.getByText("Check applications")).toBeInTheDocument();
+    expect(document.querySelectorAll("time")).toHaveLength(0);
+  });
+
+  it("exposes a dashboard loading skeleton for future data fetching", () => {
+    render(<OverviewSkeleton />);
+
+    expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+    expect(screen.getByText("Loading dashboard welcome")).toBeInTheDocument();
+    expect(screen.getByText("Loading applications overview")).toBeInTheDocument();
   });
 
   it("marks unfinished destinations as coming soon instead of faking data", async () => {

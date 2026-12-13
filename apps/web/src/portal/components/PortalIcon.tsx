@@ -15,6 +15,8 @@ export type PortalIconName =
   | "arrowRight"
   | "lock"
   | "user"
+  | "clock"
+  | "checkCircle"
   | "sparkles";
 
 type PortalIconProps = SVGProps<SVGSVGElement> & {
@@ -115,6 +117,18 @@ const paths: Record<PortalIconName, ReactNode> = {
     <>
       <circle cx="12" cy="8" r="3.5" />
       <path d="M5 20c.7-3.4 3.3-5.2 7-5.2s6.3 1.8 7 5.2" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  checkCircle: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.5 12.2 2.4 2.4 4.6-4.9" />
     </>
   ),
   sparkles: (
