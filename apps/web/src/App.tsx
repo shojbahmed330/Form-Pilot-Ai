@@ -1,11 +1,14 @@
 import { appEnv } from "./config/env";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { usePathname } from "./lib/navigate";
 import { PortalApp } from "./portal/PortalApp";
+
+const publicPortalPaths = new Set(["/portal/login", "/portal/register", "/portal/forgot-password"]);
 
 const foundationItems = [
   { label: "Web shell", value: "Ready", state: "ready" },
   { label: "Customer portal UI", value: "Shell ready", state: "ready" },
-  { label: "Authentication", value: "Later task", state: "pending" },
+  { label: "Authentication", value: "Session foundation", state: "ready" },
   { label: "API foundation", value: "Foundation only", state: "pending" },
 ] as const;
 
@@ -66,7 +69,17 @@ export default function App({ pathname }: AppProps = {}) {
   }
 
   if (currentPathname.startsWith("/portal")) {
-    return <PortalApp pathname={currentPathname} />;
+    const normalizedPortalPath = currentPathname.replace(/\/+$/, "") || "/portal";
+
+    if (publicPortalPaths.has(normalizedPortalPath)) {
+      return <PortalApp pathname={currentPathname} />;
+    }
+
+    return (
+      <ProtectedRoute returnTo={currentPathname}>
+        <PortalApp pathname={currentPathname} />
+      </ProtectedRoute>
+    );
   }
 
   return (
@@ -104,7 +117,7 @@ export default function App({ pathname }: AppProps = {}) {
             Foundation status
           </h2>
           <p className="mt-2 text-sm text-slate-600">
-            This page is a development shell only. It does not authenticate users or process data.
+            This page is a development shell only. Portal session handling is separate.
           </p>
           <ul className="mt-6 divide-y divide-slate-200" aria-label="Gate 1 foundation status">
             {foundationItems.map((item) => (
@@ -141,8 +154,8 @@ export default function App({ pathname }: AppProps = {}) {
             </div>
           </dl>
           <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-            Gate 1 only. No authentication, product workflow, database, AI, automation, or external
-            submission is available.
+            Gate 1 only. No sign-in UI, product workflow, database, AI, automation, or external
+            submission is available from this page.
           </p>
         </aside>
       </main>

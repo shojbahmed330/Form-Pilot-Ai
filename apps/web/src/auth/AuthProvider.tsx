@@ -1,51 +1,114 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { AuthContext, type AuthContextValue, type AuthResult } from "./context";
+import { AuthContext, type AuthContextValue, type AuthResult, type AuthStatus } from "./context";
 
 type AuthProviderProps = {
   children: ReactNode;
 };
 
+const SESSION_ERROR = "We could not verify your session. Check your connection and try again.";
+
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
   const configured = supabase !== null;
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(configured);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (supabase === null) {
       setLoading(false);
+      setError(null);
       return;
     }
 
     let active = true;
+    let eventSeen = false;
+    let subscription: { unsubscribe: () => void } | null = null;
+
+    setLoading(true);
+    setError(null);
+
+    const applySession = (nextSession: Session | null) => {
+      if (!active) return;
+
+      setSession(nextSession);
+      setLoading(false);
+      setError(null);
+    };
+
+    try {
+      const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+        if (!active) return;
+
+        eventSeen = true;
+
+        if (event === "SIGNED_OUT") {
+          applySession(null);
+          return;
+        }
+
+        applySession(nextSession);
+      });
+
+      subscription = data.subscription;
+    } catch {
+      setError(SESSION_ERROR);
+      setLoading(false);
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      if (!active || eventSeen) return;
+
+      setError(SESSION_ERROR);
+      setLoading(false);
+    }, 10000);
 
     supabase.auth
       .getSession()
-      .then(({ data }) => {
-        if (active) {
-          setSession(data.session);
+      .then(({ data: sessionData, error: sessionError }) => {
+        if (!active || eventSeen) return;
+
+        if (sessionError) {
+          setError(friendlySessionError(sessionError.message));
           setLoading(false);
+          return;
         }
+
+        applySession(sessionData.session);
       })
       .catch(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+        if (!active || eventSeen) return;
 
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) {
-        setSession(nextSession);
+        setError(SESSION_ERROR);
         setLoading(false);
-      }
-    });
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+      });
 
     return () => {
       active = false;
-      data.subscription.unsubscribe();
+      window.clearTimeout(timeoutId);
+      subscription?.unsubscribe();
     };
+  }, [attempt]);
+
+  const retryInitialization = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setAttempt((current) => current + 1);
   }, []);
+
+  const status: AuthStatus = loading
+    ? "initializing"
+    : error !== null
+      ? "error"
+      : session !== null
+        ? "authenticated"
+        : "unauthenticated";
 
   const value = useMemo<AuthContextValue>(() => {
     const unavailable: AuthResult = {
@@ -55,19 +118,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return {
       configured,
       loading,
+      status,
+      error,
       session,
       user: session?.user ?? null,
       async signIn(email, password) {
         if (supabase === null) return unavailable;
 
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
 
-        return error ? { error: friendlyAuthError(error.message) } : {};
+        return signInError ? { error: friendlyAuthError(signInError.message) } : {};
       },
       async signUp({ email, password, fullName }) {
         if (supabase === null) return unavailable;
 
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
           options: {
@@ -78,7 +146,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           },
         });
 
-        if (error) return { error: friendlyAuthError(error.message) };
+        if (signUpError) return { error: friendlyAuthError(signUpError.message) };
 
         if (data.session === null) {
           return {
@@ -90,50 +158,77 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return {};
       },
       async signOut() {
-        if (supabase === null) return;
-        await supabase.auth.signOut();
+        if (supabase === null) return unavailable;
+
+        const { error: signOutError } = await supabase.auth.signOut();
+
+        if (signOutError) {
+          return { error: friendlyAuthError(signOutError.message) };
+        }
+
+        setSession(null);
+        return {};
       },
       async resetPassword(email) {
         if (supabase === null) return unavailable;
 
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${window.location.origin}/portal/login`,
         });
 
-        return error
-          ? { error: friendlyAuthError(error.message) }
+        return resetError
+          ? { error: friendlyAuthError(resetError.message) }
           : { message: "If that email exists, a password reset link has been sent." };
       },
       async updateEmail(email) {
         if (supabase === null) return unavailable;
 
-        const { error } = await supabase.auth.updateUser(
+        const { error: updateError } = await supabase.auth.updateUser(
           { email },
           { emailRedirectTo: `${window.location.origin}/portal/login` },
         );
 
-        return error
-          ? { error: friendlyAuthError(error.message) }
+        return updateError
+          ? { error: friendlyAuthError(updateError.message) }
           : { message: "Check your inbox to confirm the new email address." };
       },
       async updatePassword(password) {
         if (supabase === null) return unavailable;
 
-        const { error } = await supabase.auth.updateUser({ password });
+        const { error: updateError } = await supabase.auth.updateUser({ password });
 
-        return error
-          ? { error: friendlyAuthError(error.message) }
+        return updateError
+          ? { error: friendlyAuthError(updateError.message) }
           : { message: "Your password has been updated." };
       },
       async refreshSession() {
-        if (supabase === null) return;
-        const { data } = await supabase.auth.getSession();
+        if (supabase === null) return unavailable;
+
+        const { data, error: refreshError } = await supabase.auth.refreshSession();
+
+        if (refreshError) {
+          setSession(null);
+          return { error: friendlySessionError(refreshError.message) };
+        }
+
         setSession(data.session);
+        return {};
       },
+      retryInitialization,
     };
-  }, [configured, loading, session]);
+  }, [configured, error, loading, retryInitialization, session, status]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function friendlySessionError(message: string): string {
+  const normalized = message.toLowerCase();
+
+  if (normalized.includes("network") || normalized.includes("fetch")) {
+    return "We could not reach the authentication service. Check your connection and try again.";
+  }
+
+  return SESSION_ERROR;
 }
 
 function friendlyAuthError(message: string): string {

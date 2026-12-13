@@ -1,10 +1,19 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "./App";
+import { AuthProvider } from "./auth/AuthProvider";
+
+function renderApp(props: { pathname?: string } = {}) {
+  return render(
+    <AuthProvider>
+      <App {...props} />
+    </AuthProvider>,
+  );
+}
 
 describe("App", () => {
   it("renders the Gate 1 foundation shell", () => {
-    render(<App />);
+    renderApp();
 
     expect(screen.getByRole("heading", { name: /FormPilot AI/i })).toBeInTheDocument();
     expect(screen.getByText(/Repository & toolchain foundation/i)).toBeInTheDocument();
@@ -14,7 +23,7 @@ describe("App", () => {
   });
 
   it("does not expose product or authorization UI", () => {
-    render(<App />);
+    renderApp();
 
     expect(screen.queryByRole("button", { name: /sign in/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /submit/i })).not.toBeInTheDocument();
@@ -22,19 +31,31 @@ describe("App", () => {
   });
 
   it("renders the staff placeholder and the customer portal shell", async () => {
-    const { rerender } = render(<App pathname="/app" />);
+    const { rerender } = renderApp({ pathname: "/app" });
     expect(
       screen.getByRole("heading", { name: /staff application placeholder/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/not implemented in Gate 1/i)).toBeInTheDocument();
 
-    rerender(<App pathname="/portal" />);
+    rerender(
+      <AuthProvider>
+        <App pathname="/portal" />
+      </AuthProvider>,
+    );
     expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /customer portal/i })).toBeInTheDocument();
+    expect(screen.getByText(/Preview mode/i)).toBeInTheDocument();
+  });
+
+  it("keeps the customer sign-in route public", () => {
+    renderApp({ pathname: "/portal/login" });
+
+    expect(screen.getByRole("heading", { name: "Account access", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/Preview mode/i)).not.toBeInTheDocument();
   });
 
   it("renders the health status", () => {
-    render(<App pathname="/health" />);
+    renderApp({ pathname: "/health" });
     expect(screen.getByRole("heading", { name: "ok" })).toBeInTheDocument();
   });
 });
