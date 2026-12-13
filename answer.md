@@ -2768,3 +2768,246 @@ Task 04 was not started. Authentication, registration, password recovery, Supaba
 - Branch: `main`
 - HEAD: `2c490e7ae6496fc407f6a9d27e05d8b6d7e162ac`
 - The changes described above remain uncommitted working-tree changes.
+
+---
+
+# Phase 3 — Task 04: Customer Portal My Documents UI Execution Report
+
+**Date/time:** 2026-12-14T02:15:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `28ef72a3f8b7e7f09f1de814c3e468e9816a7030`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Task objective
+
+Replace the `/portal/documents` coming-soon placeholder with a premium, customer-scoped My Documents page: an honest document overview, organizational categories, a polished empty document list, a disabled upload preview, guidance, and privacy boundaries. No uploads, storage, database, API, or backend work was added.
+
+## 2. Existing repository inspection
+
+- Confirmed clean starting Git status on `main` at `28ef72a`, matching `origin/main`.
+- Inspected `answer.md`, `App.tsx`, `PortalApp.tsx`, `navigation.ts`, `OverviewPage.tsx`, `ProfilePage.tsx`, and `ComingSoonPage.tsx`.
+- Inspected the existing portal layout, header, sidebar, cards, section headers, buttons, icons, empty state, text fields, stat cards, and tests.
+- Confirmed `/portal/documents` previously rendered `ComingSoonPage` and that the navigation item was marked `comingSoon: true`.
+- Checked document-related documentation. `docs/phase-0/unresolved-decisions.md` (U-19) still lists file types and size limits as unresolved; planned formats are PDF/JPEG/PNG. The page therefore does not claim final formats or size limits.
+
+## 3. Existing components reused
+
+- `PortalLayout`, `PortalHeader`, `PortalSidebar`, and the existing `/portal/*` navigation.
+- `PortalPageContainer` for the page header and customer-only indicator.
+- `PortalSectionHeader` for document overview and category sections.
+- `PortalCard` for document list, upload preview, guidance, and privacy.
+- `StatCard` for the four document overview cards.
+- `PortalIcon`, including new folder, upload, and graduation-cap icons.
+- Existing Tailwind tokens, card shadows, borders, spacing, and reduced-motion behavior.
+
+## 4. Documents page implementation
+
+- Route `/portal/documents` now renders `DocumentsPage` instead of the placeholder.
+- Page header: “My Documents” with the required description and a “Customer-only workspace” lock indicator.
+- Navy document-workspace strip with a document icon, short context, and “Preview only” badge.
+- Honest overview, categories, empty document list, disabled upload preview, guidance, and privacy sections.
+- No business names, revenue, staff controls, or business-management functionality.
+
+## 5. Document categories
+
+Five organizational categories are rendered as consistent cards:
+
+1. Identity & Personal Documents
+2. Education Documents
+3. Employment Documents
+4. Address & Residence Documents
+5. Other Supporting Documents
+
+Each card has an icon, title, description, two examples, a “Not connected” availability badge, and a note that document availability is not connected. No counts or mandatory-category claims are shown.
+
+## 6. Document overview
+
+Four cards are shown: Total documents, Under review, Action required, and Approved documents.
+
+- Every value is an em dash (`—`).
+- Every card is labelled `Not connected`.
+- The section action says `No live data`.
+- A footnote states that no document counts, statuses, or records are simulated.
+
+No fabricated counts, approval percentages, or activity are displayed.
+
+## 7. Empty-state implementation
+
+The document list uses a custom `DocumentEmptyState` with:
+
+- A layered document illustration built from existing icon primitives.
+- Heading: “No documents yet”.
+- The required explanation about uploaded documents appearing after they are added.
+- A customer-only privacy chip.
+- A note that uploads are not connected in the preview.
+
+No document table, rows, timestamps, statuses, or reviewer feedback are fabricated.
+
+## 8. Upload interface preview
+
+`DocumentUploadPreview` includes:
+
+- Upload icon and “Upload area coming soon” heading.
+- Explanation that file selection, drag-and-drop, scanning, and secure storage are not connected.
+- A visibly disabled “Upload documents” button with `aria-describedby`.
+- Planned formats: PDF, JPEG, and PNG.
+- A statement that size limits are not finalized and no upload occurs.
+
+No fake progress, success notification, file picker, or storage behavior exists.
+
+## 9. Components created
+
+- `apps/web/src/portal/documents.ts` — category configuration and typed category model.
+- `apps/web/src/portal/pages/DocumentsPage.tsx` — page composition.
+- `apps/web/src/portal/pages/DocumentsPage.test.tsx` — document page tests.
+- `apps/web/src/portal/components/DocumentCategoryCard.tsx` — category card.
+- `apps/web/src/portal/components/DocumentEmptyState.tsx` — premium empty state.
+- `apps/web/src/portal/components/DocumentUploadPreview.tsx` — disabled upload prototype.
+
+## 10. Files modified
+
+- `apps/web/src/portal/PortalApp.tsx` — added the documents route.
+- `apps/web/src/portal/PortalApp.test.tsx` — added the documents route test and moved the coming-soon test to Applications.
+- `apps/web/src/portal/navigation.ts` — My Documents is no longer marked coming soon.
+- `apps/web/src/portal/components/PortalIcon.tsx` — added folder, upload, and graduation-cap icons.
+- `answer.md` — this report.
+
+## 11. Files created
+
+- `apps/web/src/portal/documents.ts`
+- `apps/web/src/portal/pages/DocumentsPage.tsx`
+- `apps/web/src/portal/pages/DocumentsPage.test.tsx`
+- `apps/web/src/portal/components/DocumentCategoryCard.tsx`
+- `apps/web/src/portal/components/DocumentEmptyState.tsx`
+- `apps/web/src/portal/components/DocumentUploadPreview.tsx`
+
+## 12. Responsive verification
+
+| Viewport | Result |
+|---|---|
+| 360 × 800 | Single-column categories and sections, no horizontal overflow |
+| 390 × 844 | Single-column layout, stacked overview cards, no overflow |
+| 430 × 932 | Single-column layout, readable cards, no overflow |
+| 768 × 1024 | Two-column categories and overview, no overflow |
+| 1024 × 768 | Sidebar visible, readable stacked content, no overflow |
+| 1440 × 1100 | Sidebar, four overview cards, three-column categories, two-column main and guidance sections |
+
+Measured `document.documentElement.scrollWidth === clientWidth` at every tested width. Main content cards were measured at 1440 and share equal row heights.
+
+## 13. Accessibility improvements
+
+- One page `<h1>` with logical `<h2>`/`<h3>` hierarchy.
+- Section regions use `aria-labelledby`.
+- Disabled upload button has visible disabled styling, a title, and `aria-describedby` explanation.
+- Status and availability are communicated with text, not color alone.
+- All interactive elements that exist use native semantics and visible focus styling.
+- Decorative illustrations and icons are `aria-hidden`.
+- Reduced-motion behavior remains covered by the existing global rule.
+- No fake clickable cards or filters were added.
+
+## 14. Customer privacy considerations
+
+- The page is written for an individual customer document workspace.
+- The privacy card explicitly states that other customers’ documents, personal information, business documents, staff-only attachments, and internal reviewer notes are not displayed.
+- The page states that storage, access policies, and staff permissions are not connected or verified in this preview.
+- No business analytics, revenue, staff management, or organization administration UI exists.
+- No Supabase, Storage, RLS, API, Worker, or authentication code was changed.
+
+## 15. Interactions implemented
+
+- Sidebar and quick-action navigation to `/portal/documents` works.
+- Mobile navigation drawer opens, navigates to the profile page, and closes.
+- Disabled upload control does not perform an action.
+- No category filters were added, so there is no fake filtering behavior.
+- No artificial loading or network requests were added.
+
+## 16. Tests executed
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm --filter @formpilot/web test:run` | 5 files / 34 tests passed |
+| `pnpm test` (workspace) | 50 passed, 4 skipped files; 425 passed, 7 skipped tests |
+| `pnpm build` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm format:check` | Pass |
+| Browser console on `/portal/documents` | No errors |
+| Browser console after navigation | No errors |
+
+The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials; they are not counted as passed.
+
+## 17. Exact test results
+
+- Web test files: 5 passed.
+- Web tests: 34 passed.
+- Workspace test files: 50 passed, 4 skipped.
+- Workspace tests: 425 passed, 7 skipped.
+- No failures in the executed suites.
+- Documents tests cover the page heading, customer-only indicator, empty state, four overview cards with `—`/`Not connected`, five categories, nine unavailable-state badges, disabled upload button, planned-format copy, absence of tables/timestamps/progress, privacy copy, and guidance.
+
+## 18. Build results
+
+- Production build completed successfully.
+- The web bundle was generated without errors.
+
+## 19. Lint and formatting results
+
+- ESLint completed with exit code 0.
+- Prettier reported all matched files use the project code style.
+- No new dependency was added.
+
+## 20. Browser verification
+
+- `/portal/documents` loads with one `<h1>`, the expected sections, nine “Not connected” labels, zero tables, and zero `<time>` elements.
+- The upload button is disabled and linked to the explanatory note.
+- Navigation from the Overview quick action to documents works.
+- Navigation from documents to profile works.
+- At 390px, the mobile drawer opens, navigates to My Profile, and closes.
+- No console errors occurred on the documents page or after navigation.
+- Dashboard and profile pages still render without console errors.
+- Screenshots were stored only in the local temp directory, not committed.
+
+## 21. Known limitations
+
+- No document data is connected; all counts and statuses are unavailable.
+- No uploads, file selection, storage, scanning, downloads, deletion, or signed URLs exist.
+- No document details panel is shown because there are no records; creating one would require fabricated metadata.
+- No category filtering is implemented.
+- Planned file formats are informational; size limits remain unresolved.
+- No server-side authorization, Storage policies, or RLS behavior was modified or verified.
+- The page is intentionally long on mobile because of the required overview, categories, empty state, upload preview, guidance, and privacy sections.
+
+## 22. Remaining issues
+
+- No blocking UI, layout, navigation, TypeScript, test, lint, build, or console issues remain from this task.
+- The pre-existing 7 skipped Supabase integration tests still require local credentials.
+- Real document storage and document lifecycle features remain future work.
+
+## 23. Task 05 confirmation
+
+Task 05 was not started. Authentication, registration, Supabase Auth/Storage, database migrations, RLS changes, document uploads, document processing, AI, browser automation, applications, and business portal work were not implemented or modified.
+
+## 24. Final Git status
+
+- Branch: `main`
+- HEAD: `28ef72a3f8b7e7f09f1de814c3e468e9816a7030`
+- `origin/main`: `28ef72a3f8b7e7f09f1de814c3e468e9816a7030`
+- Modified tracked files: 4 code files plus `answer.md`.
+- Untracked: 6 new document files.
+- No commit, push, reset, branch change, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 25. Current branch and HEAD
+
+- Branch: `main`
+- HEAD: `28ef72a3f8b7e7f09f1de814c3e468e9816a7030`
+
+## 26. Commit and push status
+
+- Task 04 changes are local working-tree changes only.
+- No commit was created.
+- No push was performed.
+- The remote `main` remains at `28ef72a3f8b7e7f09f1de814c3e468e9816a7030`.
