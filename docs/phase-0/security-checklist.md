@@ -18,7 +18,15 @@
 - [x] Workspace packages are `@formpilot/web`, `@formpilot/api`, `@formpilot/worker`, `@formpilot/shared`, `@formpilot/config`, and `@formpilot/testing`.
 - [x] `apps/api` exists as the Gate 2 foundation; `apps/worker` exists as the Gate 3 foundation with separate AI/Browser entrypoints.
 - [ ] No Playwright, pg-boss, Supabase SDK, Express, or NestJS dependency is installed; Fastify is installed for Gate 2.
-- [ ] No SQL, migrations, tables, buckets, RLS, or database schema files exist.
+- [x] Local disposable Supabase stack applied seven migrations; both RLS test plans and real Storage/Auth/deletion integration tests passed. No migration was applied to hosted Supabase.
+- [x] No hosted Supabase call, production service-role key, real customer Storage object, real customer Auth user, or managed backup was accessed. Local synthetic keys/users/objects only.
+- [x] Customer deletion access is blocked at the RLS layer while a request exists; deletion tables are service-role/trusted-worker only.
+- [x] The seven-day physical deletion guarantee is **not claimed**. Managed backup expiry is provider-controlled; Team/Enterprise/PITR retention beyond seven days is explicitly reported as not guaranteed.
+- [x] Deletion tombstones store a keyed hash and audit event codes, not raw customer PII.
+- [x] Per-customer key destruction is a cryptographic-erasure primitive, not a physical-erasure claim.
+- [x] Dedicated deletion runtime validates required configuration, fails closed on missing values, and keeps `/ready` at 503 while restore replay is blocked.
+- [x] Signed-URL authorization denies pending-deletion, deleted, cross-customer, tenant-mismatched, revoked-grant, and service-role principals.
+- [x] No seven-day backup-deletion compliance is claimed; the managed-backup limitation is documented.
 - [ ] No Supabase cloud project or external service is connected.
 - [ ] No authentication login flow, authorization service, AI integration, or browser automation exists.
 
@@ -94,6 +102,18 @@
 - [x] Queue foundation modules do not log payloads or raw customer data.
 - [x] The API and worker test-only adapters live under `src/testing` and are excluded from production builds.
 - [x] No production queue backend, API route, worker consumer wiring, durable queue, or job execution is introduced.
+
+## Gate 5A — Customer identity, profile, vault and shop authorization contracts
+
+- [x] Permanent Customer ID is shop-independent and is never treated as an authorization credential.
+- [x] Cross-shop access requires a matching customer/shop/tenant/purpose grant; ungranted, revoked, and expired grants are denied.
+- [x] Shop A's grant cannot authorize Shop B; cross-tenant requests are denied.
+- [x] Reusable vault documents exclude application-temporary files and other customers' documents.
+- [x] QR upload sessions store only a token hash, enforce a bounded TTL, and are single-use.
+- [x] Customer profile versions reject duplicate field names and cross-customer version chains.
+- [x] Document version metadata validates SHA-256, positive size, scan status, and opaque storage keys.
+- [x] Contract tests include negative authorization, cross-shop, cross-tenant, expiry/revocation, temporary-file reuse, and QR token/TTL cases.
+- [x] No customer identity/profile/vault persistence, API endpoint, storage bucket, QR token issuer, database migration, or RLS policy is introduced.
 
 ### Test/mock provider only
 

@@ -1,10 +1,10 @@
 # FormPilot AI — Tenant Model
 
-**Status:** Proposed
-**Version:** 1.0
-**Last updated:** 2026-12-12
+**Status:** Proposed; Gate 5A domain contracts implemented locally
+**Version:** 1.1
+**Last updated:** 2026-12-13
 **Related:** ADR-001, ADR-002, ADR-003; `rls-policy-matrix.md`; `database-erd.md`
-**Implementation state:** Not implemented.
+**Implementation state:** Domain contracts implemented locally; database/RLS not implemented.
 
 ---
 
@@ -16,11 +16,15 @@
 | **Organization** | The business workspace. Owns customers, documents, forms, applications, jobs, and audit. |
 | **Staff user** | An `auth.users` identity with an `organization_members` row and a staff role. |
 | **Customer** | A tenant-owned record representing the end client/data subject. |
+| **Customer identity** | A permanent, shop-independent `CustomerId` for the same person across participating shops. It is an identifier, never an authorization credential. |
+| **Shop-customer link** | A tenant-scoped `ShopCustomerLink` connecting the permanent customer identity to one shop. |
 | **Customer portal user** | An `auth.users` identity linked to one customer per organization in MVP. |
 | **Assignment** | A row in `customer_assignments` linking a staff member to a customer as Operator or Reviewer. |
 | **Tenant context** | The organization derived server-side for the current request, never taken from the client as authoritative. |
 
 **Canonical key:** `tenant_id` references `organizations(id)` and is present on every tenant-owned row. This is the database isolation key even though the product calls the entity an organization.
+
+> **Gate 5A permanent-identity overlay:** The approved business direction adds a permanent `CustomerId` that is independent of any shop. The existing tenant-owned `customers` row remains the shop-local link; it must reference the global customer identity rather than define it. A `CustomerId` alone never authorizes access. Cross-shop access requires a purpose-specific `ShopAccessGrant`; shop A must not automatically access shop B's activity or documents. Shared contracts: `packages/shared/src/customer-identity.ts`, `packages/shared/src/shop-authorization.ts`, and `packages/shared/src/domain-ids.ts`.
 
 ## 2. Hierarchy
 

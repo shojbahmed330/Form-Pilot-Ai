@@ -15,9 +15,12 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 - A Fastify API foundation with health/readiness, request IDs, error envelopes, auth boundaries, logging, and redaction.
 - A worker foundation with separate AI/Browser entrypoints, explicit health-only runtime mode, mock identity/queue/claim boundaries, EdDSA job-token verification, authorization-version and authenticated-context binding, paired approval checks, revocation/replay interfaces, health, logging, and lifecycle handling.
 - A queue contract foundation with typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a clearly identified test-only in-memory adapter.
+- Gate 5A customer-domain contracts for permanent Customer ID, versioned Master Profile, reusable Document Vault metadata, multi-shop access grants, application-scoped QR upload sessions, and document reuse/missing-requirement matching.
+- Local SQL migrations for the customer identity/profile slice and customer account deletion lifecycle, verified against a disposable local Supabase/PostgreSQL stack with RLS test plans and synthetic Storage/Auth data. Hosted Supabase is **not** used or verified.
+- A local deletion runner with idempotent requests, lease-based durable jobs, a PostgREST-backed deletion store, Storage/Auth/database adapters, seven-day deadline tracking, restore replay, and per-customer key destruction. Managed backup deletion remains **not guaranteed**.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
+**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, customer identity/profile/vault persistence, QR token issuance, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
 
 Do not treat planning documents as evidence of runtime security testing.
 
@@ -28,6 +31,9 @@ Do not treat planning documents as evidence of runtime security testing.
 - [Development runbook](docs/phase-0/development-runbook.md)
 - [Environment variables](docs/phase-0/environment-variables.md)
 - [Supabase local setup](docs/phase-0/supabase-setup-notes.md)
+- [Customer account deletion](docs/phase-0/customer-account-deletion.md)
+- [Backup deletion architecture](docs/phase-0/backup-deletion-architecture.md)
+- [Encryption integration plan](docs/phase-0/encryption-integration-plan.md)
 - [Security checklist](docs/phase-0/security-checklist.md)
 - [Architecture decisions](docs/phase-0/architecture-decisions.md)
 - [Threat model](docs/phase-0/threat-model.md)

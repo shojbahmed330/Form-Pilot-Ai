@@ -24,7 +24,8 @@ The Phase 1 local foundation is substantially implemented:
 - Gate 2 API foundation is committed at `d89c64c`.
 - Gate 3 mock-only worker foundation is accepted and committed at `c40fd57`.
 - Gate 4 Task 15 queue contract foundation is committed at `c573abf`; Gate 4 is complete.
-- Fresh local validation passes: workspace, lint, typecheck, 274 tests, build, bundle-secret check, audit, formatting, Markdown links, API/worker health checks, and queue production-boundary checks.
+- Gate 5A Phase 1 completion work is implemented locally: permanent Customer ID, versioned Customer Master Profile, reusable Document Vault metadata, multi-shop access grants, application-scoped QR upload sessions, and document reuse/missing-requirement matching, with **26 focused contract tests**.
+- Fresh local validation passes: workspace, lint, typecheck, **300 tests**, build, bundle-secret check, audit, formatting, Markdown links, API/worker health checks, and queue production-boundary checks.
 - Task 14 remediation is applied locally: all four API environment variables are mandatory, and the stale Task 15/Gate 4 status text is corrected.
 
 CI and Security verification is complete for the current remote HEAD:
@@ -43,7 +44,7 @@ The local foundation is ready for a human Phase 1 acceptance decision. Phase 1 i
 | Gate 1 — Repository and Toolchain | Complete | Commit `8b48b81` exists; current `pnpm verify:workspace` passes; workspace packages resolve. | Historical commit; current workspace verification. |
 | Gate 2 — API Foundation | Complete | Commit `d89c64c`; API tests **10 files / 72 tests passed**; API `/health` and `/ready` live smoke passed; mandatory env validation and startup fail-fast verified; unknown-route, request-ID, and redaction tests pass. | Current tests and startup checks. |
 | Gate 3 — Worker Foundation | Accepted and committed | Commit `c40fd57`; worker tests **15 files / 179 tests passed**; production-boundary tests **7 passed**; job-token fail-closed tests pass; entrypoints remain health-only; no cross-app imports found. | Current tests; Docker unverified. |
-| Gate 4 — Queue Integration / Task 15 | Complete and committed | Commit `c573abf`; API queue tests **17 passed**; worker queue tests **13 passed**; full suite **33 files / 274 tests passed**; production API/worker `dist` contains no test-only queue modules; queue code contains no product AI/submission execution. | Current tests and `dist` inspection. |
+| Gate 4 — Queue Integration / Task 15 | Complete and committed | Commit `c573abf`; API queue tests **17 passed**; worker queue tests **13 passed**; full suite **34 files / 300 tests passed**; production API/worker `dist` contains no test-only queue modules; queue code contains no product AI/submission execution. | Current tests and `dist` inspection. |
 
 ### Gate 1 acceptance
 
@@ -81,11 +82,26 @@ Task 15 acceptance: queue foundation works against the approved contract; duplic
 
 - API queue tests: **17 passed**.
 - Worker queue tests: **13 passed**.
-- Full suite: **33 files / 274 tests passed**.
+- Full suite: **34 files / 300 tests passed**.
 - Queue code contains no AI/submission execution, browser automation, or external calls.
 - API and worker `dist` contain no test-only queue modules.
 - No production queue backend, durable queue, API route, or worker consumer wiring exists.
 - `pg-boss`, SQS, Redis, Supabase Queues, and RabbitMQ remain unapproved.
+
+### Gate 5A — Phase 1 completion domain contracts
+
+Implemented locally as shared contracts only, with no database, API route, storage bucket, or production service:
+
+- Permanent, shop-independent Customer ID and tenant-scoped shop-customer links (`packages/shared/src/customer-identity.ts`, `packages/shared/src/domain-ids.ts`).
+- Versioned Customer Master Profile with correction/supersession rules (`packages/shared/src/customer-profile.ts`).
+- Reusable Document Vault metadata, version hashes, scan status, expiry, and vault-vs-temporary separation (`packages/shared/src/document-vault.ts`).
+- Multi-shop authorization grants with customer/shop/tenant/purpose/expiry/revocation checks (`packages/shared/src/shop-authorization.ts`).
+- Application-scoped QR upload sessions that store only a token hash, enforce a bounded TTL, and are single-use (`packages/shared/src/qr-upload.ts`).
+- Document reuse and missing-requirement identification that ignores temporary files and other customers' documents (`packages/shared/src/document-reuse.ts`).
+
+Contract tests: **26 focused tests** in `packages/shared/src/customer-domain.test.ts`, including negative authorization, cross-shop, cross-tenant, expired/revoked grant, temporary-file reuse, QR token/TTL, and duplicate-profile-field cases.
+
+Limitations: these are contracts/validators only. No customer identity persistence, profile storage, vault storage, QR token issuer, API endpoint, database migration, RLS policy, or production execution exists.
 
 ---
 
@@ -94,6 +110,7 @@ Task 15 acceptance: queue foundation works against the approved contract; duplic
 | Criterion | Result | Evidence |
 |---|---|---|
 | All approved gates’ acceptance criteria pass; unapproved gates are not started | **Pass locally** | Gates 1–4 evidence above; Task 14 only; no Phase 2 work started. |
+| Gate 5A Phase 1 completion contracts | **Pass locally (contracts only)** | Permanent Customer ID, versioned profile, vault metadata, multi-shop grants, QR upload sessions, and document reuse; **26 focused tests**. No DB/API/storage implementation. |
 | CI required checks green; secret scan clean | **Pass with repository-settings caveat** | CI run `49095506709` succeeded and Security run `49095506696` succeeded for `c573abf`. Bundle secret check and dependency audit passed. GitHub reports `main` as not protected, so the workflows are not enforced required checks. |
 | Web bundle contains no server-only variables | **Pass** | `pnpm check:vite-env`; `pnpm check:bundle-secrets`; manual scan of `apps/web/dist` for server-only names found none. |
 | API fails fast on missing env | **Pass** | `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL` are mandatory; missing, empty, and invalid values fail startup. Unit tests and built-server startup checks pass. |
@@ -102,7 +119,7 @@ Task 15 acceptance: queue foundation works against the approved contract; duplic
 | Worker logging/redaction tests pass | **Pass** | Worker tests **15 files / 179 tests**; logger redaction tests pass. |
 | Job-token contract tests fail closed on bad issuer/audience/expiry/claims/kid | **Pass** | `apps/worker/src/runtime/job-token.test.ts`; v1 rejection and fail-closed replay/revocation tests pass. |
 | Queue skeleton has no product jobs | **Pass** | `apps/api/src/queue/enqueue.ts` and `apps/worker/src/queue/consumer.ts` contain no AI/submission execution or external calls. |
-| No SQL, migrations, Supabase cloud calls, or deployments | **Pass** | No `.sql` files; only `supabase/config.toml`; no Supabase dependency; no deployment. |
+| No SQL, migrations, Supabase cloud calls, or deployments | **Pass with local Phase 2 caveat** | No hosted SQL or Supabase cloud call was made, and no deployment occurred. Phase 2 migrations were later applied and verified only on a disposable local Supabase/PostgreSQL stack. |
 | Documentation accurately states implemented, deferred, and unverified capabilities | **Pass** | Plan, security checklist, summaries, and worker README now record Task 15 committed at `c573abf`, Gate 4 complete, and Phase 1 acceptance pending. No production-readiness claims found. |
 | Open decisions blocking Phase 2 are listed and accepted | **Listed; acceptance pending** | U-07, U-08, U-25, U-33 are listed in section 8. Human acceptance is still required. |
 
@@ -117,12 +134,13 @@ All commands below were run during this Task 14 review.
 | `pnpm verify:workspace` | Pass — all six workspace packages resolve |
 | `pnpm check:env-example` | Pass — no server-secret-like `VITE_` variables |
 | `pnpm check:vite-env` | Pass |
-| `pnpm check:links` | Pass — 38 Markdown files, 0 broken links |
+| `pnpm check:links` | Pass — 41 Markdown files, 0 broken links |
 | `pnpm lint` | Pass |
 | `pnpm typecheck` | Pass |
-| `pnpm test` | Pass — **33 files / 274 tests** |
+| `pnpm test` | Pass — **34 files / 300 tests** |
 | `pnpm --filter @formpilot/api test` | Pass — **10 files / 72 tests** |
 | `pnpm --filter @formpilot/worker test` | Pass — **15 files / 179 tests** |
+| Focused customer-domain contract tests | Pass — **26 tests** |
 | API startup with missing `NODE_ENV`, `HOST`, `PORT`, or `LOG_LEVEL` | Pass — exit 1 with the required-variable error |
 | API startup with invalid `NODE_ENV`, empty `HOST`, invalid `PORT`, or invalid `LOG_LEVEL` | Pass — exit 1 with the validation error |
 | `pnpm build` | Pass |
@@ -155,7 +173,7 @@ Verified GitHub Actions evidence:
 - **Production queue backend:** not selected and not run.
 - **Real durable replay/revocation providers:** not implemented; not run.
 - **Real authenticated API execution-context provider:** not implemented; not run.
-- **Supabase cloud, SQL, migrations, and RLS:** not run; none created.
+- **Supabase cloud, SQL, migrations, and RLS:** not run during Phase 1. Phase 2 migrations were later applied and RLS-tested only on a disposable local stack; hosted Supabase remains untouched.
 - **Playwright/browser automation and AI provider calls:** deferred; not run.
 - **Production hosting/U-03E:** not run.
 - **Multi-process/restart durability:** not verified.
@@ -177,7 +195,10 @@ Confirmed by inspection and tests:
 - Queue producer/consumer contracts enforce tenant scope, idempotency, lease ownership, expiry, cancellation, and explicit state transitions.
 - Queue payloads contain reference fields only; raw PII fields are rejected or ignored.
 - Queue foundation uses test-only in-memory adapters; no production backend or durability claim exists.
-- No SQL, migrations, Supabase cloud calls, or deployments exist.
+- Customer ID is a shop-independent identifier only; cross-shop access requires a matching customer/shop/tenant/purpose grant and is denied when ungranted, revoked, or expired.
+- Reusable vault documents exclude application-temporary files and other customers' documents.
+- QR upload sessions store only a token hash, enforce a bounded TTL, and are single-use.
+- No hosted Supabase cloud calls or deployments exist. Local Phase 2 migrations were applied and verified on a disposable local stack only.
 - No product AI, browser automation, external submission, or product job execution exists.
 
 No production-readiness claim is made.
@@ -189,6 +210,7 @@ No production-readiness claim is made.
 - Production queue vendor selection: pg-boss, SQS, Redis, Supabase Queues, RabbitMQ.
 - Durable queue storage and transactional enqueue.
 - Production queue consumer wiring and runtime job execution.
+- Customer identity/auth persistence, Customer Master Profile persistence, Document Vault storage, QR token issuance, and customer-facing APIs.
 - Durable shared replay and revocation providers.
 - Authenticated API execution-context provider.
 - Production worker identity authentication.
@@ -244,7 +266,8 @@ Working tree: Task 14 remediation changes are uncommitted (12 modified tracked f
 5. **Production job execution remains disabled.**
 6. **No real API token issuance or authenticated context adapter exists.**
 7. **No database, SQL, RLS, or Supabase cloud integration exists.**
-8. **No production readiness is claimed.**
+8. **Gate 5A customer-domain contracts are types/validators only.** No customer identity/profile/vault persistence, API endpoints, storage buckets, QR token issuer, or RLS policies exist.
+9. **No production readiness is claimed.**
 
 ---
 
@@ -252,12 +275,14 @@ Working tree: Task 14 remediation changes are uncommitted (12 modified tracked f
 
 **Verdict: READY FOR HUMAN PHASE 1 ACCEPTANCE.**
 
-The local Phase 1 foundation is implemented; local validation and GitHub CI/Security verification passed for `c573abf`. The two remediated Task 14 caveats are resolved:
+The local Phase 1 foundation is implemented; local validation and GitHub CI/Security verification passed for `c573abf`, and the Gate 5A customer-domain contracts are implemented locally. The two remediated Task 14 caveats are resolved:
 
 - API environment variables are mandatory, and missing/invalid values fail startup.
 - Plan and related status documentation record Task 15 committed at `c573abf` and Gate 4 complete.
 
 Phase 1 is **not yet accepted**. Human acceptance remains required, and U-07, U-08, U-25, and U-33 remain unresolved Phase 2 decisions. Docker remains unverified. `main` is not protected, so successful workflows are not enforced required checks.
+
+The Phase 2 transition plan is at [`phase-2-implementation-plan.md`](phase-2-implementation-plan.md). It is proposed and not authorized.
 
 Recommended human decision:
 

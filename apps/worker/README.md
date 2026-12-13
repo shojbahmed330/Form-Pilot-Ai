@@ -126,6 +126,25 @@ The verifier cannot prove that the underlying approval rows are active or unexpi
 
 `loadWorkerEnv` also removes rejected variables from the provided environment object before the entrypoint dynamically loads application modules. This is not operating-system-level process isolation, and it cannot remove secrets that were already consumed elsewhere in the process.
 
+## Deletion worker runtime (local Phase 2)
+
+The customer deletion runtime is a separate, server-only entrypoint and does not change the existing AI/Browser health-only entrypoints.
+
+```bash
+pnpm --filter @formpilot/worker build
+pnpm --filter @formpilot/worker start:deletion
+```
+
+Required environment (validated by `src/config/deletion-env.ts`):
+
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+- `DELETION_WORKER_ID`, `DELETION_TOMBSTONE_HMAC_KEY`, `DELETION_LEDGER_PATH`
+- optional bounded values for health host/port, interval, gate retry, lease, attempts, retry delays, backup retention, PITR, and log level
+
+The runtime starts `/health` first, runs the external-ledger restore replay, and keeps `/ready` at 503 until replay succeeds. Only then does it start the deletion loop and deadline monitor. A corrupted ledger or unavailable database leaves readiness blocked and keeps customer access blocked. Graceful shutdown stops the gate retry, monitor, deletion loop, and health server.
+
+The dedicated runtime is locally verified against Supabase/PostgreSQL. It is **not deployed**, and the existing AI/Browser entrypoints remain health-only.
+
 ## Commands
 
 ```bash

@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "prebuild": "pnpm --filter @formpilot/shared build",
     "dev": "pnpm build && node --watch dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",

@@ -1,10 +1,14 @@
 # FormPilot AI — Database ERD
 
-**Status:** Proposed logical model
-**Version:** 1.0
-**Last updated:** 2026-12-12
-**Related:** `database-data-dictionary.md`, `rls-policy-matrix.md`, `tenant-model.md`
-**Implementation state:** No schema or SQL exists. This is a logical design only.
+**Status:** Proposed logical model; Phase 2 Task 2.1 and deletion lifecycle applied to a disposable local Supabase/PostgreSQL stack
+**Version:** 1.3
+**Last updated:** 2026-12-13
+**Related:** `database-data-dictionary.md`, `rls-policy-matrix.md`, `tenant-model.md`, `customer-identity-profile-schema.md`, `customer-account-deletion.md`
+**Implementation state:** Local migrations for the Task 2.1 identity/profile slice and the customer deletion lifecycle (`customer_deletion_requests`, `customer_deletion_jobs`, `customer_deletion_steps`, `customer_deletion_storage_targets`, `customer_deletion_tombstones`, `customer_deletion_audit`, `customer_document_objects`, `customer_auth_identities`) applied successfully to local PostgreSQL 17.12. Hosted Supabase remains untouched. The rest of this ERD remains logical design only.
+
+> **Permanent-identity overlay:** a global `customer_identities` row is shop-independent; `shop_customer_links` remains the tenant/shop-scoped relationship. A Customer ID is never authorization. See `customer-identity-profile-schema.md`.
+>
+> **Deletion overlay:** a deletion request immediately blocks all authenticated customer/profile access through RLS. Finalization clears the raw Customer ID from the request, removes job/step/target rows, and stores only a keyed hash in the tombstone. See `customer-account-deletion.md`.
 
 ---
 

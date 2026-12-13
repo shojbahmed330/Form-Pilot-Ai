@@ -29,4 +29,31 @@ describe("environment contract", () => {
       }),
     ).toThrow(/server-only variables/i);
   });
+
+  it("accepts a paired public Supabase URL and anon key", () => {
+    expect(
+      parseAppEnv({
+        VITE_SUPABASE_URL: "http://127.0.0.1:54321",
+        VITE_SUPABASE_ANON_KEY: "local-anon-key-0123456789",
+      }),
+    ).toMatchObject({
+      supabaseUrl: "http://127.0.0.1:54321",
+      supabaseAnonKey: "local-anon-key-0123456789",
+    });
+  });
+
+  it("rejects an incomplete Supabase configuration", () => {
+    expect(() =>
+      parseAppEnv({
+        VITE_SUPABASE_URL: "http://127.0.0.1:54321",
+      }),
+    ).toThrow(/configured together/);
+  });
+
+  it("treats empty Supabase values as unconfigured", () => {
+    expect(parseAppEnv({ VITE_SUPABASE_URL: "", VITE_SUPABASE_ANON_KEY: "" })).toEqual({
+      appName: "FormPilot AI",
+      appEnv: "development",
+    });
+  });
 });

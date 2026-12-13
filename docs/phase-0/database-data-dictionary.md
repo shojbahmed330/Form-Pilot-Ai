@@ -1,10 +1,14 @@
 # FormPilot AI — Database Data Dictionary
 
-**Status:** Proposed logical dictionary
-**Version:** 1.0
-**Last updated:** 2026-12-12
-**Related:** `database-erd.md`, `rls-policy-matrix.md`
-**Implementation state:** No schema exists. Types and constraints are design targets.
+**Status:** Proposed logical dictionary; Phase 2 Task 2.1 and deletion slices applied locally
+**Version:** 1.3
+**Last updated:** 2026-12-13
+**Related:** `database-erd.md`, `rls-policy-matrix.md`, `customer-identity-profile-schema.md`, `customer-account-deletion.md`
+**Implementation state:** The Phase 2 Task 2.1 customer identity/profile slice and the customer deletion lifecycle applied successfully to a disposable local PostgreSQL 17.12 stack. Hosted Supabase is untouched. The rest of this dictionary remains a design target.
+
+> **Task 2.1 slice:** authoritative SQL for `customer_identities`, `shop_customer_links`, `shop_access_grants`, `customer_profile_versions`, and `customer_profile_fields` is in `supabase/migrations/`. See `customer-identity-profile-schema.md` for the current columns/constraints.
+>
+> **Deletion slice:** `supabase/migrations/20261213130000_customer_deletion_lifecycle.sql` defines the request/job/step/target/tombstone/audit tables and trusted RPCs. Tombstones store a keyed customer hash, not the raw Customer ID. See `customer-account-deletion.md`.
 
 ---
 

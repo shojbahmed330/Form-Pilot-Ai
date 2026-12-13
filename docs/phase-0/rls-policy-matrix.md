@@ -1,10 +1,14 @@
 # FormPilot AI — RLS Policy Matrix
 
-**Status:** Proposed
-**Version:** 1.0
-**Last updated:** 2026-12-12
-**Related:** `role-permission-matrix.md`, `database-erd.md`, `api-contract.md`
-**Implementation state:** No RLS policy exists. This is a design matrix.
+**Status:** Local RLS implemented and tested against a disposable Supabase/PostgreSQL 17.12 stack; hosted RLS not applied
+**Version:** 1.3
+**Last updated:** 2026-12-13
+**Related:** `role-permission-matrix.md`, `database-erd.md`, `api-contract.md`, `customer-identity-profile-schema.md`, `customer-account-deletion.md`
+**Implementation state:** RLS policies for the identity/profile slice and the customer deletion lifecycle are applied locally. Both disposable-database test plans passed. The rest of this matrix remains a design target.
+
+> **RLS status:** `customer_identity_profile_rls.sql` and `customer_deletion_lifecycle_rls.sql` both passed against local PostgreSQL 17.12. No hosted Supabase RLS was applied.
+>
+> **Deletion block:** `20261213130100_customer_deletion_rls.sql` adds `not public.customer_deletion_is_pending(customer_id)` to every authenticated customer/profile select policy. Deletion tables have no authenticated policies; they are service-role/trusted-worker only.
 
 ---
 

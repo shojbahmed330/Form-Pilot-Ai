@@ -1,16 +1,18 @@
 # FormPilot AI — Document Lifecycle
 
-**Status:** Proposed
-**Version:** 1.0
-**Last updated:** 2026-12-12
+**Status:** Proposed; Gate 5A document contracts implemented locally
+**Version:** 1.1
+**Last updated:** 2026-12-13
 **Related:** ADR-006, `consent-and-privacy.md`, `threat-model.md`
-**Implementation state:** Not implemented.
+**Implementation state:** Domain contracts implemented locally; storage, scanning, retention jobs, and database not implemented.
 
 ---
 
 ## 1. Scope
 
 This document covers customer documents stored in the Document Vault: identity documents, proofs, supporting evidence, consent evidence, and submission evidence. It does not cover application exports (separate format decision).
+
+> **Gate 5A vault overlay:** Vault documents are customer-owned reusable metadata. Application-temporary files are a separate scope and are never reusable. A shop can see or reuse a vault document only through an active, purpose-specific `ShopAccessGrant`; a `CustomerId` alone is not authorization. Shared contracts: `packages/shared/src/document-vault.ts`, `packages/shared/src/document-reuse.ts`, and `packages/shared/src/shop-authorization.ts`.
 
 ## 2. Lifecycle states
 

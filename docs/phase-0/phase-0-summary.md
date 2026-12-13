@@ -1,8 +1,8 @@
 # FormPilot AI — Phase 0 Summary
 
-**Status:** Phase 0 documentation consolidated; Phase 1 Gates 1–4 complete; Task 14 Phase 1 exit review awaiting human acceptance
+**Status:** Phase 0 documentation consolidated; Phase 1 Gates 1–4 complete and Gate 5A customer-domain contracts implemented locally; Task 14 Phase 1 exit review awaiting human acceptance
 
-> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`; Gate 3 is accepted and committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Gate 2 CI and Security passed. U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. The Task 14 Phase 1 exit review report is produced and awaiting human acceptance; Phase 1 is not yet accepted. Production queue backend selection remains deferred. Worker entrypoints run in explicit health-only mode. The local token implementation uses the approved **v2 contract (U-35 / A-25)**; v1 tokens are rejected. Durable shared replay/revocation providers, an authenticated API context provider, and runtime job execution remain unimplemented or test-only; Docker builds are unverified. Production queue backend selection and U-03E remain unresolved; Playwright is deferred. Historical Phase 0 findings below remain unchanged.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`; Gate 3 is accepted and committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Gate 5A customer-domain contracts are implemented locally with 26 focused tests; the Phase 2 transition plan is proposed but not authorized. Gate 2 CI and Security passed. U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. The Task 14 Phase 1 exit review report is produced and awaiting human acceptance; Phase 1 is not yet accepted. Production queue backend selection remains deferred. Worker entrypoints run in explicit health-only mode. The local token implementation uses the approved **v2 contract (U-35 / A-25)**; v1 tokens are rejected. Durable shared replay/revocation providers, an authenticated API context provider, and runtime job execution remain unimplemented or test-only; Docker builds are unverified. Production queue backend selection and U-03E remain unresolved; Playwright is deferred. Historical Phase 0 findings below remain unchanged.
 **Version:** 1.0
 **Last updated:** 2026-12-13
 **Primary reference:** [`answer.md`](../../answer.md) v0.2
@@ -98,10 +98,10 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
 ### Database
 
-- No schema, migrations, RLS, storage policies, functions, triggers, or indexes exist.
-- Composite FK and tenant-consistency constraints are designed but not implemented.
-- No pgTAP/RLS tests exist.
-- No backup/restore plan is validated.
+- Local Phase 2 schema, migrations, RLS, functions, triggers, and indexes are applied to a disposable local Supabase/PostgreSQL 17.12 database. Hosted Supabase has no applied migration.
+- Composite FK and tenant-consistency constraints were applied and exercised by the local RLS/deletion tests.
+- Both SQL RLS test plans passed locally; no pgTAP suite exists.
+- A restore-protection design and local simulation exist; managed Supabase backup/restore behavior is not validated, and seven-day physical backup deletion is **not guaranteed**.
 - No generated TypeScript types exist.
 
 ### Security
