@@ -1882,3 +1882,132 @@ Pre-existing Gate 5A, Task 2.1, deletion-system, and environment files remain un
 GITHUB_PUSH_SCOPE = answer.md ONLY
 OTHER_PROJECT_FILES_PUSHED = NO
 ```
+
+---
+
+# Phase 2 — Consolidated Production Blocker Hardening Report
+
+**Date:** 2026-12-13
+
+**Scope:** Production-blocking security, data-integrity, and reliability fixes only. No optional enterprise infrastructure was added. No commit or push.
+
+## 1. Review result
+
+The latest reports were reviewed against the current code. Existing Gate 5A, Task 2.1, deletion-system, and local-environment work was preserved.
+
+Critical blockers found and fixed:
+
+1. Deletion could be finalized before verification completed or while storage cleanup was still pending/failed.
+2. The PostgREST deletion store did not validate state transitions before writing.
+3. A duplicate post-finalize audit failure could make an already-completed deletion look failed.
+4. Deployment worker, restore startup gate, and signed-URL authorization were implemented but not fully wired into a runtime/service boundary.
+
+## 2. Fixes applied
+
+### 2.1 Finalization integrity guard
+
+Added forward migration `20261213130400_customer_deletion_finalize_guard.sql`.
+
+Finalization now refuses to run unless:
+
+- request state is `verification_pending`;
+- `verification_status` is `verified`;
+- no storage target remains `pending` or `failed`;
+- identity, profile, grants, links, and document-index rows are absent.
+
+This is enforced in PostgreSQL, not only in worker code.
+
+### 2.2 Deletion store transition validation
+
+`SupabaseDeletionStore.updateRequest` now calls the shared state-transition validator before writing a state change. Invalid transitions fail before reaching the database.
+
+### 2.3 Post-finalize audit resilience
+
+The worker's duplicate post-finalize audit append is best-effort. If it fails after the tombstone is committed, the deletion remains completed and a warning alert is raised instead of triggering a destructive retry.
+
+### 2.4 Deployment and access boundaries
+
+- Dedicated deletion entrypoint and runtime start health, run restore replay, then start the deletion loop.
+- Readiness stays at 503 while restore replay is blocked; corrupted ledger is verified to keep `restore_blocked=true`.
+- Signed-URL authorization service denies unauthenticated, cross-customer, tenant-mismatched, pending-deletion, deleted, inactive-document, revoked-grant, and service-role principals.
+- Shared package production build now resolves compiled JS for Node runtime while tests use source.
+
+## 3. Database and migration status
+
+- Seven local migrations applied successfully.
+- New migration: `20261213130400_customer_deletion_finalize_guard.sql`.
+- No hosted Supabase migration.
+- No destructive reset or volume deletion.
+
+## 4. Real local test results
+
+| Check | Result |
+|---|---|
+| Identity/profile RLS | Pass |
+| Deletion RLS | Pass |
+| Storage/Auth/database integration | Pass |
+| Deletion store integration | Pass |
+| Finalization guard test | Pass |
+| Full end-to-end deletion | Pass |
+| Restore replay integration | Pass |
+| Combined local integration suite | **4 files / 7 tests passed** |
+| Deletion runtime readiness | `/health` ok; `/ready` 200 |
+| Corrupted ledger | `/health` 200; `/ready` 503; `restore_blocked=true` |
+| Missing worker configuration | Exit 1, safe message |
+| Migrations applied | 7 |
+
+## 5. Regression results
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm test` | **47 passed, 4 skipped files; 397 passed, 7 skipped tests** |
+| `pnpm build` | Pass |
+| `pnpm check:links` | 44 files, 0 broken |
+| `pnpm check:bundle-secrets` | Pass |
+| `pnpm check:env-example` | Pass |
+| `pnpm check:vite-env` | Pass |
+| `pnpm audit --audit-level high` | No known vulnerabilities |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass; CRLF warnings only |
+
+Skipped tests are the local-integration files that require local Supabase environment variables; they were executed separately and passed.
+
+## 6. Deferred non-blocking limitations
+
+- Managed backup deletion and seven-day physical deletion are not solved.
+- Production deployment of the deletion runtime is not done.
+- Restore replay is not connected to the API/web startup gate.
+- Signed-URL service has no HTTP route or real Storage signer yet.
+- Encryption is a tested primitive, not integrated into database columns or Storage bytes.
+- Real queue wake-up delivery is not implemented.
+- U-07, U-08, U-25, and U-33 remain unresolved.
+
+These are documented, not silently treated as complete.
+
+## 7. Seven-day deletion status
+
+```text
+SEVEN_DAY_PHYSICAL_DELETION_GUARANTEE = NOT_GUARANTEED
+```
+
+Live deletion and restore blocking are tested. Managed backup copies remain provider-controlled.
+
+## 8. Security and compliance statement
+
+- No hosted Supabase, production credentials, real customer data, or paid resources were used.
+- No production readiness or compliance is claimed.
+- Local synthetic tests are not production verification.
+
+## 9. Git state
+
+- Branch: `main`.
+- HEAD: `4b4ff8d0fa04a8735198c5ed050c6087e488b4c6`.
+- `origin/main`: `4b4ff8d0fa04a8735198c5ed050c6087e488b4c6`.
+- No commit or push was performed.
+- All implementation changes remain uncommitted and preserved.
+
+## 10. Next product task
+
+Stop infrastructure expansion. Proceed to the main Form-Pilot-Ai product features, starting with the customer portal identity/profile flow and document upload/vault workflow. Treat the deferred items above as documented limitations, not blockers to starting product work.
