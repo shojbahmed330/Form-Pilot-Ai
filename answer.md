@@ -3011,3 +3011,194 @@ Task 05 was not started. Authentication, registration, Supabase Auth/Storage, da
 - No commit was created.
 - No push was performed.
 - The remote `main` remains at `28ef72a3f8b7e7f09f1de814c3e468e9816a7030`.
+
+---
+
+# Phase 3 — Task 05: Customer Portal Authentication Session Management Execution Report
+
+**Date/time:** 2026-12-14T02:42:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `4703178066d4559b4237b903b564f42146e4c8fa`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Initial repository state
+
+- Branch: `main`
+- HEAD: `4703178066d4559b4237b903b564f42146e4c8fa`
+- `origin/main`: `4703178066d4559b4237b903b564f42146e4c8fa`
+- `git status`: clean before implementation.
+- No local/remote divergence.
+
+## 2. Existing authentication functionality discovered
+
+- `AuthProvider` already existed with `getSession()`, `onAuthStateChange()`, session state, loading state, sign-in, sign-up, sign-out, password reset, email update, password update, and refresh helpers.
+- `AuthContext` and `useAuth()` already existed with a clear outside-provider error.
+- `supabase` client already used Supabase persistence, automatic token refresh, and URL session detection.
+- The provider was not mounted at the application root, so the portal did not actually use session state.
+- There was no authentication status enum, error state, retry path, protected-route guard, session loading screen, or session error screen.
+- Login, registration, and password-recovery pages existed but were not routed.
+- Customer-to-Auth identity mapping and customer-scoped RLS foundations exist in local migrations; no database or policy changes were made in this task.
+
+## 3. Files inspected
+
+- `answer.md` (all Phase 3 reports)
+- `apps/web/src/auth/AuthProvider.tsx`
+- `apps/web/src/auth/context.ts`
+- `apps/web/src/lib/supabase.ts`
+- `apps/web/src/lib/navigate.ts`
+- `apps/web/src/main.tsx`
+- `apps/web/src/App.tsx`
+- `apps/web/src/App.test.tsx`
+- `apps/web/src/config/env.ts`
+- `apps/web/src/portal/PortalApp.tsx`, `PortalLayout.tsx`, `PortalHeader.tsx`, `navigation.ts`
+- Existing portal pages and tests
+- `apps/web/src/portal/pages/LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`
+- `supabase/migrations/20261214090000_customer_portal.sql` (Auth-to-customer mapping and customer role resolution)
+- `supabase/migrations/20261213130300_customer_auth_identity_links.sql` (Auth user mapping)
+
+## 4. Files created
+
+- `apps/web/src/auth/ProtectedRoute.tsx`
+- `apps/web/src/auth/SessionLoading.tsx`
+- `apps/web/src/auth/SessionError.tsx`
+- `apps/web/src/auth/PreviewModeBanner.tsx`
+- `apps/web/src/auth/AuthProvider.test.tsx`
+- `apps/web/src/auth/ProtectedRoute.test.tsx`
+
+## 5. Files modified
+
+- `apps/web/src/auth/AuthProvider.tsx` — status, error, retry, race protection, timeout, event handling, refresh/sign-out results.
+- `apps/web/src/auth/context.ts` — typed `AuthStatus`, error, retry, and result signatures.
+- `apps/web/src/App.tsx` — provider-dependent protected portal routing and public auth routes.
+- `apps/web/src/App.test.tsx` — provider-wrapped app tests and public login test.
+- `apps/web/src/main.tsx` — mounted `AuthProvider` once at the application root.
+- `answer.md` — this report.
+
+## 6. Session architecture
+
+- `AuthProvider` is the single session owner at the root.
+- Initial state is `initializing` while Supabase configuration is present.
+- `getSession()` restores an existing session.
+- `onAuthStateChange()` keeps session/user state synchronized.
+- Derived status: `initializing`, `authenticated`, `unauthenticated`, or `error`.
+- An auth event that arrives before `getSession()` resolves marks the initial request as stale, preventing an older null result from overwriting a newer session.
+- A 10-second initialization timeout prevents indefinite loading.
+- Subscriptions are unsubscribed and timers cleared on unmount or retry.
+- Supabase remains responsible for session persistence; no custom token storage was added.
+
+## 7. Provider integration details
+
+- `main.tsx` wraps `<App />` once with `AuthProvider` inside `StrictMode`.
+- Public foundation, staff placeholder, health, and auth routes remain outside the protected guard.
+- `/portal/login`, `/portal/register`, and `/portal/forgot-password` are public.
+- All other `/portal/*` routes use `ProtectedRoute`.
+- Existing Overview, Profile, and Documents pages were not modified.
+- The foundation status now reports “Session foundation”.
+
+## 8. Protected route behavior
+
+- `initializing`: premium loading screen; protected children are not rendered.
+- `authenticated`: protected children render.
+- `unauthenticated`: protected children are removed immediately and the app redirects to `/portal/login?returnTo=<encoded path>`.
+- `error`: recoverable error screen with “Try again”.
+- Session expiry/sign-out: status becomes unauthenticated, content disappears, redirect occurs.
+- The login route is not wrapped, preventing redirect loops.
+- Return destination is preserved in the query string; the current placeholder login page does not consume it yet.
+
+## 9. Error and edge-case handling
+
+- No session on first visit: unauthenticated after initialization.
+- Existing session: authenticated.
+- Expired/invalid session: `SIGNED_OUT` clears the session; guard redirects.
+- Manual sign-out: provider calls Supabase and clears session; tested.
+- Token refresh: `refreshSession()` applies the returned session and clears it on failure.
+- Browser refresh: initialization runs again from Supabase persistence.
+- Temporary network failure: initialization error screen with retry.
+- Supabase service error: friendly generic message; raw service details are not displayed.
+- Auth changes while navigating: provider lives above the route tree, so state persists.
+- No passwords, access tokens, or refresh tokens are written to custom localStorage keys.
+
+## 10. UI changes
+
+- `SessionLoading`: navy brand mark, “Checking your session” / “Redirecting to sign in”, accessible live status, subtle pulse, reduced-motion compatible.
+- `SessionError`: premium card with alert icon, clear heading, generic explanation, retry action where useful, and a home link.
+- `PreviewModeBanner`: dev-only amber notice that authentication is not configured and portal data is not protected.
+- No portal sidebar/header redesign.
+
+## 11. Tests added
+
+- Provider initialization with no session.
+- Existing session restoration.
+- SIGNED_IN, TOKEN_REFRESHED, USER_UPDATED, and SIGNED_OUT events.
+- Subscription cleanup.
+- Initialization error and retry recovery.
+- Stale initial-session race protection.
+- Manual sign-out and refresh-session application.
+- `useAuth` outside-provider error.
+- Protected-route loading, authenticated content, unauthenticated redirect with return destination, error/retry, development preview, and expired-session removal.
+- App-level public login route and provider integration.
+
+## 12. Exact test results
+
+- Web test files: 7 passed.
+- Web tests: 50 passed.
+- Workspace test files: 52 passed, 4 skipped.
+- Workspace tests: 441 passed, 7 skipped.
+- No failures in executed suites.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials.
+
+## 13. Typecheck, lint, formatting, and build results
+
+- `pnpm --filter @formpilot/web typecheck`: pass.
+- `pnpm lint`: pass.
+- `pnpm format:check`: pass.
+- `pnpm build`: pass.
+- `pnpm test`: pass as reported above.
+
+## 14. Browser verification
+
+- Development preview (`/portal`): preview banner visible, Overview/Profile/Documents render, no console errors, no horizontal overflow at 390 and 1440.
+- `/portal/login`: public, no preview banner, no sign-in form (placeholder preserved).
+- Production build without Supabase configuration: `/portal` shows “Authentication is not configured”, renders no portal navigation, and shows the session error card at 390; `/portal/login` remains public.
+- Session error screen visually checked at 390.
+- Session loading screen was unit-tested but not browser-captured because the unconfigured development preview resolves immediately; no artificial delay was added to force it.
+- Production preview server was stopped after verification; the development server remains available locally.
+
+## 15. Known limitations
+
+- No real Supabase credentials were available, so live session restoration/refresh was not tested against Supabase; provider behavior was verified with mocks and the unconfigured production path.
+- In development without Supabase configuration, a clearly labeled preview mode bypasses the guard so the existing UI can be reviewed. This is not authentication and must not be used with real customer data.
+- In a production build without Supabase configuration, the portal is blocked by the session error screen.
+- The login page is still a placeholder and does not yet consume `returnTo`; configured unauthenticated users are redirected but cannot complete sign-in in this task.
+- The portal header account menu still shows the Task 01 “Guest preview” placeholder; no sign-out control is wired.
+- Server-side authorization and Supabase RLS remain mandatory and were not modified or runtime-verified in this task.
+
+## 16. Remaining issues
+
+- Real sign-in UI and return-destination consumption belong to a later task.
+- The header account menu does not yet reflect the authenticated user.
+- Real Supabase session behavior remains unverified without environment credentials.
+- The pre-existing 7 skipped Supabase integration tests still require local credentials.
+
+## 17. Task 06 confirmation
+
+Task 06 was not started. Registration, login form design, password recovery UI, email verification UI, profile editing, uploads, document processing, applications, AI, browser automation, database migrations, RLS changes, and business portal work were not implemented.
+
+## 18. Final Git branch, HEAD, and status
+
+- Branch: `main`
+- HEAD: `4703178066d4559b4237b903b564f42146e4c8fa`
+- `origin/main`: `4703178066d4559b4237b903b564f42146e4c8fa`
+- Modified tracked files: 5 code files plus `answer.md`.
+- Untracked: 6 new auth files.
+- No reset, clean, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 19. Commit and push status
+
+- No commit was created for Task 05.
+- No push was performed.
+- The remote `main` remains at `4703178066d4559b4237b903b564f42146e4c8fa`.
