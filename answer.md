@@ -2101,3 +2101,198 @@ This work was preserved and pushed because it is legitimate local work; it is no
 - The synchronized project code is on `origin/main` at `2d6d6ed`.
 - The report-only commit follows immediately and contains only `answer.md`.
 - No real credentials, service-role keys, tokens, or customer data were committed.
+
+---
+
+# Repository Audit Fix and Documentation Alignment Report
+
+**Date/time:** 2026-12-14T00:42:26+06:00
+
+**Branch:** `main`
+
+**Previous audited commit:** `14aa83ddc46d596ba150c84862657eac34aa0d9a`
+
+## 1. Problems discovered
+
+1. **CI shared-package resolution failed on a clean runner.**
+   - API, Worker, Web, and testing suites could not resolve `@formpilot/shared` subpaths such as `domain-ids`, `customer-deletion`, `jobs`, and `job-token`.
+   - Root cause: Vitest resolved the package through the `node` export to `packages/shared/dist`, but CI ran tests before that directory was built. Local runs passed only because `dist` already existed.
+2. **Deletion worker env test was Windows-only.**
+   - `apps/worker/src/config/deletion-env.test.ts` used `C:\temp\...` as the valid absolute path. On Ubuntu, Node's `isAbsolute()` rejects that path, so three tests failed.
+3. **Product documentation drifted toward an AI form builder.**
+   - `product-requirements.md`, `mvp-scope.md`, `human-approval-workflow.md`, role/data-model docs, and README contained custom-form or form-builder language inconsistent with the approved external-website application-processing product.
+4. **Deletion E2E test duplicated the Auth signup mapping.**
+   - The Phase 3 Auth trigger now creates the customer identity/mapping on Auth signup. The E2E test still inserted its own mapping, causing a unique conflict and a real local integration failure.
+
+## 2. Technical fixes
+
+### 2.1 Deterministic shared source resolution for tests
+
+Added `vitest.shared.ts` with explicit aliases:
+
+- `@formpilot/shared` → `packages/shared/src/index.ts`
+- `@formpilot/shared/*` → `packages/shared/src/*.ts`
+
+Applied the aliases to the root, API, Worker, Web, shared, and testing Vitest configs. Tests no longer depend on `packages/shared/dist`. Production Node exports still use compiled `dist` after `pnpm build`.
+
+Verified by moving `packages/shared/dist` aside and running the full package/root test suites.
+
+### 2.2 Cross-platform deletion env test
+
+Replaced the Windows literal with:
+
+```ts
+resolve(tmpdir(), "formpilot-deletion-ledger.jsonl")
+```
+
+Added a test that accepts the platform-native absolute temp path. Relative-path rejection and production validation remain unchanged.
+
+### 2.3 Product scope and documentation alignment
+
+Added `docs/phase-0/product-scope-correction.md` and corrected:
+
+- `README.md`
+- `docs/phase-0/product-requirements.md`
+- `docs/phase-0/mvp-scope.md`
+- `docs/phase-0/human-approval-workflow.md`
+- `docs/phase-0/role-permission-matrix.md`
+- `docs/phase-0/database-data-dictionary.md`
+- `docs/phase-0/database-erd.md`
+- `docs/phase-0/architecture-decisions.md`
+- `docs/phase-0/phase-0-summary.md`
+- `docs/phase-0/phase-0-technical-audit.md`
+- `docs/phase-0/phase-1-exit-report.md`
+- `docs/phase-0/phase-2-implementation-plan.md`
+- `docs/phase-0/security-checklist.md`
+- `docs/phase-0/rls-policy-matrix.md`
+- `docs/phase-0/document-lifecycle.md`
+- `docs/phase-0/consent-and-privacy.md`
+- `docs/phase-0/browser-automation-policy.md`
+- `docs/phase-0/ai-provider-evaluation.md`
+- `docs/architecture/overview.md`
+- `docs/roadmap/implementation-plan.md`
+
+The corrected product definition is: FormPilot AI is an AI-assisted B2B2C agency/customer application-processing platform for **existing third-party websites**. It is not an AI form builder. Customer Identity, Master Profile, Document Vault, AI extraction/mapping, Human Review, Customer Approval, Browser Automation, and Audit are described with accurate implementation status.
+
+### 2.4 Deletion E2E alignment with the Auth trigger
+
+The E2E test now creates the Auth user first, reads the trigger-created customer mapping, and uses that customer identity for profile/document/deletion assertions. Cleanup purges the trigger-created customer and deletes the Auth user.
+
+## 3. Files changed
+
+Synchronization/audit commit `6d0ac98` (29 files):
+
+- `README.md`
+- `vitest.shared.ts` (new)
+- `vitest.config.ts`
+- `apps/api/vitest.config.ts`
+- `apps/web/vitest.config.ts`
+- `apps/worker/vitest.config.ts`
+- `packages/shared/vitest.config.ts`
+- `packages/testing/vitest.config.ts`
+- `apps/worker/src/config/deletion-env.test.ts`
+- `docs/architecture/overview.md`
+- `docs/roadmap/implementation-plan.md`
+- `docs/phase-0/product-scope-correction.md` (new)
+- `docs/phase-0/product-requirements.md`
+- `docs/phase-0/mvp-scope.md`
+- `docs/phase-0/human-approval-workflow.md`
+- `docs/phase-0/role-permission-matrix.md`
+- `docs/phase-0/database-data-dictionary.md`
+- `docs/phase-0/database-erd.md`
+- `docs/phase-0/architecture-decisions.md`
+- `docs/phase-0/phase-0-summary.md`
+- `docs/phase-0/phase-0-technical-audit.md`
+- `docs/phase-0/phase-1-exit-report.md`
+- `docs/phase-0/phase-2-implementation-plan.md`
+- `docs/phase-0/security-checklist.md`
+- `docs/phase-0/rls-policy-matrix.md`
+- `docs/phase-0/document-lifecycle.md`
+- `docs/phase-0/consent-and-privacy.md`
+- `docs/phase-0/browser-automation-policy.md`
+- `docs/phase-0/ai-provider-evaluation.md`
+
+Follow-up commit `bdd495a` (1 file):
+
+- `apps/worker/src/deletion/deletion-e2e.integration.test.ts`
+
+## 4. Tests executed and actual results
+
+### Clean shared-package simulation
+
+`packages/shared/dist` was moved aside before these runs:
+
+| Check | Result |
+|---|---|
+| `pnpm install --frozen-lockfile` | Pass |
+| `pnpm typecheck` | Pass |
+| `pnpm --filter @formpilot/api test` | 12 files / 92 tests passed |
+| `pnpm --filter @formpilot/worker test` | 25 passed, 4 skipped files; 241 passed, 7 skipped tests |
+| `pnpm --filter @formpilot/web test` | 2 files / 10 tests passed |
+| `pnpm test` | 47 passed, 4 skipped files; 401 passed, 7 skipped tests; scripts 6/6 |
+| `pnpm build` | Pass |
+| Worker production boundary | 7 tests passed |
+| API production boundary | 17 tests passed |
+
+### Other checks
+
+| Check | Result |
+|---|---|
+| `pnpm lint` | Pass |
+| `pnpm format:check` | Pass |
+| `pnpm check:links` | 45 Markdown files, 0 broken |
+| `pnpm check:env-example` | Pass |
+| `pnpm check:vite-env` | Pass |
+| `pnpm check:bundle-secrets` | Pass |
+| `pnpm audit --audit-level high` | No known vulnerabilities |
+| `git diff --check` | Pass |
+
+### Local Supabase / RLS
+
+| Test | Result |
+|---|---|
+| `customer_identity_profile_rls.sql` | Pass |
+| `customer_deletion_lifecycle_rls.sql` | Pass |
+| `customer_portal_rls.sql` | Pass |
+| Local deletion integration suite | 4 files / 7 tests passed |
+
+Hosted Supabase was not accessed. Production database verification was not performed.
+
+## 5. GitHub Actions status
+
+Both workflows are green on `main` after the fixes:
+
+- CI run `49147967867` — success
+- Security run `49147967882` — success
+- CI run `49148415728` (E2E follow-up) — success
+- Security run `49148415758` (E2E follow-up) — success
+
+One non-blocking annotation remains: GitHub reports that `actions/checkout@v4`, `actions/setup-node@v4`, and `pnpm/action-setup@v4` target deprecated Node.js 20 and are being forced onto Node.js 24. The jobs still pass.
+
+## 6. Security regression results
+
+- Permanent Customer ID remains independent of any agency.
+- Tenant/shop authorization and purpose-specific grants remain in the existing contracts/RLS.
+- Profile versioning and duplicate/cross-customer rejection remain tested.
+- Document reuse authorization contracts remain unchanged.
+- Customer deletion blocks access and finalization guards remain tested.
+- Job-token/authorization-version contracts remain unchanged.
+- No CAPTCHA/OTP/payment/identity-verification bypass was introduced.
+- No secrets or credentials were added.
+
+## 7. Remaining unresolved issues
+
+- Phase 3 customer portal is still WIP and not wired into `App.tsx`; dashboard/profile/documents pages and browser verification remain incomplete.
+- External-site application processing, AI runtime, review/approval persistence, browser submission, and customer Document Vault persistence are not implemented.
+- Hosted Supabase and production deployment are not verified.
+- Seven-day physical deletion from managed backups remains **not guaranteed**.
+- The GitHub Actions Node 20 action deprecation is non-blocking but should be updated later.
+- U-07, U-08, U-25, and U-33 remain unresolved.
+
+## 8. Commit and push status
+
+- Corrective commit: `6d0ac989cbfd377adc56aab28ac61d4abb2c9e9d`
+- E2E follow-up: `bdd495a0061a3f374f3f1389395e4c6a0f680a44`
+- Both pushed to `origin/main`.
+- This report is a subsequent report-only commit containing `answer.md`.
+- No force-push, reset, clean, or history rewrite was performed.
