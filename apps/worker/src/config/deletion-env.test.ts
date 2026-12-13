@@ -1,8 +1,11 @@
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDeletionWorkerEnv } from "./deletion-env.js";
 
 const serviceKey = "local-service-role-key-0123456789abcdef";
 const hmacKey = "local-tombstone-hmac-key-0123456789";
+const ledgerPath = resolve(tmpdir(), "formpilot-deletion-ledger.jsonl");
 
 function validEnv(overrides: Record<string, string | undefined> = {}) {
   return {
@@ -10,7 +13,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     SUPABASE_SERVICE_ROLE_KEY: serviceKey,
     DELETION_WORKER_ID: "deletion-worker-local",
     DELETION_TOMBSTONE_HMAC_KEY: hmacKey,
-    DELETION_LEDGER_PATH: "C:\\temp\\formpilot-deletion-ledger.jsonl",
+    DELETION_LEDGER_PATH: ledgerPath,
     ...overrides,
   };
 }
@@ -68,6 +71,12 @@ describe("deletion worker environment", () => {
     expect(() =>
       parseDeletionWorkerEnv(validEnv({ DELETION_LEDGER_PATH: "relative/ledger.jsonl" })),
     ).toThrow(/absolute path/);
+  });
+
+  it("accepts the platform-native absolute temp path", () => {
+    const config = parseDeletionWorkerEnv(validEnv());
+
+    expect(config.ledgerPath).toBe(ledgerPath);
   });
 
   it("validates booleans and numeric bounds", () => {

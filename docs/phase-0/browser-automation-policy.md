@@ -42,7 +42,7 @@ Each integration must have a versioned specification containing:
 | ToS status | `approved` / `prohibited` / `unreviewed`; unreviewed = disabled |
 | Legal review reference | Owner/date |
 | Authentication method | User-assisted login, session handoff, or approved mechanism |
-| Required fields | Mapping to FormPilot form fields |
+| Required fields | Mapping to the existing external site's fields |
 | File upload rules | Types/sizes accepted |
 | Confirmation signal | What proves successful submission |
 | Rate limits | Per tenant/account/site |

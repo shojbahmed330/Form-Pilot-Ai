@@ -1,20 +1,22 @@
 # FormPilot AI — Product Requirements
 
-**Status:** Proposed
-**Version:** 1.0 (Phase 0 consolidation)
-**Last updated:** 2026-12-12
-**Primary reference:** [`answer.md`](../../answer.md) v0.2
-**Implementation state:** Not implemented. This document specifies intended behavior only.
+**Status:** Proposed; product scope corrected 2026-12-14
+**Version:** 1.1
+**Last updated:** 2026-12-14
+**Primary reference:** [`product-scope-correction.md`](product-scope-correction.md)
+**Implementation state:** Partially implemented. Customer identity/profile contracts and local schema, deletion lifecycle, and a WIP customer portal foundation exist. External-site application processing, AI runtime, review/approval persistence, browser submission, and production deployment are not implemented.
 
 ---
 
 ## 1. Purpose
 
-FormPilot AI is a B2B2C form and application preparation platform for small businesses, shop owners, service providers, and agencies that manage applications on behalf of many customers.
+FormPilot AI is a B2B2C agency and customer application-processing platform for small businesses, shop owners, service providers, and agencies that manage applications on behalf of many customers.
 
-The organization is the tenant. Staff prepare customer profiles, collect documents, map data to forms, review AI-generated values, obtain customer consent and approval, and optionally submit an application to an allowlisted external website through an isolated browser worker.
+The organization is the tenant. Staff prepare customer profiles, collect documents, map data to the fields of **existing third-party websites**, review AI-generated values, obtain customer consent and approval, and submit an application to an allowlisted external website through an isolated browser worker.
 
-AI may assist. AI may not consent, approve, or submit independently.
+FormPilot AI does **not** create the target forms or operate a form builder. It processes applications on forms that already exist on external sites.
+
+AI may assist with extraction and field mapping. AI may not consent, approve, or submit independently.
 
 ## 2. Problem
 
@@ -36,7 +38,7 @@ Agencies repeatedly re-key the same customer information into different forms, c
 1. **Human control over consequential actions.** No external submission without internal review and customer approval.
 2. **Tenant isolation by construction.** Organization is the hard boundary at API, database, storage, and worker layers.
 3. **Customer as data subject.** Customers have their own portal identity and rights; staff act under scoped authority.
-4. **Consent is granular.** Storage, AI extraction, AI form filling, and external submission are separate purposes.
+4. **Consent is granular.** Storage, AI extraction, AI field mapping, and external submission are separate purposes.
 5. **AI output is untrusted.** Schema validation, source attribution, confidence, and human review are mandatory.
 6. **Least privilege.** Operators and Reviewers see only assigned customers.
 7. **Evidence over assertion.** Consent, approval, and submission produce immutable evidence.
@@ -71,18 +73,19 @@ Agencies repeatedly re-key the same customer information into different forms, c
 - **FR-DOC-06:** Deletion respects retention, legal hold, and audit requirements.
 - **FR-DOC-07:** Document access is limited to Owner/Admin, assigned Operator/Reviewer, or the owning customer.
 
-### 5.4 Forms and applications
+### 5.4 External application processing
 
-- **FR-FRM-01:** Authorized staff can create form templates with text, number, date, email, select, checkbox, and file fields.
-- **FR-FRM-02:** Fields support required/optional, validation, conditional visibility, and sensitivity flags.
-- **FR-FRM-03:** Published form versions are immutable; edits create a new version.
-- **FR-FRM-04:** A form version can be instantiated as a customer application.
-- **FR-FRM-05:** Application values retain provenance (user, AI, import), source reference, and confidence where applicable.
-- **FR-FRM-06:** Completed forms can be exported; export formats are unresolved.
+- **FR-APP-01:** Authorized staff can create an application for an allowlisted external website and an existing customer.
+- **FR-APP-02:** The application references the external site's existing fields; FormPilot does not author the target form.
+- **FR-APP-03:** Staff can map customer profile values and authorized document data to those external fields.
+- **FR-APP-04:** An immutable application snapshot captures the exact values and file references to be submitted.
+- **FR-APP-05:** Application values retain provenance (staff, AI, import), source reference, and confidence where applicable.
+- **FR-APP-06:** Submission requires active consent, internal review, exact customer approval, a matching snapshot hash, an enabled integration, and unexpired approval.
+- **FR-APP-07:** Export formats for customer data or submission evidence remain unresolved.
 
 ### 5.5 AI assistance
 
-- **FR-AI-01:** AI extraction and form filling run only after active customer consent for the relevant purpose.
+- **FR-AI-01:** AI extraction and field mapping run only after active customer consent for the relevant purpose.
 - **FR-AI-02:** AI output is schema-validated; invalid output is rejected.
 - **FR-AI-03:** Extracted values include source and confidence; unsourced values are marked as needing input.
 - **FR-AI-04:** AI may not invent missing personal facts.

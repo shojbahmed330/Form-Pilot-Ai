@@ -1,10 +1,12 @@
 # FormPilot AI — Human Approval Workflow
 
-**Status:** Proposed
-**Version:** 1.0
-**Last updated:** 2026-12-12
-**Related:** ADR-004, ADR-005, `role-permission-matrix.md`, `browser-automation-policy.md`
-**Implementation state:** Not implemented.
+**Status:** Proposed; product scope corrected 2026-12-14
+**Version:** 1.1
+**Last updated:** 2026-12-14
+**Related:** ADR-004, ADR-005, `role-permission-matrix.md`, `browser-automation-policy.md`, `product-scope-correction.md`
+**Implementation state:** Not implemented. This is a workflow specification only.
+
+> **Product correction:** approval applies to an external application snapshot for an existing third-party website. FormPilot does not operate a custom form builder or a custom-form submission path. An integration is required for every external application snapshot.
 
 ---
 
@@ -36,10 +38,10 @@ External submission is allowed only when **all** are true:
 | 8 | No successful submission already recorded for this snapshot | API + worker |
 | 9 | Customer approval bound to the same integration | API + worker |
 | 10 | Approval request token single-use and consumed | API |
-| 11 | Snapshot `integration_id` equals application `integration_id` (both null only for custom forms) | API + DB trigger |
+| 11 | Snapshot `integration_id` equals application `integration_id` and is present | API + DB trigger |
 | 12 | Tenant, customer, application, snapshot, and integration match across approval request and approval | API + DB composite FKs/trigger |
 | 13 | Each approval references its originating `approval_request_id` | DB unique FK |
-| 14 | Custom-form snapshots have no integration and cannot be externally submitted | API + worker |
+| 14 | An application without an enabled external integration cannot be externally submitted | API + worker |
 
 ## 3. End-to-end sequence
 
@@ -89,14 +91,14 @@ sequenceDiagram
 
 A snapshot is the exact payload the customer approves and the worker submits.
 
-- Include: tenant, customer, application, form version, target `integration_id` (null for custom forms), field keys, values, file references (document version IDs), submission metadata required by the form.
+- Include: tenant, customer, application, external site integration, external field keys, values, file references (document version IDs), and submission metadata required by the external form.
 - Exclude: internal notes, staff comments, audit metadata, AI prompts, confidence scores not needed for submission.
 - Canonicalization: stable key order, normalized Unicode, normalized dates, explicit nulls, versioned algorithm (`canonicalization_version`).
 - Hash: SHA-256 over the canonical bytes; store hex.
 - Snapshot is immutable; any change creates a new snapshot.
 - The customer-facing review must render the same canonical values, with human-readable labels.
-- **Custom forms:** `integration_id` is null; snapshot approval is for the internal/export workflow, not external submission. External submission endpoints reject it.
-- **External forms:** `integration_id` is mandatory and must equal the application's enabled integration. A snapshot with a different or missing integration is invalid.
+- **External applications:** `integration_id` is mandatory and must equal the application's enabled integration. A snapshot with a different or missing integration is invalid.
+- **No custom-form submission path:** FormPilot processes existing external website forms; it does not create or submit custom-built forms.
 
 ## 5. Internal review
 
@@ -136,7 +138,7 @@ Before enqueue:
 4. Verify both approvals are active, unexpired, and bound to the current snapshot hash, customer, application, and integration.
 5. Verify each approval references a consumed, single-use `approval_request_id` for the same snapshot/type/integration.
 6. Verify the latest `approval_events` state is `active` and matches the status cache; reject revoked/expired approvals.
-7. Verify snapshot `integration_id` equals application `integration_id`; both null means custom form and submission is rejected.
+7. Verify snapshot `integration_id` equals application `integration_id` and is present; missing integration means submission is rejected.
 8. Verify integration is enabled for the tenant and ToS-approved.
 9. Verify no successful submission exists.
 10. Create job with idempotency key and the same binding fields.
@@ -151,7 +153,7 @@ Replay prevention:
 - Submission idempotency key unique per tenant.
 - Any data **or integration** change creates a new snapshot and revokes approvals.
 - Cross-site reuse impossible because integration is bound to snapshot, request, and approval.
-- Custom-form approvals cannot be used for external submission.
+- Approvals without a matching external integration cannot be used for submission.
 - Revoked/expired approval events block submission even if an old status cache says active.
 
 ### 8.1 Approval evidence, current validity, and revocation history
@@ -303,7 +305,7 @@ Evidence retention is unresolved (U-23).
 | Customer approval missing/expired | Block; request new approval |
 | Snapshot hash mismatch | Critical block; audit; investigate |
 | Snapshot/integration mismatch | Critical block; audit; require new snapshot and approvals |
-| Custom-form snapshot targeted for external submission | Block; audit; no submission |
+| Application snapshot missing a matching external integration | Block; audit; no submission |
 | Approval request already consumed/expired | Block; require new request |
 | Integration disabled/ToS changed | Block; notify; manual fallback |
 | Site requires OTP/CAPTCHA | Pause; human handoff; no bypass |

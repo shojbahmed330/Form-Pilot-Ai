@@ -101,7 +101,7 @@ Implemented locally as shared contracts only, with no database, API route, stora
 
 Contract tests: **26 focused tests** in `packages/shared/src/customer-domain.test.ts`, including negative authorization, cross-shop, cross-tenant, expired/revoked grant, temporary-file reuse, QR token/TTL, and duplicate-profile-field cases.
 
-Limitations: these are contracts/validators only. No customer identity persistence, profile storage, vault storage, QR token issuer, API endpoint, database migration, RLS policy, or production execution exists.
+Limitations at Gate 5A: these were contracts/validators only. Later Phase 2 local work added customer identity/profile and deletion migrations, RLS policies, and a WIP portal; Document Vault storage, QR token issuer, and production execution still do not exist.
 
 ---
 

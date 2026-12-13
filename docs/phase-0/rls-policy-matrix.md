@@ -282,6 +282,6 @@ The RLS predicates mirror `role-permission-matrix.md`:
 
 Any divergence is a defect in either this matrix or the role matrix and must be corrected before Phase 2.
 
-## 9. No implementation claim
+## 9. Implementation status
 
-No SQL, policy, helper function, bucket, or test exists. This is a design specification only.
+Local Task 2.1 identity/profile, deletion, and portal RLS policies and helper functions exist and passed disposable-database tests. A private customer-avatar bucket and Storage policies exist. The rest of this matrix remains a design specification. Hosted Supabase RLS is not applied or verified.

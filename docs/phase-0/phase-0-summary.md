@@ -6,7 +6,7 @@
 **Version:** 1.0
 **Last updated:** 2026-12-13
 **Primary reference:** [`answer.md`](../../answer.md) v0.2
-**Implementation state:** Gate 1, Gate 2, Gate 3, and Gate 4 foundations exist and are committed. The Task 14 Phase 1 exit review awaits human acceptance. No production queue backend, durable replay/revocation provider, real durable queue, SQL, Supabase cloud, authentication login flow, AI provider call, or browser automation exists.
+**Implementation state:** Gate 1, Gate 2, Gate 3, and Gate 4 foundations exist and are committed. Gate 5A contracts, local customer identity/profile and deletion migrations, and a WIP customer portal foundation exist. The Task 14 Phase 1 exit review awaits human acceptance. No production queue backend, durable replay/revocation provider, AI provider call, browser automation, external-site submission, or production deployment exists. Local Supabase testing is not production verification.
 
 ---
 
@@ -65,7 +65,7 @@ Phase 0 audit history is preserved. Later approval and remediation records are a
 8. **Approval requests are single-use, expiring, and bound** to snapshot + integration.
 9. **Assignment-scoped access is approved**, not merely proposed.
 10. **RLS is defense-in-depth**, not a replacement for API authorization.
-11. **Snapshots bind customer and integration; approvals reference `approval_request_id`.** Custom forms have null integration and cannot be externally submitted.
+11. **Snapshots bind customer and integration; approvals reference `approval_request_id`.** External applications require an enabled integration; there is no custom-form submission path.
 12. **Service delivery is recorded in `service_agreements`, not consent.** Document storage legal basis remains unresolved.
 13. **Document processing and retention states are separate enums** with defined transitions.
 14. **Application `needs_review` and job retry semantics are aligned** with their enums.
@@ -106,11 +106,11 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
 ### Security
 
-- No authentication, authorization, consent, approval, audit, or worker controls exist.
-- No threat-model validation, pen test, or dependency scan has run.
-- No secret manager or environment separation exists.
+- No complete production authentication, authorization, consent, approval, or audit flow exists. WIP portal auth components and local RLS tests exist.
+- No threat-model validation or penetration test has run; dependency audit is configured.
+- No secret manager or production environment separation exists.
 - No CSRF/CSP/rate-limit implementation exists.
-- No cross-tenant tests exist.
+- Local cross-tenant/customer RLS tests exist; production multi-tenant validation does not.
 - AI/automation vendor security terms are unverified for FormPilot's use case.
 
 ### Product/legal
@@ -153,7 +153,9 @@ Known limitations:
 - No legal review has occurred.
 - External site feasibility is unknown.
 
-## 9. Actions not performed
+## 9. Actions not performed during the Phase 0 consolidation
+
+> This section is a point-in-time record. Later Phase 2 local migrations and the WIP portal are documented separately and do not retroactively change this Phase 0 record.
 
 - No application code.
 - No SQL or migrations.

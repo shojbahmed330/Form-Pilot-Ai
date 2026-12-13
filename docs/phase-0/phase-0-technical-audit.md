@@ -238,7 +238,7 @@ These are corrected in the documents. No product architecture decision was chang
 | `database-erd.md` | Snapshot/approval/integration binding; service agreements; state alignment; duplicate removal |
 | `database-data-dictionary.md` | New columns/tables/enums; document state split; approval request binding |
 | `rls-policy-matrix.md` | Service agreements; approval/snapshot RPC-only writes; role/RLS corrections |
-| `human-approval-workflow.md` | Approval request/integration/customer binding; custom forms; state semantics |
+| `human-approval-workflow.md` | Approval request/integration/customer binding; external application snapshots; state semantics |
 | `browser-automation-policy.md` | Worker token/precondition binding; approval request IDs |
 | `document-lifecycle.md` | Split processing/retention states; transitions; failure handling |
 | `consent-and-privacy.md` | Legal-basis separation; service agreements; purpose changes |
@@ -313,7 +313,7 @@ Every gate requires explicit human approval. U-03A is approved; U-03B–E and U-
 | Item | Status |
 |---|---|
 | Approval bound to tenant/customer/application/snapshot/type/approver | Documented |
-| Snapshot bound to target integration (nullable for custom forms) | Documented |
+| Snapshot bound to a required external target integration | Documented |
 | Approvals reference originating approval request | Documented |
 | Approval requests single-use/expiring/replay-resistant | Documented |
 | Composite FKs/transactional validation specified | Documented |

@@ -9,6 +9,8 @@
 > **Permanent-identity overlay:** a global `customer_identities` row is shop-independent; `shop_customer_links` remains the tenant/shop-scoped relationship. A Customer ID is never authorization. See `customer-identity-profile-schema.md`.
 >
 > **Deletion overlay:** a deletion request immediately blocks all authenticated customer/profile access through RLS. Finalization clears the raw Customer ID from the request, removes job/step/target rows, and stores only a keyed hash in the tombstone. See `customer-account-deletion.md`.
+>
+> **Product scope correction:** `form_*` entities represent captured field mappings for existing external websites, not a user-facing form builder. Every external application snapshot requires an enabled integration. See `product-scope-correction.md`.
 
 ---
 
@@ -125,7 +127,7 @@ erDiagram
 | `approvals` | `approval_events` | 1:N | Restrict; append-only history | `(tenant_id, approval_id)` |
 | `organizations` | `approval_events` | 1:N | Retain per audit policy | `tenant_id` |
 | `jobs` | `approval_events` | 1:N | Restrict; worker event identity | `(tenant_id, job_id)` |
-| `organization_site_access` | `applications` | 1:N | Restrict; custom forms have null integration | `(tenant_id, integration_id)` |
+| `organization_site_access` | `applications` | 1:N | Restrict; external applications require an integration | `(tenant_id, integration_id)` |
 | `organization_site_access` | `application_snapshots` | 1:N | Restrict; integration must stay enabled | `(tenant_id, integration_id)` |
 | `organization_site_access` | `approval_requests` | 1:N | Restrict | `(tenant_id, integration_id)` |
 | `organization_site_access` | `approvals` | 1:N | Restrict | `(tenant_id, integration_id)` |
@@ -154,9 +156,9 @@ erDiagram
 | `legal_holds` | Retention override |
 | `consent_policies` | Immutable purpose/policy versions |
 | `consents` | Customer consent grants/revocations |
-| `form_templates` | Tenant form definition |
-| `form_template_versions` | Immutable published schema |
-| `form_fields` | Field definitions |
+| `form_templates` | Captured external-site field profile (legacy name; not a form builder) |
+| `form_template_versions` | Immutable captured external field schema version |
+| `form_fields` | External field mapping definitions |
 | `applications` | Application instance |
 | `application_annotations` | Internal review notes (field-scoped or application-scoped) |
 | `application_values` | Field values with provenance |
@@ -250,7 +252,7 @@ Rules:
 ## 6. Immutability and audit
 
 - `document_versions`: no updates after insert; new file = new version.
-- `form_template_versions`: immutable after publish; draft edits create a new version.
+- `form_template_versions`: immutable per captured external field schema version; changes create a new mapping version.
 - `application_snapshots`: immutable; hash stored; no updates.
 - `approvals`: immutable grant evidence; `status`/`revoked_at` are current-validity caches, not history. Revocation appends `approval_events`; evidence fields are never overwritten.
 - `approval_events`: append-only; no update/delete grants.

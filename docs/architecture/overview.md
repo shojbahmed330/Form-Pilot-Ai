@@ -1,21 +1,23 @@
 # FormPilot AI — Architecture Overview
 
 ## Status
-Planning specification only. It is not proof of implemented or runtime-tested functionality. The current repository README identifies this as a starter scaffold; verify the actual code before making implementation claims.
+Planning specification with partial local implementation. It is not proof of production functionality. See `product-scope-correction.md` and the README for the current verified state.
 
 ## Intended product
-An AI-assisted form preparation platform to help users organize profile information and documents, map them to supported forms, review generated values, and explicitly approve any final external submission.
+An AI-assisted B2B2C agency and customer application-processing platform. It organizes reusable customer profiles and documents, extracts and maps data to the **existing fields of allowlisted third-party websites**, supports staff review, obtains exact customer approval, and submits through controlled browser automation.
+
+It is not an AI form builder and does not create target forms or form-template experiences.
 
 ## Intended components
 1. React + Vite + TypeScript web client.
 2. Supabase Cloud for Auth, PostgreSQL, and Storage, after schema and security review.
 3. Trusted TypeScript server API for privileged operations; no service-role key in browser code.
 4. Provider-neutral AI adapter for extraction, field mapping, and drafting. Model output is untrusted and schema-validated.
-5. Isolated worker for document processing and permitted browser workflows.
+5. Isolated worker for document processing and permitted browser submission to existing external websites.
 6. Audit and observability for authorization decisions, consent, job state, and failures, while minimizing sensitive logs.
 
 ## Core workflow
-Authenticate → select authorized workspace → provide purpose-specific consent → select profile/documents → AI prepares structured suggestions → validate and show a review screen → user approves exact data → permitted automation executes → record outcome.
+Authenticate → select authorized workspace → provide purpose-specific consent → select profile/documents → AI extracts and maps values to an existing external site's fields → staff validate and review → customer approves the exact snapshot → permitted browser automation submits to the allowlisted site → record receipt and outcome.
 
 No external form submission without explicit human approval of the exact submission.
 

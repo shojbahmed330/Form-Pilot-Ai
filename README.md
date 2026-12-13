@@ -1,8 +1,10 @@
 # FormPilot AI
 
-FormPilot AI is an AI-assisted form and application preparation platform for agencies and small businesses managing applications on behalf of multiple customers.
+FormPilot AI is an **AI-assisted B2B2C agency and customer application-processing platform** for agencies and small businesses managing applications on behalf of multiple customers.
 
-The approved direction is a **B2B2C agency/operator model**: an organization is the tenant, staff prepare customer applications, customers grant purpose-specific consent and approve the exact submission, and no external submission occurs without both internal review and customer approval.
+The approved direction is a **B2B2C agency/operator model**: an organization is the tenant, staff prepare applications for **existing third-party websites**, customers grant purpose-specific consent and approve the exact submission, and no external submission occurs without both internal review and customer approval.
+
+FormPilot AI is **not an AI form builder**. It does not create target forms or form-template experiences; it extracts and maps customer data to forms that already exist on allowlisted external sites. The Customer Document Vault is a supporting capability, not the main product. See [product scope correction](docs/phase-0/product-scope-correction.md).
 
 ## Current status
 
@@ -20,12 +22,15 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 - A local deletion runner with idempotent requests, lease-based durable jobs, a PostgREST-backed deletion store, Storage/Auth/database adapters, seven-day deadline tracking, restore replay, and per-customer key destruction. Managed backup deletion remains **not guaranteed**.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, customer identity/profile/vault persistence, QR token issuance, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
+**Implemented locally:** Gate 5A customer-domain contracts; local customer identity/profile schema and RLS; local customer deletion lifecycle, worker runtime, restore gate, and security tests; local Supabase verification; and a WIP customer portal foundation (Auth provider, auth pages, profile API, portal migration, avatar bucket, portal RLS test). The portal is **not yet wired into the app routes**.
+
+**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, external-site application processing, AI provider integration, browser automation, external submission, customer Document Vault persistence/upload/scanner, staff workspace, approval/consent persistence, production deployment, and production backup verification. Worker entrypoints run in explicit health-only mode unless the dedicated deletion runtime is explicitly configured. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
 
 Do not treat planning documents as evidence of runtime security testing.
 
 ## Start here
 
+- [Product scope correction](docs/phase-0/product-scope-correction.md)
 - [Phase 0 summary](docs/phase-0/phase-0-summary.md)
 - [Phase 1 implementation plan](docs/phase-0/phase-1-implementation-plan.md)
 - [Development runbook](docs/phase-0/development-runbook.md)
@@ -58,7 +63,7 @@ Do not treat planning documents as evidence of runtime security testing.
 
 - `/` — foundation status
 - `/app` — staff application placeholder
-- `/portal` — customer portal placeholder
+- `/portal` — customer portal foundation route; the WIP portal pages are not yet wired into `App.tsx`
 - `/health` — web shell health status
 
 API (when running):
@@ -66,7 +71,7 @@ API (when running):
 - `GET /health` — API process health
 - `GET /ready` — API readiness status
 
-These are placeholders only; no authentication login flow, customer data, or product workflow exists.
+The staff route remains a placeholder. Customer auth/profile components and local Supabase migrations exist, but the portal is not yet a complete routed experience.
 
 ## Local development
 
@@ -99,7 +104,7 @@ pnpm start:worker:ai
 pnpm start:worker:browser
 ```
 
-The web app is served by Vite. The API can be run with `pnpm dev:api` or `pnpm start:api`. Both are foundation shells; no authentication login flow, customer data, or product workflow exists.
+The web app is served by Vite. The API can be run with `pnpm dev:api` or `pnpm start:api`. The API is still a foundation shell. Customer auth/profile components, local Supabase migrations, and a WIP portal exist, but the portal is not yet routed in `App.tsx` and no external application workflow is implemented.
 
 ## Validation
 
@@ -130,7 +135,8 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 - The Gate 2 API requires `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL`; startup fails if any is missing, empty, or invalid.
 - Gate 3 workers use `WORKER_ID`, `WORKER_POOL`, `WORKER_INSTANCE_ID`, `WORKER_CONCURRENCY`, `WORKER_HEALTH_HOST`, `WORKER_HEALTH_PORT`, `WORKER_JOB_TIMEOUT_MS`, `WORKER_TEMP_ROOT`, and `LOG_LEVEL`.
 - Worker env parsing uses a strict allowlist of worker configuration and documented harmless runtime variables. It rejects unrecognized variables and common credential/connection patterns, and removes rejected values from the provided environment object before application modules are dynamically loaded. This is not operating-system-level process isolation; deployment must not inject credentials the worker does not need.
-- No Supabase, AI, queue, or external-service connection exists.
+- Local Supabase may be used for disposable testing; no hosted Supabase, production AI provider, production queue, or external-service connection is configured.
+- Browser-safe Supabase configuration uses only `VITE_SUPABASE_URL` and the public `VITE_SUPABASE_ANON_KEY`; service-role keys must never be exposed.
 
 ## Safety principles
 
@@ -143,4 +149,4 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 
 ## Validation status
 
-Gate 1, Gate 2, and the Gate 3 worker foundation validation commands were executed locally with Node `26.13.0` and pnpm `12.27.0`: workspace verification, lint, typecheck, tests, production build, worker `dist` inspection, environment checks, secret/bundle checks, format check, dependency audit, and `git diff --check`. No real queue/database/Supabase/cloud/deployment validation exists because those components are not implemented. Durable shared replay/revocation providers, runtime job execution, multi-process/restart durability, and Docker image builds remain unverified. Playwright and browser automation are deferred.
+Workspace verification, lint, typecheck, tests, production build, worker `dist` inspection, environment checks, secret/bundle checks, format check, dependency audit, and `git diff --check` are run locally with Node `26.13.0` and pnpm `12.27.0`. Local Supabase migrations, RLS tests, Auth/Storage integration, and the deletion lifecycle were also exercised on a disposable local stack. Hosted Supabase, production deployment, real external-site submission, AI runtime, and browser automation remain unverified or unimplemented. Durable shared replay/revocation providers, runtime job execution beyond the dedicated deletion runtime, multi-process/restart durability, and Docker image builds remain unverified. Playwright is deferred.

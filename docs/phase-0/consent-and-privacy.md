@@ -33,7 +33,7 @@ Staff cannot silently grant, edit, or resurrect customer consent. Assisted captu
 | **Privacy notice** | Transparency document describing processing, recipients, retention, rights | Not a consent record by itself |
 | **Document storage authorization** | Separate authorization to store and access the customer's documents in the vault | Not permission to send documents to an AI provider |
 | **AI extraction consent** | Permission to send selected document content to an AI provider for extraction | Not permission to draft/fill values or submit externally |
-| **AI form-filling consent** | Permission to map/draft application values using AI | Not permission for external submission |
+| **AI field-mapping consent** (`ai_form_filling` purpose) | Permission to map/draft values for an existing external application using AI | Not permission for external submission |
 | **External submission consent** | Permission to perform an external application submission on the customer's behalf | Not a substitute for internal review or customer approval of the exact snapshot |
 
 A service agreement may rely on contract as its legal basis; that does **not** automatically authorize AI processing or external automation.
@@ -45,7 +45,7 @@ A service agreement may rely on contract as its legal basis; that does **not** a
 | Service delivery / account relationship | `service_agreements` record | Contract | Proposed; legal sufficiency unresolved |
 | Document storage / vault processing | Separate document-storage authorization | Contract or consent (unresolved) | **Unresolved** |
 | AI extraction | `consents` for `ai_extraction` | Consent (proposed) | **Unresolved** pending legal review |
-| AI-assisted form filling | `consents` for `ai_form_filling` | Consent (proposed) | **Unresolved** pending legal review |
+| AI-assisted field mapping for existing external forms | `consents` for `ai_form_filling` | Consent (proposed) | **Unresolved** pending legal review |
 | External submission | `consents` for `external_submission` | Consent (proposed) | **Unresolved** pending legal review |
 | Analytics | `consents` for `analytics` | Consent or aggregate basis (unresolved) | Deferred/unresolved |
 | Marketing | `consents` for `marketing` | Consent | Deferred |

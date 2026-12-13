@@ -81,7 +81,7 @@
 
 **Status:** Proposed (P-05)
 **Context:** Approval of mutable data is meaningless; replay is a risk.
-**Decision:** A canonical payload is serialized deterministically, hashed with SHA-256, and stored immutably. Snapshots include `customer_id` and `integration_id` (null for custom forms). Approvals reference the originating `approval_request_id` and bind application, tenant, customer, snapshot, integration, approval type, approver, and expiry.
+**Decision:** A canonical payload is serialized deterministically, hashed with SHA-256, and stored immutably. Snapshots include `customer_id` and a required external-site `integration_id`. Approvals reference the originating `approval_request_id` and bind application, tenant, customer, snapshot, integration, approval type, approver, and expiry.
 **Consequences:** Any value or integration change creates a new snapshot and revokes prior approvals; submission checks the hash and integration again.
 
 ### ADR-006 — Private storage with signed URLs

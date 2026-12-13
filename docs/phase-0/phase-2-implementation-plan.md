@@ -60,6 +60,8 @@ Turn the Gate 5A shared contracts into durable PostgreSQL/Supabase structures an
 - A customer principal cannot read another customer or shop without a grant.
 - No production auth provider or credentials are configured.
 
+**Task 2.2 partial outcome (2026-12-14):** A local portal migration links Supabase Auth users to permanent customers, adds a signup trigger, a customer-owned profile-save RPC, a private avatar bucket, and a customer document visibility policy. Login/register/reset UI, auth state, profile API, and portal components exist as WIP. The portal is not yet wired into `App.tsx`, protected routes and dashboard/profile pages are incomplete, and no production auth provider is configured. RLS and a real local Auth signup/profile-save test passed.
+
 ### 2.3 Customer Master Profile persistence
 
 **Deliverables:**

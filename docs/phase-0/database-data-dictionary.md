@@ -285,9 +285,11 @@ Constraints: unique `(purpose, version, locale)`. Only consent-based or authoriz
 
 Constraints: check portal grants have `customer_user_id`; assisted grants have evidence + captured_by; index `(tenant_id, customer_id, purpose, status)`.
 
-## 6. Forms and applications
+## 6. External applications
 
-### 6.1 `form_templates`
+> **Scope correction:** the `form_*` table names are retained for continuity, but they represent **captured field mappings for existing external websites**. They are not a user-facing form builder and do not authorize creating or publishing new forms. Every external application snapshot requires an enabled integration.
+
+### 6.1 `form_templates` (external field profile)
 
 | Column | Type | Null | Constraints / notes |
 |---|---|---|---|
@@ -310,7 +312,7 @@ Constraints: unique `(tenant_id, name)` where not deleted.
 | `tenant_id` | uuid | no | FK organizations |
 | `template_id` | uuid | no | Composite FK |
 | `version_no` | integer | no | |
-| `schema_json` | jsonb | no | Canonical form schema |
+| `schema_json` | jsonb | no | Captured external-site field schema |
 | `status` | form_status | no | draft/published/archived |
 | `published_at` | timestamptz | yes | |
 | `created_by_member_id` | uuid | no | FK organization_members |
@@ -325,7 +327,7 @@ Constraints: unique `(template_id, version_no)`; published version immutable.
 | `id` | uuid | no | PK |
 | `tenant_id` | uuid | no | FK organizations |
 | `template_version_id` | uuid | no | Composite FK |
-| `key` | text | no | Machine key |
+| `key` | text | no | External field key |
 | `label` | text | no | |
 | `field_type` | field_type | no | text/number/date/email/select/checkbox/file |
 | `required` | boolean | no | |
@@ -345,7 +347,7 @@ Constraints: unique `(template_version_id, key)`.
 | `tenant_id` | uuid | no | FK organizations |
 | `customer_id` | uuid | no | Composite FK |
 | `template_version_id` | uuid | no | Composite FK |
-| `integration_id` | uuid | yes | Null for custom forms; composite FK `(tenant_id, integration_id)` to `organization_site_access` |
+| `integration_id` | uuid | no | Required external-site integration; composite FK `(tenant_id, integration_id)` to `organization_site_access` |
 | `status` | application_status | no | See state machine |
 | `assigned_operator_id` | uuid | yes | Composite FK organization_members |
 | `prepared_by_member_id` | uuid | yes | Last preparer |
@@ -384,7 +386,7 @@ Constraints: unique `(application_id, field_key)`; AI values require source or c
 | `tenant_id` | uuid | no | FK organizations |
 | `application_id` | uuid | no | Composite FK `(tenant_id, application_id, customer_id)` |
 | `customer_id` | uuid | no | Explicit customer binding; composite FK |
-| `integration_id` | uuid | yes | Null for custom forms; composite FK `(tenant_id, integration_id)` to `organization_site_access` |
+| `integration_id` | uuid | no | Required external-site integration; composite FK `(tenant_id, integration_id)` to `organization_site_access` |
 | `form_version_id` | uuid | no | Composite FK |
 | `payload_json` | jsonb | no | Canonical submission payload |
 | `payload_sha256` | text | no | 64 hex chars |
@@ -392,9 +394,7 @@ Constraints: unique `(application_id, field_key)`; AI values require source or c
 | `created_by_member_id` | uuid | no | FK organization_members |
 | `created_at` | timestamptz | no | |
 
-Constraints: unique `(tenant_id, id)`; unique `(tenant_id, id, customer_id, application_id)` to support approval composite FKs; immutable. A trigger/transaction must enforce `integration_id = applications.integration_id`, and both null for custom forms. If `applications.integration_id` is null, external submission is not allowed.
-
-**Custom-form behavior:** `integration_id` is null; `form_version_id` is the target. Approvals still bind to the snapshot. External submission endpoints reject snapshots without an integration.
+Constraints: unique `(tenant_id, id)`; unique `(tenant_id, id, customer_id, application_id)` to support approval composite FKs; immutable. A trigger/transaction must enforce `integration_id = applications.integration_id`, and the integration must be present and enabled. Snapshots without a matching external integration cannot be submitted.
 
 ### 6.7 `approval_requests`
 
@@ -405,7 +405,7 @@ Constraints: unique `(tenant_id, id)`; unique `(tenant_id, id, customer_id, appl
 | `application_id` | uuid | no | Composite FK `(tenant_id, application_id, customer_id)` |
 | `customer_id` | uuid | no | Explicit customer binding |
 | `snapshot_id` | uuid | no | Composite FK `(tenant_id, snapshot_id, customer_id, application_id)` |
-| `integration_id` | uuid | yes | Must equal snapshot/integration; null for custom forms |
+| `integration_id` | uuid | no | Must equal snapshot/integration; required |
 | `approval_type` | approval_type | no | internal_review/customer |
 | `requested_by_member_id` | uuid | no | FK organization_members |
 | `customer_user_id` | uuid | yes | Required for customer type; null for internal |
@@ -427,7 +427,7 @@ Constraints: unique `token_hash`; unique `(tenant_id, id)`; partial unique `(sna
 | `application_id` | uuid | no | Composite FK `(tenant_id, application_id, customer_id)` |
 | `customer_id` | uuid | no | Explicit customer binding |
 | `snapshot_id` | uuid | no | Composite FK `(tenant_id, snapshot_id, customer_id, application_id)` |
-| `integration_id` | uuid | yes | Must equal snapshot/integration; null for custom forms |
+| `integration_id` | uuid | no | Must equal snapshot/integration; required |
 | `approval_type` | approval_type | no | internal_review/customer |
 | `status` | approval_status | no | current-validity cache: active/revoked/expired; authoritative history in approval_events |
 | `last_event_sequence` | integer | no | Default 0; atomically advanced under row lock for `approval_events` |

@@ -4,7 +4,7 @@
 **Version:** 1.1
 **Last updated:** 2026-12-13
 **Related:** ADR-006, `consent-and-privacy.md`, `threat-model.md`
-**Implementation state:** Domain contracts implemented locally; storage, scanning, retention jobs, and database not implemented.
+**Implementation state:** Domain contracts implemented locally; customer avatar bucket and signed-URL authorization service exist for the WIP portal. Customer Document Vault storage, scanning, retention jobs, and database persistence are not implemented.
 
 ---
 
@@ -197,4 +197,4 @@ Operators cannot delete documents. Customers can request deletion; the organizat
 
 ## 14. No implementation claim
 
-No bucket, upload endpoint, scanner, retention job, or signed URL exists. This is a design specification only.
+No customer Document Vault bucket, document upload endpoint, malware scanner, retention job, or production signed-URL route exists. A separate private `customer-avatars` bucket and a signed-URL **authorization service** exist for the WIP customer portal; they do not implement the Document Vault. This document remains a design specification for the Vault.

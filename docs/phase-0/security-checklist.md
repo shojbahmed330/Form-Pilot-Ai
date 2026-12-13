@@ -28,7 +28,8 @@
 - [x] Signed-URL authorization denies pending-deletion, deleted, cross-customer, tenant-mismatched, revoked-grant, and service-role principals.
 - [x] No seven-day backup-deletion compliance is claimed; the managed-backup limitation is documented.
 - [ ] No Supabase cloud project or external service is connected.
-- [ ] No authentication login flow, authorization service, AI integration, or browser automation exists.
+- [x] No complete routed authentication flow, production authorization service, AI integration, or browser automation exists. WIP portal auth components exist but are not wired into `App.tsx`.
+- [ ] No hosted Supabase project or production external service is connected.
 
 ## Build and CI
 
@@ -113,7 +114,7 @@
 - [x] Customer profile versions reject duplicate field names and cross-customer version chains.
 - [x] Document version metadata validates SHA-256, positive size, scan status, and opaque storage keys.
 - [x] Contract tests include negative authorization, cross-shop, cross-tenant, expiry/revocation, temporary-file reuse, and QR token/TTL cases.
-- [x] No customer identity/profile/vault persistence, API endpoint, storage bucket, QR token issuer, database migration, or RLS policy is introduced.
+- [x] At Gate 5A, no customer identity/profile/vault persistence, API endpoint, storage bucket, QR token issuer, database migration, or RLS policy was introduced. Later local work added identity/profile and deletion migrations, a customer avatar bucket, and portal RLS; Document Vault persistence and upload remain unimplemented.
 
 ### Test/mock provider only
 

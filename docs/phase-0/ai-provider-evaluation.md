@@ -12,7 +12,7 @@
 Compare providers for two jobs:
 
 1. **Document extraction:** turn Bengali/English identity and supporting documents into structured values with source references.
-2. **Form mapping/drafting:** map extracted/customer data to form fields and suggest values for human review.
+2. **External field mapping/drafting:** map extracted/customer data to fields that already exist on an external application site and suggest values for human review.
 
 The comparison is a decision aid, not a benchmark. No provider has been tested on FormPilot's documents.
 

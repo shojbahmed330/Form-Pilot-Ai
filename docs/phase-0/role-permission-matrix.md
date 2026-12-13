@@ -1,10 +1,10 @@
 # FormPilot AI — Role and Permission Matrix
 
-**Status:** Proposed
-**Version:** 1.1 (consistency-corrected)
-**Last updated:** 2026-12-12
-**Related:** `rls-policy-matrix.md`, `human-approval-workflow.md`
-**Implementation state:** Not implemented.
+**Status:** Proposed; product scope corrected 2026-12-14
+**Version:** 1.2
+**Last updated:** 2026-12-14
+**Related:** `rls-policy-matrix.md`, `human-approval-workflow.md`, `product-scope-correction.md`
+**Implementation state:** Not implemented. Form-template authoring is not a product permission; external application preparation is.
 
 ---
 
@@ -64,10 +64,7 @@ Legend: **✓** allowed; **A** assigned customers only; **O** own record only; *
 | View/download document | ✓ | ✓ | A | A | O |
 | Delete document/version (soft delete via Owner/Admin RPC) | ✓ | ✓ | — | — | O (request/soft) |
 | Manage retention/legal hold | ✓ | ✓ | — | — | — |
-| Create/edit form template | ✓ | ✓ | — | — | — |
-| Publish form version | ✓ | ✓ | — | — | — |
-| Use form template | ✓ | ✓ | A | — | — |
-| Create application | ✓ | ✓ | A | — | — |
+| Create external application | ✓ | ✓ | A | - | - |
 | Edit application values | ✓ | ✓ | A | — | — |
 | Run AI extraction | ✓ | ✓ | A | — | — |
 | Run AI form mapping | ✓ | ✓ | A | — | — |
