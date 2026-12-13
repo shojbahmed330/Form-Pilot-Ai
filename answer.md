@@ -3202,3 +3202,192 @@ Task 06 was not started. Registration, login form design, password recovery UI, 
 - No commit was created for Task 05.
 - No push was performed.
 - The remote `main` remains at `4703178066d4559b4237b903b564f42146e4c8fa`.
+
+---
+
+# Phase 3 — Task 06: Customer Registration Execution Report
+
+**Date/time:** 2026-12-14T03:03:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `49f28119f8087275011ea78bf1eb8bf354b14bd0`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Initial branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `49f28119f8087275011ea78bf1eb8bf354b14bd0`
+- `origin/main`: `49f28119f8087275011ea78bf1eb8bf354b14bd0`
+- `git status`: clean before implementation.
+- No local/remote divergence.
+
+## 2. Existing implementation discovered
+
+- `RegisterPage.tsx` already contained a registration form using `useAuth().signUp()`.
+- `/portal/register` was still rendered as `ComingSoonPage` by `PortalApp`.
+- `AuthProvider` already provided `signUp({ email, password, fullName })` with `account_type: "customer"` metadata.
+- `AuthShell`, `TextField`, `Button`, `Alert`, `Link`, and existing validation helpers were available.
+- Registration had no route integration, no safe exception handling, no duplicate-submission ref, no dedicated confirmation state, and navigated immediately after sign-up instead of waiting for session synchronization.
+
+## 3. Files inspected
+
+- `answer.md` (Phase 3 Task 01–05 reports)
+- `apps/web/src/portal/pages/RegisterPage.tsx`
+- `apps/web/src/portal/pages/LoginPage.tsx`
+- `apps/web/src/portal/PortalApp.tsx`
+- `apps/web/src/App.tsx`
+- `apps/web/src/auth/AuthProvider.tsx`
+- `apps/web/src/auth/context.ts`
+- `apps/web/src/portal/components/AuthShell.tsx`
+- `apps/web/src/portal/components/TextField.tsx`
+- `apps/web/src/portal/components/Button.tsx`
+- `apps/web/src/portal/components/Alert.tsx`
+- `apps/web/src/portal/validation.ts`
+- `apps/web/src/lib/supabase.ts`
+- Existing tests and the customer Auth/RLS migrations.
+
+## 4. Files created
+
+- `apps/web/src/portal/pages/RegisterPage.test.tsx`
+
+No new UI framework, auth provider, Supabase client, or duplicate form component was added.
+
+## 5. Files modified
+
+- `apps/web/src/portal/pages/RegisterPage.tsx` — full registration experience.
+- `apps/web/src/portal/PortalApp.tsx` — `/portal/register` now renders the real page outside the portal shell.
+- `apps/web/src/portal/components/AuthShell.tsx` — neutral customer copy that works for both sign-in and registration.
+- `apps/web/src/auth/AuthProvider.tsx` — applies an immediate session returned by `signUp()`.
+- `apps/web/src/auth/AuthProvider.test.tsx` — immediate sign-up session coverage.
+- `apps/web/src/App.test.tsx` — public registration route and password-recovery placeholder coverage.
+- `answer.md` — this report.
+
+## 6. Registration architecture and routing
+
+- `/portal/register` is public and is intercepted by `PortalApp` before the portal layout, so the registration page uses the full-screen `AuthShell`.
+- `/portal/login` and `/portal/forgot-password` still render their existing public placeholders inside the existing portal architecture.
+- The existing `AuthProvider` remains the only auth provider.
+- An authenticated session automatically opens `/portal`; the registration form is never shown to an already authenticated customer.
+- Session initialization shows “Checking your session” before the form, preventing a form flash before the session is known.
+
+## 7. Validation and security behavior
+
+- Full name is required, trimmed, capped at the existing 120-character profile limit, and receives `autocomplete="name"`.
+- Email is required, trimmed, lowercased for submission, validated with `validateEmail()`, and uses `type="email"` plus `autocomplete="email"`.
+- Password is validated with the existing `validatePassword()` policy (8–72 characters) and uses `autocomplete="new-password"`.
+- Confirmation must match; it is never submitted as a credential.
+- Field errors are inline and an error summary uses `role="alert"`.
+- API errors are displayed through `Alert`; raw Supabase details are not shown.
+- A submission ref prevents duplicate requests before React re-renders.
+- A `try/catch/finally` restores the form from loading on unexpected exceptions.
+- Passwords and registration payloads are never logged or written to local/session storage.
+- No custom token storage was introduced.
+
+## 8. Supabase integration behavior
+
+- Uses the existing `useAuth().signUp()` contract; no second client is created.
+- Preserves `account_type: "customer"` and `full_name` metadata.
+- Email-confirmation outcome shows a conditional “Check your inbox” state without revealing whether an unrelated email already exists.
+- Immediate-session outcome applies the session in `AuthProvider` and navigates only after the authenticated state is present.
+- The form remains usable but disabled for submission when Supabase is not configured, with an explicit “Preview only” notice.
+
+## 9. UI changes
+
+- Full registration form with full name, email, password, and confirmation.
+- Navy submit button in configured mode and a clearly disabled gray preview button when unconfigured.
+- Password requirement hint: “Use 8–72 characters.”
+- Accessible error summary plus field-level errors.
+- Loading state with spinner and disabled inputs/button.
+- Email-confirmation success screen with a clear back-to-sign-in action.
+- “Opening your portal” state while waiting for session synchronization.
+- “Checking your session” state during auth initialization.
+- Existing AuthShell visual identity preserved; left-panel copy made neutral for registration and sign-in.
+- No new dependencies.
+
+## 10. Tests added
+
+- Registration route rendering and public accessibility.
+- Empty and whitespace-only full name rejection.
+- Invalid email, weak password, and password mismatch rejection.
+- Normalized email and trimmed full name submission.
+- Password passed through unchanged.
+- Duplicate submission prevention.
+- Loading state and `aria-busy`.
+- Safe Supabase error display.
+- Email-confirmation success state.
+- Immediate-session handling and delayed navigation.
+- Already authenticated customers cannot see the form.
+- Session initialization blocks the form.
+- Unconfigured preview state with disabled submission.
+- Immediate sign-up session synchronization in `AuthProvider`.
+- Login and password-recovery routes remain unaffected.
+
+## 11. Exact test results
+
+- Web test files: 8 passed.
+- Web tests: 66 passed.
+- Workspace test files: 53 passed, 4 skipped.
+- Workspace tests: 457 passed, 7 skipped.
+- No failures in executed suites.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials.
+
+## 12. Typecheck, lint, formatting, and build results
+
+- `pnpm --filter @formpilot/web typecheck`: pass.
+- `pnpm lint`: pass.
+- `pnpm format:check`: pass.
+- `pnpm build`: pass.
+- `pnpm test`: pass as reported above.
+
+## 13. Browser verification
+
+- Unconfigured development preview at `/portal/register`:
+  - Form renders with “Preview only” notice.
+  - Submit is clearly disabled and gray.
+  - No console errors.
+  - No horizontal overflow at 390px and 1440px.
+- Configured temporary environment using fake local Supabase values:
+  - Form renders without the preview notice.
+  - Navy submit button is enabled.
+  - Empty submit shows the accessible error summary and `aria-invalid` on Full name and Email.
+  - No console errors.
+  - Checked at 390px and 1440px; no horizontal overflow.
+- `/portal/login` and `/portal/forgot-password` still show their public “Account access” placeholders.
+- Live Supabase registration was not performed; configured browser checks used fake local values and did not claim live account creation.
+
+## 14. Known limitations
+
+- No real Supabase credentials were available, so live account creation, email delivery, and confirmation callbacks were not tested.
+- The configured browser check used fake local values only to render and validate the form; no live network signup occurred.
+- Email-confirmation and immediate-session outcomes were verified with mocked provider behavior.
+- Password visibility controls were not added.
+- The login and password-recovery pages remain placeholders and do not yet consume `returnTo`.
+- The unconfigured development preview disables submission; a configured environment is required for real registration.
+- AuthShell retains its existing teal visual identity for consistency with the existing sign-in design.
+
+## 15. Unresolved defects
+
+- No blocking registration UI, validation, navigation, TypeScript, test, lint, build, or console defects remain from this task.
+- Live Supabase registration and email confirmation remain unverified.
+
+## 16. Task 07 confirmation
+
+Task 07 was not started. Login form functionality, password recovery, email verification callbacks, profile editing, uploads, document processing, applications, AI, browser automation, database migrations, RLS changes, and business portal work were not implemented.
+
+## 17. Final branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `49f28119f8087275011ea78bf1eb8bf354b14bd0`
+- `origin/main`: `49f28119f8087275011ea78bf1eb8bf354b14bd0`
+- Modified tracked files: 6 code/test files plus `answer.md`.
+- Untracked: 1 new registration test file.
+- No commit, push, reset, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 18. Commit and push status
+
+- No commit was created for Task 06.
+- No push was performed.
+- The remote `main` remains at `49f28119f8087275011ea78bf1eb8bf354b14bd0`.
