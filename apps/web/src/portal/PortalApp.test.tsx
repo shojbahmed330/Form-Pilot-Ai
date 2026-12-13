@@ -126,12 +126,10 @@ describe("PortalApp", () => {
     expect(screen.getByText("Not connected")).toBeInTheDocument();
   });
 
-  it("keeps password recovery as an explicit placeholder", async () => {
-    render(<PortalApp pathname="/portal/forgot-password" />);
+  it("keeps unfinished destinations as explicit placeholders", async () => {
+    render(<PortalApp pathname="/portal/settings" />);
 
-    expect(
-      await screen.findByRole("heading", { name: "Account access", level: 1 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/intentionally a visual placeholder/i)).toBeInTheDocument();
   });
 

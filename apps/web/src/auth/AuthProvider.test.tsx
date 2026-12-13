@@ -75,6 +75,9 @@ function AuthProbe() {
       <button type="button" onClick={() => void auth.signIn("ada@example.test", "SecretPass123")}>
         Sign in
       </button>
+      <button type="button" onClick={() => void auth.resetPassword("ada@example.test")}>
+        Reset password
+      </button>
     </div>
   );
 }
@@ -147,6 +150,11 @@ describe("AuthProvider", () => {
       authCallback?.("USER_UPDATED", sessionFor("updated@example.test"));
     });
     expect(screen.getByTestId("email")).toHaveTextContent("updated@example.test");
+
+    act(() => {
+      authCallback?.("PASSWORD_RECOVERY", sessionFor("recovery@example.test"));
+    });
+    expect(screen.getByTestId("email")).toHaveTextContent("recovery@example.test");
 
     act(() => {
       authCallback?.("SIGNED_OUT", null);
@@ -263,6 +271,19 @@ describe("AuthProvider", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("email")).toHaveTextContent("ada@example.test");
+    });
+  });
+
+  it("requests a password reset with the dedicated recovery route", async () => {
+    mocks.resetPasswordForEmail.mockResolvedValue({ error: null });
+    renderAuth();
+
+    fireEvent.click(screen.getByRole("button", { name: /reset password/i }));
+
+    await waitFor(() => {
+      expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith("ada@example.test", {
+        redirectTo: `${window.location.origin}/portal/reset-password`,
+      });
     });
   });
 

@@ -3,7 +3,12 @@ import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { usePathname } from "./lib/navigate";
 import { PortalApp } from "./portal/PortalApp";
 
-const publicPortalPaths = new Set(["/portal/login", "/portal/register", "/portal/forgot-password"]);
+const publicPortalPaths = new Set([
+  "/portal/login",
+  "/portal/register",
+  "/portal/forgot-password",
+  "/portal/reset-password",
+]);
 
 const foundationItems = [
   { label: "Web shell", value: "Ready", state: "ready" },

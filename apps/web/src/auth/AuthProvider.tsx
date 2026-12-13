@@ -182,12 +182,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
         if (supabase === null) return unavailable;
 
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/portal/login`,
+          redirectTo: `${window.location.origin}/portal/reset-password`,
         });
 
         return resetError
           ? { error: friendlyAuthError(resetError.message) }
-          : { message: "If that email exists, a password reset link has been sent." };
+          : {
+              message:
+                "If an account exists for this email, a password reset link has been sent. Please check your inbox.",
+            };
       },
       async updateEmail(email) {
         if (supabase === null) return unavailable;

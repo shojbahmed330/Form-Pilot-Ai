@@ -66,10 +66,23 @@ describe("App", () => {
     expect(screen.getByText("Preview only")).toBeInTheDocument();
   });
 
-  it("keeps password recovery as a placeholder", () => {
+  it("renders the public password recovery request page", () => {
     renderApp({ pathname: "/portal/forgot-password" });
 
-    expect(screen.getByRole("heading", { name: "Account access", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByText("Preview only")).toBeInTheDocument();
+  });
+
+  it("renders the reset page with an unavailable link when no session exists", () => {
+    renderApp({ pathname: "/portal/reset-password" });
+
+    expect(screen.getByRole("heading", { name: "Password reset unavailable" })).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /request a reset link/i })).toHaveAttribute(
+      "href",
+      "/portal/forgot-password",
+    );
   });
 
   it("renders the health status", () => {

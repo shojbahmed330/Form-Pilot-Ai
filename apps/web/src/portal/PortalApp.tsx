@@ -6,16 +6,16 @@ import { PortalPageContainer } from "./components/PortalPageContainer";
 import { findPortalNavItem, portalNavItems } from "./navigation";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 
 type PortalAppProps = {
   pathname: string;
 };
-
-const authPaths = new Set(["/portal/forgot-password"]);
 
 export function PortalApp({ pathname }: PortalAppProps) {
   const normalized = pathname.replace(/\/+$/, "") || "/portal";
@@ -28,6 +28,14 @@ export function PortalApp({ pathname }: PortalAppProps) {
     return <LoginPage />;
   }
 
+  if (normalized === "/portal/forgot-password") {
+    return <ForgotPasswordPage />;
+  }
+
+  if (normalized === "/portal/reset-password") {
+    return <ResetPasswordPage />;
+  }
+
   const item = findPortalNavItem(normalized);
   const isOverview = normalized === "/portal" || normalized === "/portal/overview";
   const isProfile = normalized === "/portal/profile";
@@ -37,13 +45,7 @@ export function PortalApp({ pathname }: PortalAppProps) {
 
   return (
     <PortalLayout pathname={normalized}>
-      {authPaths.has(normalized) ? (
-        <ComingSoonPage
-          title="Account access"
-          description="Authentication will be connected in a later Phase 3 task. This shell does not implement login, registration, or password recovery."
-          icon="lock"
-        />
-      ) : isOverview ? (
+      {isOverview ? (
         <OverviewPage />
       ) : isProfile ? (
         <ProfilePage />
