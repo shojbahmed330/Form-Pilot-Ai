@@ -10,7 +10,7 @@
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is accepted and committed at `c40fd57`. U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. Gate 4 Task 15 is implemented locally but uncommitted; production queue backend selection remains deferred and Gate 4 is not complete. U-03E is required only before production hosting.
+**Status:** Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is accepted and committed at `c40fd57`. Gate 4 Task 15 is committed at `c573abf`; Gate 4 is complete. The Task 14 Phase 1 exit review report is produced and awaiting human acceptance; Phase 1 is not yet accepted. Production queue backend selection remains deferred. U-03E is required only before production hosting.
 
 ---
 
@@ -22,8 +22,8 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 |---|---|---|---|---|
 | **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); Gate 1 complete at `8b48b81` | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
 | **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests (committed/pushed at `d89c64c`) | **U-03B approved** (Fastify 5.12.9); Gate 2 complete | API health/error/env/request-ID skeleton, auth principal/guards, API structured logging/redaction, API workspace/build/CI integration, API container | Product endpoints, schema, queue, worker or web changes, browser automation |
-| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries (implemented locally; uncommitted) | **U-03D approved** (worker runtime) **plus U-34 approved** (job-token contract v1) **plus U-35 approved** (job-token contract v2); implementation authorized, commit/push not authorized | Worker process/health, job-token verification with `jose`, mock identity/queue, worker logging/redaction, container boundary, no automation | Playwright/browser launch, real queue, external sites, AI provider calls |
-| **Gate 4 — Queue Integration** | Queue contract and foundation implemented locally; production backend deferred | **U-03C approved** (queue contract/foundation, A-26); production queue vendor not selected | Queue producer/consumer contracts, tenant-scoped idempotency, lease/ack/nack/cancel tests, test-only adapter; no product jobs | Production queue vendor, durable wiring, API routes, worker execution |
+| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries (accepted and committed at `c40fd57`) | **U-03D approved** (worker runtime) **plus U-34 approved** (job-token contract v1) **plus U-35 approved** (job-token contract v2); commit created, push not authorized | Worker process/health, job-token verification with `jose`, mock identity/queue, worker logging/redaction, container boundary, no automation | Playwright/browser launch, real queue, external sites, AI provider calls |
+| **Gate 4 — Queue Integration** | Queue contract and foundation implemented and committed at `c573abf`; production backend deferred | **U-03C approved** (queue contract/foundation, A-26); Gate 4 complete; Task 14 Phase 1 exit review awaiting human acceptance | Queue producer/consumer contracts, tenant-scoped idempotency, lease/ack/nack/cancel tests, test-only adapter; no product jobs | Production queue vendor, durable wiring, API routes, worker execution |
 | **Production hosting** | Selecting/provisioning production hosts | **U-03E** (production hosting provider) | Production topology decision and provisioning approval | Provisioning production before approval; blocking local Gate 1 work |
 
 **Gate mapping to tasks:** Gate 1 = Tasks 1, 2, 3, 6, 8, 9, 10, 13. Gate 2 = Tasks 4, 7, 11 (API observability only), API workspace/build/CI integration, and the API container portion of Task 12. Gate 3 = Task 5 (including worker observability), the job-token contract tests, and the worker container portion of Task 12. Gate 4 = Task 15. Task 14 is the final gate review after the approved gates. U-03E does not block local foundation work; it blocks production hosting.
@@ -311,7 +311,7 @@ formpilot/
 - [x] **Step 6:** Run tests/build; expect pass.
 - [x] **Step 7:** Verify worker cannot import API internals or implement its own RBAC.
 - [x] **Step 8:** Remediate independent-review findings C1-C4, H2/H3, H4/H5, H8/H9, and runtime hardening.
-- [ ] **Step 9:** Commit. (Not authorized; Gate 3 changes remain uncommitted.)
+- [x] **Step 9:** Commit. Gate 3 is accepted and committed at `c40fd57`; push is not authorized.
 
 **Acceptance:** Worker builds; contract tests pass; tokens fail closed on bad issuer/audience/expiry/claims/kid, revoked/superseded state, unavailable revocation/replay providers, context mismatch, and replay; submission tokens require two distinct approval IDs and one internal-review plus one customer role; worker logs redact tokens and PII; worker does not issue tokens or duplicate authorization policy. Durable replay/revocation providers and end-to-end runtime execution are deferred and fail closed. Worker runtime/hosting is approved (U-03D / A-23); production hosting remains U-03E. Playwright is deferred; no browser launch is part of Gate 3.
 
@@ -507,7 +507,7 @@ formpilot/
 
 ## Task 15 — Queue integration (Gate 4 only)
 
-**Status:** U-03C / A-26 approved 2026-12-13 for the queue contract and foundation. Task 15 is implemented locally; production queue backend selection, API routes, durable wiring, and worker execution remain deferred. Gate 4 is not complete.
+**Status:** U-03C / A-26 approved 2026-12-13 for the queue contract and foundation. Task 15 is implemented and committed at `c573abf`; Gate 4 is complete. The Task 14 Phase 1 exit review report is awaiting human acceptance. Production queue backend selection, API routes, durable wiring, and worker execution remain deferred.
 
 **Files:**
 - Update: `packages/shared/src/jobs.ts` (queue contract and state types)
@@ -528,7 +528,7 @@ formpilot/
 - [x] **Step 3:** Implement queue skeleton with no product jobs.
 - [x] **Step 4:** Verify jobs carry IDs only, no raw PII.
 - [x] **Step 5:** Run tests; expect pass.
-- [ ] **Step 6:** Commit. (Not authorized; Task 15 remains uncommitted.)
+- [x] **Step 6:** Commit. Committed at `c573abf`.
 
 **Acceptance:** Queue foundation works against the approved contract; duplicate idempotency key returns the existing job or rejects a conflicting logical request; cancellation is honored; no product AI/submission job is implemented. The test-only in-memory adapter is single-process and non-durable. No production queue backend or consumer wiring is selected.
 
@@ -578,6 +578,6 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 ## Current implementation status
 
-Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is accepted and committed at `c40fd57`. Gate 4 Task 15 is implemented locally but uncommitted; production queue backend selection remains deferred and Gate 4 is not complete. U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. U-03E remains unresolved. Playwright is deferred.
+Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is accepted and committed at `c40fd57`. Gate 4 Task 15 is committed at `c573abf`; Gate 4 is complete. The Task 14 Phase 1 exit review report is produced and awaiting human acceptance; Phase 1 is not yet accepted. Production queue backend selection remains deferred. U-03E remains unresolved. Playwright is deferred.
 
 The API foundation exists. The worker foundation exists locally with mock identity/queue boundaries, EdDSA token verification, revocation/replay interfaces, authorization-version and authenticated-context binding, health, logging, and lifecycle handling. The entrypoints run in explicit health-only mode and cannot execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue are test-only. Durable replay/revocation providers, an authenticated API context provider, and runtime job execution are not implemented; production job execution must fail closed until they are authorized. No real queue, database schema, SQL, Supabase cloud, authentication login flow, AI provider call, browser automation, or deployment exists. Historical Gate 1 and Gate 2 evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.

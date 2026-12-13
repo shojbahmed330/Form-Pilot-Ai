@@ -1,6 +1,6 @@
 # FormPilot Worker Foundation (Gate 3)
 
-This package contains the accepted mock-only worker foundation (Gate 3) and the local queue contract foundation (Gate 4 Task 15). It is not a production worker, production queue consumer, browser automation runtime, or AI runtime.
+This package contains the accepted mock-only worker foundation (Gate 3) and the committed queue contract foundation (Gate 4 Task 15, `c573abf`). It is not a production worker, production queue consumer, browser automation runtime, or AI runtime.
 
 ## Status matrix
 
@@ -15,7 +15,7 @@ This package contains the accepted mock-only worker foundation (Gate 3) and the 
 - Minimal structured logger with recursive redaction.
 - Job-token signature, issuer/audience, algorithm, timing, claim-matrix v2, authorization-version, runtime-issued authenticated-context, paired-approval, revocation, and replay checks.
 - **Approved v2 contract:** `token_version=2` is implemented locally and v1 tokens are rejected. U-35 / A-25 approved 2026-12-13.
-- **Queue contract foundation:** U-03C / A-26 approved 2026-12-13 for the producer/consumer contract only; no production queue backend is selected.
+- **Queue contract foundation:** U-03C / A-26 approved 2026-12-13 for the producer/consumer contract only; Task 15 is committed at `c573abf`, Gate 4 is complete, and Phase 1 acceptance awaits Task 14 human review. No production queue backend is selected.
 - Test-only in-memory queue in `src/testing` with mandatory tenant scope, lease, retry, cancellation, pool-affinity, duplicate-delivery, and explicit lease-reaping behavior.
 
 ### Test/mock only
@@ -88,7 +88,7 @@ Positive unit tests use the production verifier with a test-only mocked context 
 
 ## Queue consumer contract (Gate 4 Task 15)
 
-U-03C / A-26 approves the queue contract and foundation only. No production queue backend, API route, durable queue, or worker consumer wiring exists.
+U-03C / A-26 approves the queue contract and foundation only. Task 15 is committed at `c573abf`; Gate 4 is complete; Phase 1 acceptance awaits Task 14 human review. No production queue backend, API route, durable queue, or worker consumer wiring exists.
 
 - `apps/worker/src/queue/consumer.ts` defines the typed `QueueConsumer` boundary and the explicit `queued`, `leased`, `completed`, `failed`, `cancelled` state machine.
 - `apps/worker/src/testing/in-memory-queue-consumer.ts` is a clearly identified test-only adapter. It is single-process and non-durable.

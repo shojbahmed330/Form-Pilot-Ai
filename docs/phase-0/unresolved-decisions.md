@@ -140,8 +140,8 @@ Phase 1 is staged. Each gate needs explicit human approval.
 
 - **Gate 1 — Repository/Toolchain:** complete at commit `8b48b81`; U-03A is **Approved**. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
 - **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 is complete and committed at `d89c64c`. API skeleton, foundational tests, and API workspace/build/CI integration are implemented.
-- **Gate 3 — Worker Foundation:** U-03D, U-34, and U-35 are **Approved**; Gate 3 is authorized and implemented locally but uncommitted, awaiting review plus separate commit/push authorization. It uses mock worker identity, a mock issuer, and a mock/in-memory queue adapter; worker skeleton and security boundaries only. Playwright/browser launch, real queue, AI provider calls, and external sites remain out of scope.
-- **Gate 4 — Queue Integration:** U-03C is **Approved** for the queue contract/foundation; Task 15 is implemented locally but uncommitted. Production queue backend selection remains deferred; Gate 4 is not complete.
+- **Gate 3 — Worker Foundation:** U-03D, U-34, and U-35 are **Approved**; Gate 3 is accepted and committed at `c40fd57`. It uses mock worker identity, a mock issuer, and a mock/in-memory queue adapter; worker skeleton and security boundaries only. Playwright/browser launch, real queue, AI provider calls, and external sites remain out of scope.
+- **Gate 4 — Queue Integration:** U-03C is **Approved** for the queue contract/foundation; Task 15 is committed at `c573abf` and Gate 4 is complete. Production queue backend selection remains deferred. Task 14 Phase 1 exit review awaits human acceptance.
 - **Production hosting:** requires **U-03E**; does not block local Gate 1 work.
 
 Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A, U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved; production queue backend selection and U-03E remain unresolved. Proposed technologies are not approved by appearing in the plan.
@@ -300,4 +300,4 @@ This register does not approve:
 
 **Contract record:** Task 15 in [`phase-1-implementation-plan.md`](phase-1-implementation-plan.md) and ADR-022 in [`architecture-decisions.md`](architecture-decisions.md).
 
-**Deferred:** Production queue vendor selection and durable queue deployment remain deferred. The test-only in-memory adapter is single-process and non-durable. Gate 4 is not complete.
+**Deferred:** Production queue vendor selection and durable queue deployment remain deferred. The test-only in-memory adapter is single-process and non-durable. Task 15 is committed at `c573abf`; Gate 4 is complete. Phase 1 acceptance is pending Task 14 human review.

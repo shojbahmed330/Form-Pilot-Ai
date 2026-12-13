@@ -6,7 +6,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 
 ## Current status
 
-**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`). Gate 3 Worker Foundation accepted and committed (`c40fd57`). Gate 4 Task 15 queue contract foundation implemented locally and uncommitted.** U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. Gate 4 is not complete; production queue backend selection remains deferred. The repository now has:
+**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`). Gate 3 Worker Foundation accepted and committed (`c40fd57`). Gate 4 Task 15 queue integration foundation committed (`c573abf`); Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted.** U-03B, U-03D, U-34, U-35, and U-03C (queue contract) are approved. Production queue backend selection remains deferred. The repository now has:
 
 - A pnpm workspace monorepo.
 - Node.js `26.13.0` / runtime policy `26.x`.
@@ -17,7 +17,7 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 - A queue contract foundation with typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a clearly identified test-only in-memory adapter.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`. Gate 4 Task 15 remains uncommitted and Gate 4 is not complete. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
+**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
 
 Do not treat planning documents as evidence of runtime security testing.
 
@@ -74,7 +74,7 @@ Approved API framework (U-03B / A-22): Fastify `5.12.9`. The API package is comm
 
 Approved Gate 3 architecture (U-03D / A-23, U-34 / A-24): separate AI and Browser Worker runtimes and an EdDSA job-token contract v1. The local worker implementation now uses the approved **v2 contract (U-35 / A-25)** with paired approvals, authorization version, instance binding, and a runtime-issued authenticated-context boundary. V1 tokens are rejected. Production job execution remains disabled. Playwright is deferred.
 
-Approved queue contract foundation (U-03C / A-26): typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a test-only in-memory adapter. No production queue vendor is selected; Gate 4 is not complete.
+Approved queue contract foundation (U-03C / A-26): typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a test-only in-memory adapter. Task 15 is committed at `c573abf`; Gate 4 is complete. No production queue vendor is selected; Phase 1 acceptance is pending Task 14 human review.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -121,7 +121,7 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 - Only `VITE_*` variables are exposed to browser code.
 - Never put server secrets in `VITE_*` variables.
 - `.env.example` contains placeholders and identifies future server-only keys.
-- The Gate 2 API uses only `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL`.
+- The Gate 2 API requires `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL`; startup fails if any is missing, empty, or invalid.
 - Gate 3 workers use `WORKER_ID`, `WORKER_POOL`, `WORKER_INSTANCE_ID`, `WORKER_CONCURRENCY`, `WORKER_HEALTH_HOST`, `WORKER_HEALTH_PORT`, `WORKER_JOB_TIMEOUT_MS`, `WORKER_TEMP_ROOT`, and `LOG_LEVEL`.
 - Worker env parsing uses a strict allowlist of worker configuration and documented harmless runtime variables. It rejects unrecognized variables and common credential/connection patterns, and removes rejected values from the provided environment object before application modules are dynamically loaded. This is not operating-system-level process isolation; deployment must not inject credentials the worker does not need.
 - No Supabase, AI, queue, or external-service connection exists.

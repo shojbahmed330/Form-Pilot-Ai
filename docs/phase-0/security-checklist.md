@@ -1,6 +1,6 @@
-# Security Checklist — Gate 1 and Gate 3
+# Security Checklist — Phase 1 Foundation (Gates 1–4)
 
-**Scope:** Gate 1 is complete; Gate 3 is implemented locally and uncommitted. This is a foundation/planning checklist, not a penetration test or legal review.
+**Scope:** Gates 1–4 are complete and committed locally. Gate 3 is accepted at `c40fd57`; Gate 4 Task 15 is committed at `c573abf`. The Task 14 Phase 1 exit review awaits human acceptance. This is a foundation/planning checklist, not a penetration test or legal review.
 
 ## Secrets and environment
 
@@ -10,6 +10,7 @@
 - [ ] `pnpm check:env-example` passes.
 - [ ] `pnpm check:vite-env` passes before build.
 - [ ] `pnpm check:bundle-secrets` passes after build.
+- [x] API startup requires `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL`; missing, empty, or invalid values fail fast.
 - [ ] No Supabase URL/key, AI key, queue credential, or service-role key is present.
 
 ## Workspace and dependency boundaries
@@ -42,7 +43,7 @@
 
 ## Scope
 
-- [x] Gate 1 and Gate 2 complete; Gate 3 accepted and committed at `c40fd57`; Gate 4 Task 15 implemented locally and uncommitted; Gate 4 is not complete.
+- [x] Gate 1 and Gate 2 complete; Gate 3 accepted and committed at `c40fd57`; Gate 4 Task 15 committed at `c573abf` and Gate 4 complete. Task 14 Phase 1 exit review awaits human acceptance.
 - [x] U-03B, U-03D, U-34, U-35, and U-03C (queue contract/foundation) are approved; production queue backend selection and U-03E remain deferred; Playwright is deferred.
 - [ ] `answer.md` and historical audit decisions unchanged.
 
@@ -77,7 +78,7 @@
 - [x] Browser Worker contains isolation configuration only; no browser launch or external-site automation.
 - [x] No AI provider calls or external submissions exist.
 
-## Gate 4 Task 15 — Queue contract foundation (implemented locally; uncommitted)
+## Gate 4 Task 15 — Queue contract foundation (committed at c573abf; Gate 4 complete)
 
 - [x] U-03C / A-26 approves the queue producer/consumer contract and foundation; no production queue vendor is approved.
 - [x] Producer requests require an allowed job type, UUID tenant ID, opaque UUID payload reference, and bounded opaque idempotency key.
