@@ -1338,3 +1338,245 @@ Run the four migrations and `supabase/tests/customer_deletion_lifecycle_rls.sql`
 ## 15. `answer.md` verification
 
 This section was appended to `answer.md` without rewriting prior content. The heading and report are verified after the append.
+
+---
+
+# Phase 2 — Local Development Environment Setup and Deletion Verification Report
+
+**Date:** 2026-12-13
+
+**Branch:** `main`
+
+**HEAD:** `6e24902f5f0ca32dd5fe8af24b59c622a0c054c8`
+
+**Status:** Local environment operational. Local Supabase/PostgreSQL, RLS, Storage, Auth, worker health, durable deletion store, and end-to-end deletion were genuinely executed and passed. Hosted Supabase, managed backup deletion, and production deployment were not executed. The seven-day physical deletion guarantee remains **not guaranteed**.
+
+## 1. Initial environment inspection
+
+- OS: Windows 11 Pro, version `10.0.22621`, 64-bit.
+- PowerShell: `5.1.22621.4249`.
+- System Node: `v24.15.0` (project requires `26.x`).
+- System pnpm shim: broken before repair; pointed at a missing `node_modules/pnpm/pnpm` path.
+- npm: `12.2.0`.
+- Git: `2.53.0.windows.3`.
+- Docker client/server: `29.10.1`; Docker Desktop `4.102.0`; Compose `5.8.1`.
+- Docker Server responded successfully; no containers or volumes existed before setup.
+- WSL `3.0.5.0`; default distro Ubuntu was present but **broken**: missing `F:\WSL\{...}\ext4.vhdx`.
+- Supabase CLI: not installed.
+- `psql`: not installed.
+- H: free space before setup: `28.85 GB`.
+- Network checks to npm, GitHub, and Supabase over HTTPS succeeded.
+- No project `.env` file existed; only `.env.example`. Local keys were not written to tracked files.
+
+## 2. Installed tools and versions
+
+Installed outside the repository:
+
+- Supabase CLI `3.6.0` via `npm install -g supabase@3.6.0`.
+- pnpm `12.27.0` via `npm install -g pnpm@12.27.0 --allow-scripts=pnpm`; repaired the broken shim.
+- Node `26.13.0` portable at `C:\Users\rajsh\AppData\Local\FormPilotTools\node-v26.13.0-win-x64`; SHA-256 verified against the official Node checksum.
+- PostgreSQL client/server binaries `17.12` at `C:\Users\rajsh\AppData\Local\FormPilotTools\pgsql`; SHA-256 verified against the EDB checksum.
+- `dev-env.ps1` at `C:\Users\rajsh\AppData\Local\FormPilotTools\dev-env.ps1` to prepend Node 26, psql, and npm global bins.
+- User PATH appended with the portable Node 26 and PostgreSQL bin directories.
+
+No project dependency, `package.json`, or lockfile was changed for tool installation.
+
+## 3. Tools already available
+
+- Docker Desktop, Docker Engine, and Docker Compose.
+- Git.
+- npm and Corepack.
+- System Node 24.15.0 (preserved as the default).
+- WSL2 and an Ubuntu distro entry (broken disk; not used).
+
+## 4. Tools that could not be installed or repaired
+
+- WSL Ubuntu could not start because its VHDX is missing from `F:\WSL\...`. This does not block Docker Desktop Linux containers.
+- No administrator/UAC action was needed for the tools that were installed.
+- No paid service, hosted project, or cloud resource was created.
+
+## 5. Docker status
+
+- `docker version`: client and server both `29.10.1`, `linux/amd64` server.
+- `docker info`: server reachable.
+- `docker compose version`: `v5.8.1`.
+- No destructive Docker cleanup was run.
+- No existing containers or volumes were deleted.
+
+## 6. Local Supabase service status
+
+`supabase start` succeeded with optional services excluded (`studio`, `imgproxy`, `realtime`, `edge-runtime`, `logflare`, `vector`, `supavisor`).
+
+Running containers:
+
+- `supabase_db_formpilot-local` — healthy, port `54322`.
+- `supabase_auth_formpilot-local` — healthy.
+- `supabase_storage_formpilot-local` — healthy.
+- `supabase_rest_formpilot-local` — running.
+- `supabase_kong_formpilot-local` — healthy, port `54321`.
+- `supabase_pg_meta_formpilot-local` — healthy.
+- `supabase_inbucket_formpilot-local` — healthy, port `54324`.
+
+## 7. Database connectivity
+
+- Host `psql` connected successfully to `127.0.0.1:54322`.
+- Server: PostgreSQL `17.12` on `x86_64-pc-linux-gnu`.
+- Database: `postgres`; user: `postgres`.
+
+## 8. Migration execution results
+
+Six migrations applied successfully through the Supabase CLI:
+
+1. `20261213120000_customer_identity_profile.sql`
+2. `20261213120100_customer_identity_profile_rls.sql`
+3. `20261213130000_customer_deletion_lifecycle.sql`
+4. `20261213130100_customer_deletion_rls.sql`
+5. `20261213130200_customer_deletion_claim_job_fix.sql`
+6. `20261213130300_customer_auth_identity_links.sql`
+
+Real defects found and corrected:
+
+- `has_duplicate_text_array(values text[])` used the reserved keyword `values`. Renamed to `input_values`. The migration had never been successfully applied, so the unapplied file was corrected.
+- `customer_deletion_claim_job` updated an aliased table but used the unaliased name in `RETURNING`. Added forward migration `20261213130200_customer_deletion_claim_job_fix.sql`; applied history was preserved.
+- Supabase Auth user IDs are not guaranteed to equal permanent Customer IDs. Added `customer_auth_identities` and `20261213130300_customer_auth_identity_links.sql`, plus worker support to delete every mapped Auth user.
+
+`supabase migration list` shows all six local migrations applied. No hosted migration was applied.
+
+## 9. RLS test results
+
+Both real PostgreSQL RLS test plans passed with `ON_ERROR_STOP=1`:
+
+- `supabase/tests/customer_identity_profile_rls.sql` — exit `0`.
+- `supabase/tests/customer_deletion_lifecycle_rls.sql` — exit `0`.
+
+Verified behavior includes customer/shop isolation, Customer ID alone not authorizing staff access, deletion blocking all authenticated customer/profile reads, global shop-access revocation, cross-customer non-interference, purge/verify, tombstone hash-only storage, finalization, and restore re-blocking.
+
+## 10. Storage test results
+
+Real local Storage tests passed:
+
+- Bucket creation.
+- Object upload.
+- Nested folder listing.
+- Pagination.
+- Object deletion.
+- Missing-object handling.
+- Other-customer object preservation.
+- Bucket cleanup.
+
+Observed local Supabase Storage behavior: a missing object can return HTTP `400` with an empty body instead of `404`. `SupabaseStorageAdapter.exists` now treats only the empty-body `400` as absent and still throws on error payloads. Unit tests were updated for both cases.
+
+## 11. Auth test results
+
+Real local Auth tests passed:
+
+- Synthetic user creation.
+- Password sign-in and session/refresh-token issuance.
+- Privileged admin user deletion.
+- `isUserAbsent` confirms deletion.
+- Refresh-token use after deletion is rejected.
+
+The deletion worker now reads `customer_auth_identities` and deletes every mapped Auth user, rather than assuming the Customer ID is the Auth user ID.
+
+## 12. Background worker verification
+
+- AI worker started in health-only mode with a minimal environment: `/health` returned `ok`, `/ready` returned `ready`.
+- Browser worker started with pool `browser`: `/health` returned `ok`, `/ready` returned `ready`.
+- Worker startup initially failed because the harness environment contains variables the worker rejects. A minimal environment was used; this is an existing strict environment policy, not a worker defect.
+- Durable deletion job RPCs were tested against real PostgreSQL: create, claim, concurrent claim rejection, lease renewal, step update, release, and state persistence.
+- The deletion runner was executed end-to-end with the real PostgREST-backed store, real database, real Storage, and real Auth.
+- The scheduled `createDeletionWorker` loop is implemented but is not yet wired into the deployed worker entrypoints.
+
+## 13. Deletion implementation progress
+
+Added or completed:
+
+- `SupabaseDeletionStore` — durable PostgREST-backed requests, jobs, steps, targets, audit, tombstones, finalization, and restore re-blocking.
+- `customer_auth_identities` — deletion-only Customer-to-Auth mapping.
+- Mapped Auth-user deletion in the runner and restore replay.
+- Real Storage adapter compatibility for local missing-object behavior.
+- Real integration tests for Storage/Auth/database, the deletion store, and the full worker deletion path.
+- End-to-end deletion of synthetic database rows, a Storage object, a mapped Auth user, tombstone, ledger purge, and `customer_deletion_is_pending = false`.
+
+End-to-end result: **passed**.
+
+## 14. Failed and skipped checks
+
+Not executed:
+
+- Hosted Supabase connection or migration.
+- Managed backup deletion.
+- Restore from a managed Supabase backup.
+- Production queue delivery.
+- Deployment startup-gate replay.
+- WSL Ubuntu (blocked by missing VHDX).
+- Studio, imgproxy, Realtime, Edge Runtime, Logflare, Vector, and Supavisor containers (excluded).
+- Encryption integration into plaintext columns and Storage bytes.
+- Signed-URL issuance deletion check (endpoint not implemented).
+
+## 15. Remaining blockers
+
+- Seven-day physical deletion from managed backups is **not guaranteed**. Supabase managed backups are not selectively deletable per customer, and expiry is provider-controlled.
+- The deletion worker loop and restore replay are not yet deployment startup gates.
+- Signed-URL issuance must check the deletion-pending block when that endpoint is implemented.
+- Encryption is a tested primitive but not integrated into production data.
+- U-07, U-08, U-25, and U-33 remain unresolved.
+- Hosted Supabase and production credentials were not used.
+
+## 16. Validation summary
+
+| Check | Result |
+|---|---|
+| `supabase start` | Pass; 7 core services running |
+| `supabase migration list` | 6 local migrations applied |
+| Host `psql` connectivity | Pass |
+| Identity/profile RLS test | Pass, exit 0 |
+| Deletion RLS test | Pass, exit 0 |
+| Storage/Auth/database integration | 3 tests passed |
+| Deletion store integration | 1 test passed |
+| End-to-end deletion | 1 test passed |
+| Local integration suite combined | 3 files / 5 tests passed |
+| AI worker health/readiness | Pass |
+| Browser worker health/readiness | Pass |
+| `pnpm test` (no local env) | 43 passed, 3 skipped files; 367 passed, 5 skipped tests |
+| `pnpm typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm build` | Pass |
+| `pnpm check:links` | 42 Markdown files, 0 broken |
+| `pnpm check:bundle-secrets` | Pass |
+| `pnpm check:env-example` | Pass |
+| `pnpm check:vite-env` | Pass |
+| `pnpm audit --audit-level high` | No known vulnerabilities |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass; CRLF warnings only |
+
+## 17. Environment readiness classification
+
+- Docker: **Operational / Tested successfully**.
+- Supabase CLI: **Installed / Operational**.
+- PostgreSQL client: **Installed / Operational**.
+- pnpm: **Installed / Repaired / Operational**.
+- Node 26: **Installed side-by-side / Tested successfully**; system default remains Node 24.
+- WSL Ubuntu: **Blocked** (missing VHDX); not required for Docker Linux containers.
+- Local Supabase DB/Auth/Storage/REST: **Operational / Tested successfully**.
+- Migrations: **Tested successfully**.
+- RLS: **Tested successfully**.
+- Storage/Auth integration: **Tested successfully**.
+- Deletion worker runner/store: **Tested successfully**.
+- Managed backup deletion: **Not tested / Not guaranteed**.
+- Hosted Supabase: **Not applicable / Not accessed**.
+
+## 18. Exact next recommended task
+
+Resolve the managed-backup architecture before claiming seven-day compliance: confirm the selected Supabase plan's retention, then choose customer-level encryption with externally controlled keys, an independently controlled backup system, or a provider with per-customer deletion. After that, wire `createDeletionWorker` and restore replay into the deployment startup gate and add the signed-URL deletion check.
+
+## 19. `answer.md` verification
+
+This report was appended to `answer.md` without rewriting prior reports. The heading and line numbers are verified after the append.
+
+## 20. Git status
+
+- No commit or push was performed during this task, per the strict execution boundary.
+- Existing uncommitted project changes were preserved.
+- `.gitignore` now excludes generated Supabase `.branches/` and `.temp/` metadata.
+- Tool installation and `dev-env.ps1` are outside the repository and untracked.
