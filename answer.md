@@ -2422,3 +2422,157 @@ Phase 3 — Task 02: connect the existing authentication pages and session state
 - Untracked: 14 new portal files.
 - No commit, push, reset, or discard was performed.
 - No secrets or credentials were added.
+
+---
+
+# Phase 3 — Task 02: Customer Portal Dashboard / Overview UI Polish Execution Report
+
+**Date/time:** 2026-12-14T01:30:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `c9f3707b44c581628964ac1fed81899d2091f0ea`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Task objective
+
+Upgrade the existing Customer Portal Overview page into a premium, responsive SaaS dashboard using the existing React, Vite, TypeScript, Tailwind, and portal component architecture. No authentication, API, database, upload, or backend work was added.
+
+## 2. Existing implementation inspected
+
+- `apps/web/src/App.tsx`, `apps/web/src/portal/PortalApp.tsx`
+- `apps/web/src/portal/pages/OverviewPage.tsx`
+- `apps/web/src/portal/components/PortalLayout.tsx`, `PortalHeader.tsx`, `PortalSidebar.tsx`
+- `apps/web/src/portal/components/PortalCard.tsx`, `PortalPageContainer.tsx`, `EmptyState.tsx`, `LoadingSkeleton.tsx`, `StatCard.tsx`, `Link.tsx`, `PortalIcon.tsx`
+- `apps/web/src/portal/navigation.ts` and the existing route destinations
+- `apps/web/src/App.test.tsx`, `apps/web/src/portal/PortalApp.test.tsx`
+- `apps/web/tailwind.config.js`, `apps/web/src/styles.css`, `apps/web/index.html`
+
+Git status was clean at the start (`c9f3707`, no uncommitted changes). Existing Task 01 shell, auth pages, Supabase code, and migrations were preserved.
+
+## 3. UI sections implemented
+
+- **A. Welcome header:** navy workspace panel with “Welcome back!”, neutral supporting copy, personal-workspace context, “Your workspace” chip, two navigation actions, and an honest workspace-status panel (Profile not started, Documents/Applications not connected).
+- **B. Dashboard statistics:** four responsive cards for Total Applications (6), Active Applications (2), Completed Applications (4), and Total Documents (5). Every value is marked `Sample`, the section carries a `Demo data` badge, and a footnote states the values are illustrative.
+- **C. Quick actions:** View Applications, View Documents, Complete Profile, and View Activity cards using the existing `/portal/*` routes, with `Soon` badges and real link navigation.
+- **D. Recent activity:** timeline-style sample feed with three clearly labeled `Sample` events and a “Demo preview” notice. No timestamps were invented and no event is presented as real.
+- **E. Application Overview:** intentional empty state with a working “View applications” action.
+- **F. Documents Overview:** intentional empty state with a working “View documents” action; no upload UI was added.
+- **G. Getting started:** compact three-step guidance panel linking to profile, documents, and applications.
+
+## 4. Components created
+
+- `apps/web/src/portal/components/PortalSectionHeader.tsx` — consistent section heading, description, and action slot.
+- `apps/web/src/portal/components/QuickActionCard.tsx` — reusable quick-action link card with icon, description, arrow, and optional `Soon` badge.
+- `apps/web/src/portal/components/ActivityFeed.tsx` — accessible ordered timeline list with typed items and optional badges.
+
+## 5. Files modified
+
+- `apps/web/src/portal/pages/OverviewPage.tsx` — full dashboard redesign, demo data, quick actions, activity, empty states, getting started, and exported `OverviewSkeleton`.
+- `apps/web/src/portal/components/StatCard.tsx` — optional icon, semantic accent, sample badge, hover/focus polish, and mobile label-height alignment.
+- `apps/web/src/portal/components/PortalIcon.tsx` — added `clock` and `checkCircle` icons.
+- `apps/web/src/portal/PortalApp.test.tsx` — updated expectations and added dashboard coverage.
+- `apps/web/index.html` — inline SVG favicon to remove the pre-existing `/favicon.ico` 404 console error.
+
+## 6. Files created
+
+- `apps/web/src/portal/components/PortalSectionHeader.tsx`
+- `apps/web/src/portal/components/QuickActionCard.tsx`
+- `apps/web/src/portal/components/ActivityFeed.tsx`
+
+## 7. Responsive improvements
+
+- Statistics use a two-column mobile grid and four columns at `xl`; labels reserve space on mobile so values stay aligned when one label wraps.
+- Quick actions use one column on mobile, two on tablet, and four on desktop.
+- Applications and Documents become a balanced two-column layout from `md` upward.
+- Recent activity and Getting started share a `1.25fr / 0.75fr` desktop grid and stack on smaller screens.
+- Hero content and the workspace-status panel stack on mobile and sit side by side at `lg`.
+- Verified at 390 × 844, 768 × 1024, and 1440 × 1100 with no horizontal overflow (`scrollWidth === clientWidth` at all three widths). Additional measurements at 360 and 430 confirmed no overflow and aligned statistic values.
+
+## 8. Accessibility improvements
+
+- Semantic regions with `aria-labelledby` for statistics and quick actions.
+- Ordered lists for activity and getting-started steps.
+- One `<h1>` per page with logical `<h2>` section hierarchy.
+- Visible focus rings on cards, actions, and inline links.
+- Minimum 40–44px touch targets for primary actions and navigation.
+- Decorative glows and icons are `aria-hidden`; disabled notification/account controls keep explicit labels.
+- Demo values are labeled in text, not color alone.
+- No `<time>` elements or fake timestamps were introduced.
+- `prefers-reduced-motion` continues to suppress animation and transition durations.
+
+## 9. Interactions and animations
+
+- Staggered card entrance animation retained from Task 01.
+- Hover lift, border, and shadow transitions on statistic and quick-action cards.
+- Arrow translate and icon-tile color transitions on hover/focus.
+- Existing mobile drawer, sidebar collapse, and page transitions remain unchanged.
+- No new dependency or animation library was added.
+
+## 10. Empty, loading, and error states
+
+- Application and document empty states are intentional, with working navigation actions.
+- Activity is a clearly labeled demo preview rather than fabricated history.
+- `OverviewSkeleton` exports a reusable loading layout built from the existing `LoadingSkeletonCard`.
+- No skeleton is triggered by an artificial timer; the page renders immediately because there is no data fetch.
+- No general error state was added because this task performs no network or backend work; the existing `Alert` component remains available for future data integration.
+
+## 11. Tests executed
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm --filter @formpilot/web test:run` | 3 files / 20 tests passed |
+| `pnpm test` (workspace) | 48 passed, 4 skipped files; 411 passed, 7 skipped tests |
+| `pnpm build` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm format:check` | Pass |
+| Browser console (`/portal`) | No errors |
+| Quick-action navigation to `/portal/documents` | URL and page updated correctly |
+
+The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials; they are not counted as passed.
+
+## 12. Exact test results
+
+- Web test files: 3 passed.
+- Web tests: 20 passed.
+- Workspace test files: 48 passed, 4 skipped.
+- Workspace tests: 411 passed, 7 skipped.
+- No failures in the executed suites.
+
+New dashboard tests cover demo-data labeling, statistic values, quick-action hrefs, activity preview wording, getting-started steps, absence of timestamps, and the exported loading skeleton.
+
+## 13. Build and lint results
+
+- Production build completed successfully.
+- ESLint completed with exit code 0.
+- Prettier check reported all matched files use the project code style.
+- Markdown link check reported 45 files with 0 broken links.
+
+## 14. Known limitations
+
+- All statistics and activity entries are static demo content, explicitly labeled; nothing is connected to a live account.
+- Quick-action destinations render the existing coming-soon pages.
+- Profile, documents, applications, and activity remain non-functional placeholders.
+- No error-state UI is wired because there is no data fetching.
+- No upload, auth, database, or API behavior was implemented.
+- The global browser tab title still comes from `index.html`; only a favicon was added.
+
+## 15. Issues that remain
+
+- No blocking UI, layout, navigation, TypeScript, test, lint, build, or console issues remain from this task.
+- The pre-existing 7 skipped Supabase integration tests still require local credentials.
+
+## 16. Task 03 confirmation
+
+Task 03 was not started. Authentication, registration, password recovery, profile CRUD, uploads, applications, AI, browser automation, and backend work were not implemented or modified.
+
+## 17. Final Git status
+
+- Branch: `main`
+- HEAD: `c9f3707b44c581628964ac1fed81899d2091f0ea`
+- Modified: 6 tracked files (`answer.md`, `apps/web/index.html`, `PortalApp.test.tsx`, `PortalIcon.tsx`, `StatCard.tsx`, `OverviewPage.tsx`).
+- Untracked: 3 new components (`ActivityFeed.tsx`, `PortalSectionHeader.tsx`, `QuickActionCard.tsx`).
+- No commit, push, reset, branch change, or history rewrite was performed.
+- No secrets or credentials were added.
