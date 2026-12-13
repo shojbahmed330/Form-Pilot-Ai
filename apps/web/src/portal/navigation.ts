@@ -32,7 +32,7 @@ export const portalNavItems: readonly PortalNavItem[] = [
     shortLabel: "Documents",
     icon: "documents",
     description: "Reusable documents in your secure vault",
-    comingSoon: true,
+    comingSoon: false,
   },
   {
     href: "/portal/applications",

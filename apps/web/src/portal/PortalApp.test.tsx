@@ -105,11 +105,21 @@ describe("PortalApp", () => {
     expect(screen.getByRole("button", { name: /edit profile/i })).toBeInTheDocument();
   });
 
-  it("marks unfinished destinations as coming soon instead of faking data", async () => {
+  it("renders the documents page for the documents route", async () => {
     render(<PortalApp pathname="/portal/documents" />);
 
     expect(
       await screen.findByRole("heading", { name: "My Documents", level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No documents yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /upload documents/i })).toBeDisabled();
+  });
+
+  it("marks unfinished destinations as coming soon instead of faking data", async () => {
+    render(<PortalApp pathname="/portal/applications" />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Applications", level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/coming soon/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/intentionally a visual placeholder/i)).toBeInTheDocument();

@@ -28,6 +28,9 @@ export type PortalIconName =
   | "shield"
   | "edit"
   | "alertCircle"
+  | "folder"
+  | "upload"
+  | "graduationCap"
   | "sparkles";
 
 type PortalIconProps = SVGProps<SVGSVGElement> & {
@@ -199,6 +202,22 @@ const paths: Record<PortalIconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 8v5M12 16.5h.01" />
+    </>
+  ),
+  folder: (
+    <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />
+  ),
+  upload: (
+    <>
+      <path d="M12 16V4.5M7.5 9 12 4.5 16.5 9" />
+      <path d="M4 15.5v3A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5v-3" />
+    </>
+  ),
+  graduationCap: (
+    <>
+      <path d="m3 9 9-4 9 4-9 4-9-4Z" />
+      <path d="M7 11v5c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-5" />
+      <path d="M21 9v5" />
     </>
   ),
   sparkles: (

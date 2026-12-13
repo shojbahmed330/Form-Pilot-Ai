@@ -5,6 +5,7 @@ import { PortalLayout } from "./components/PortalLayout";
 import { PortalPageContainer } from "./components/PortalPageContainer";
 import { findPortalNavItem, portalNavItems } from "./navigation";
 import { ComingSoonPage } from "./pages/ComingSoonPage";
+import { DocumentsPage } from "./pages/DocumentsPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProfilePage } from "./pages/ProfilePage";
 
@@ -19,6 +20,7 @@ export function PortalApp({ pathname }: PortalAppProps) {
   const item = findPortalNavItem(normalized);
   const isOverview = normalized === "/portal" || normalized === "/portal/overview";
   const isProfile = normalized === "/portal/profile";
+  const isDocuments = normalized === "/portal/documents";
   const isKnownDestination =
     isOverview || portalNavItems.some((candidate) => candidate.href === normalized);
 
@@ -34,6 +36,8 @@ export function PortalApp({ pathname }: PortalAppProps) {
         <OverviewPage />
       ) : isProfile ? (
         <ProfilePage />
+      ) : isDocuments ? (
+        <DocumentsPage />
       ) : isKnownDestination ? (
         <ComingSoonPage title={item.label} description={item.description} icon={item.icon} />
       ) : (
