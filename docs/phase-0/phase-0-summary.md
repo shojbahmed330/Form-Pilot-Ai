@@ -1,12 +1,12 @@
 # FormPilot AI — Phase 0 Summary
 
-**Status:** Phase 0 documentation consolidated; Phase 1 Gate 1 and Gate 2 complete; Gate 3 approved architecture, not started
+**Status:** Phase 0 documentation consolidated; Phase 1 Gate 1 and Gate 2 complete; Gate 3 implemented locally and uncommitted
 
-> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`. Gate 2 CI and Security passed. U-03B, U-03D, and U-34 are approved. Gate 3 is planned but not started and requires separate explicit authorization. U-03C and U-03E remain unresolved; Playwright is deferred. Historical Phase 0 findings below remain unchanged.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`. Gate 2 CI and Security passed. U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is authorized and implemented locally but uncommitted; it awaits review and separate commit/push authorization. Worker entrypoints run in explicit health-only mode. The local token implementation uses the approved **v2 contract (U-35 / A-25)**; v1 tokens are rejected. Durable shared replay/revocation providers, an authenticated API context provider, and runtime job execution remain unimplemented or test-only; Docker builds are unverified. U-03C and U-03E remain unresolved; Playwright is deferred. Historical Phase 0 findings below remain unchanged.
 **Version:** 1.0
 **Last updated:** 2026-12-13
 **Primary reference:** [`answer.md`](../../answer.md) v0.2
-**Implementation state:** Gate 1 and Gate 2 foundations exist; no worker, queue, SQL, Supabase cloud, authentication login flow, AI, or browser automation exists.
+**Implementation state:** Gate 1 and Gate 2 foundations exist and are committed. The Gate 3 worker foundation exists locally and is uncommitted; no durable replay/revocation provider, real queue, SQL, Supabase cloud, authentication login flow, AI provider call, or browser automation exists.
 
 ---
 
@@ -127,11 +127,11 @@ Full register: [`unresolved-decisions.md`](unresolved-decisions.md).
 
 - **Gate 1 — Repository/Toolchain:** complete at `8b48b81`; U-03A is approved. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding.
 - **Gate 2 — API Foundation:** complete at `d89c64c`; U-03B is approved (Fastify 5.12.9). API skeleton, foundational tests, and API workspace/build/CI integration are implemented.
-- **Gate 3 — Worker Foundation:** U-03D and U-34 are approved. Gate 3 is planned but not started and requires separate explicit authorization. It may use mock identity, mock issuer, and mock/in-memory queue; Playwright and real queue integration are deferred.
+- **Gate 3 — Worker Foundation:** U-03D and U-34 are approved. Gate 3 is authorized and implemented locally but uncommitted, awaiting review plus separate commit/push authorization. It uses mock identity, a mock issuer, and a mock/in-memory queue; Playwright and real queue integration are deferred.
 - **Gate 4 — Queue Integration:** after U-03C approval.
 - **Production hosting:** after U-03E approval; does not block local Gate 1.
 
-Every gate requires explicit human approval. Node 26 LTS, pnpm 12.27.0, Fastify 5.12.9, the worker runtime, and the job-token contract are approved; Playwright is deferred; pg-boss remains proposed. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
+Every gate requires explicit human approval. Node 26 LTS, pnpm 12.27.0, Fastify 5.12.9, the worker runtime, and the job-token contract v1 and v2 are approved; Playwright is deferred; pg-boss remains proposed. Phase 1 does **not** require U-01, U-02, U-04, or U-07, but those block later phases.
 
 ## 8. Consistency review
 
@@ -168,4 +168,4 @@ Known limitations:
 
 ## 10. Next step
 
-Review the technical audit. Gate 1 is complete at `8b48b81`; Gate 2 is complete at `d89c64c`. U-03B, U-03D, and U-34 are approved. Next is separate explicit Gate 3 authorization. Gate 3 implementation has not started; Playwright is deferred; U-03C and U-03E remain unresolved.
+Review the technical audit. Gate 1 is complete at `8b48b81`; Gate 2 is complete at `d89c64c`. U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is implemented locally and uncommitted; next is review and separate commit/push authorization. Playwright is deferred; U-03C and U-03E remain unresolved.

@@ -9,6 +9,8 @@
     "./env/web": "./src/env/web.ts",
     "./env/server": "./src/env/server.ts",
     "./errors": "./src/errors.ts",
+    "./job-token": "./src/job-token.ts",
+    "./jobs": "./src/jobs.ts",
     "./permissions": "./src/permissions.ts",
     "./ids": "./src/ids.ts",
     "./db-types.placeholder": "./src/db-types.placeholder.ts"

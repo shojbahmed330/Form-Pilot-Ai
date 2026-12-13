@@ -221,6 +221,8 @@ Job token binds job, tenant, customer, application, snapshot, snapshot hash, app
 
 **Shared job-token contract v1:** `iss=formpilot-api`, `aud=formpilot-worker`, `sub=job_id`, `jti`, `token_version=1`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `integration_id`, `approval_request_ids`, `approval_ids`, `job_type`, `scope`, `kid`, short `exp`. API signs asymmetrically; worker verifies JWKS/`kid`, issuer, audience, expiry, and claims. Unknown `kid`, wrong audience/issuer, expired token, or claim mismatch fails closed. `jti` is replay-tracked. Worker does not implement RBAC or issue tokens; DB authorization transaction remains authoritative. If the contract is not approved/frozen, Gate 3 requires Gate 2 first.
 
+**Status note (2026-12-13):** v1 remains the historical approved contract (U-34 / A-24). The v2 revision (`token_version=2`, `authorization_version`, `instance_id`, paired `approvals`, authenticated-context boundary) is approved as **U-35 / A-25**. The local Gate 3 worker implements v2 and rejects v1 tokens. Production job execution remains disabled pending a real authenticated API adapter and durable providers.
+
 ## 9. Authorization matrix summary
 
 | Resource | Owner | Admin | Operator | Reviewer | Customer |

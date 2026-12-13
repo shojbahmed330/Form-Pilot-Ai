@@ -10,7 +10,7 @@
 
 **Spec:** `docs/phase-0/` (Phase 0 baseline). This plan does not implement product features.
 
-**Status:** Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. U-03B, U-03D, and U-34 are approved. Gate 3 is planned but not started and requires separate explicit human authorization. Gate 4 requires U-03C; U-03E is required only before production hosting.
+**Status:** Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is authorized and implemented locally but uncommitted; it awaits review and separate commit/push authorization. Gate 4 requires U-03C; U-03E is required only before production hosting.
 
 ---
 
@@ -22,7 +22,7 @@ Every gate requires **explicit human approval**. A proposed technology is not ap
 |---|---|---|---|---|
 | **Gate 1 — Repository and Toolchain Foundation** | Monorepo, workspace config, shared config, basic CI, env/test scaffolding | **U-03A approved** (Node 26 / pnpm 12.27.0); Gate 1 complete at `8b48b81` | Repository structure, workspace config, shared TS/lint/config, minimal web shell with no product screens, basic CI, env contract, test harness, docs | Product features, database schema, migrations, cloud resources |
 | **Gate 2 — API Foundation** | Trusted API skeleton and foundational tests (committed/pushed at `d89c64c`) | **U-03B approved** (Fastify 5.12.9); Gate 2 complete | API health/error/env/request-ID skeleton, auth principal/guards, API structured logging/redaction, API workspace/build/CI integration, API container | Product endpoints, schema, queue, worker or web changes, browser automation |
-| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries | **U-03D approved** (worker runtime) **plus U-34 approved** (job-token contract v1); separate Gate 3 authorization still required | Worker process/health, job-token verification with `jose`, mock identity/queue, worker logging/redaction, container boundary, no automation | Playwright/browser launch, real queue, external sites, AI provider calls |
+| **Gate 3 — Worker Foundation** | Isolated worker skeleton and security boundaries (implemented locally; uncommitted) | **U-03D approved** (worker runtime) **plus U-34 approved** (job-token contract v1) **plus U-35 approved** (job-token contract v2); implementation authorized, commit/push not authorized | Worker process/health, job-token verification with `jose`, mock identity/queue, worker logging/redaction, container boundary, no automation | Playwright/browser launch, real queue, external sites, AI provider calls |
 | **Gate 4 — Queue Integration** | Durable queue wiring | **U-03C** (queue technology) | Queue producer/consumer skeleton, idempotency/lease tests, no product jobs | Product AI/submission jobs, migrations, cloud resources |
 | **Production hosting** | Selecting/provisioning production hosts | **U-03E** (production hosting provider) | Production topology decision and provisioning approval | Provisioning production before approval; blocking local Gate 1 work |
 
@@ -32,7 +32,7 @@ Gate 2 workspace/build/CI integration includes updating `scripts/verify-workspac
 
 **Gate 3 dependency:** U-03D and U-34 are approved. Gate 3 may use a mock issuer, mock worker identity, and a mock/in-memory queue adapter. End-to-end token issuance still requires a separately authorized API extension; the Gate 2 API currently has no internal worker endpoints. If end-to-end issuance is required, a separate API authorization is a prerequisite.
 
-Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify 5.12.9 is approved (U-03B / A-22). Worker runtime is approved (U-03D / A-23); the job-token contract is approved (U-34 / A-24). Playwright is deferred; pg-boss remains **proposed** until U-03C is approved.
+Node 26 LTS, pnpm 12.27.0, and the pnpm workspace monorepo are approved (A-21). Fastify 5.12.9 is approved (U-03B / A-22). Worker runtime is approved (U-03D / A-23); the job-token contract v1 is approved (U-34 / A-24) and v2 is approved (U-35 / A-25). Playwright is deferred; pg-boss remains **proposed** until U-03C is approved.
 
 ## Gate 3 shared job-token contract (v1, approved U-34 / A-24)
 
@@ -70,6 +70,8 @@ API and worker must consume the same versioned contract from `@formpilot/shared`
 - `ai_map` must not contain submission snapshot, integration, or approval claims; document version references may be included where needed.
 - `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly one internal-review and one customer approval. Approval types and active state are revalidated against authoritative database state.
 
+**Approved v2 revision:** The implementation uses the approved v2 contract with `token_version=2`, `authorization_version`, `instance_id`, and paired `approvals` records. U-35 / A-25 approved 2026-12-13. V1 tokens are rejected by the v2 verifier.
+
 **Contract rules:**
 
 1. EdDSA/Ed25519 asymmetric signing; API holds the private key, worker verifies public keys/JWKS.
@@ -84,11 +86,31 @@ API and worker must consume the same versioned contract from `@formpilot/shared`
 
 **Gate 3 boundary:** `jose@6.3.1` is approved for token verification. Gate 3 uses a mock issuer and fixtures; it does not implement token signing or API internal endpoints. End-to-end issuance requires a separately authorized API extension.
 
+**Remediation boundary:** Durable replay and revocation providers are interfaces only. The production verifier hardcodes the production WeakSet check and always rejects test-kind replay/revocation providers; no production-exported verifier core accepts a caller-controlled authentication policy. Positive unit tests use the production verifier with a test-only mocked context predicate and durable-labeled fixtures under `src/testing`. Runtime job execution is deferred; production token execution must fail closed until durable shared providers and an authorized API/queue path exist.
+
+## Approved job-token contract v2 (U-35 / A-25)
+
+**Status:** **Approved (U-35 / A-25), 2026-12-13.**
+
+V2 differs from approved v1 as follows:
+
+- `token_version` changes from `1` to `2`.
+- Adds required `authorization_version` (positive integer) for revocation/supersession binding.
+- Adds required `instance_id` for worker-instance and lease binding.
+- Replaces `approval_request_ids`, `approval_ids`, and `approval_roles` with exactly two paired `approvals` records, each containing `approvalId`, `approvalRequestId`, and `role`.
+- Enforces canonical approval order (`internal_review`, then `customer`) and distinct approval/request IDs.
+- Requires a runtime-issued authenticated execution context from a private trust boundary; a plain object, string, boolean, enum, or type-level marker is not authentication.
+- Rejects v1 tokens; there is no ambiguous dual-version verifier.
+
+The API issuer, token fixtures, and worker must move to v2 together. Production job execution remains disabled until a real authenticated API adapter and durable replay/revocation providers exist.
+
+**Proposal record:** [`adr-021-job-token-v2-proposal.md`](adr-021-job-token-v2-proposal.md)
+
 ## Gate 3 dependency decisions
 
 | Dependency | Status |
 |---|---|
-| `jose@6.3.1` | **Approved** for Gate 3 token verification; not installed by this decision |
+| `jose@6.3.1` | **Approved** and installed for Gate 3 token verification |
 | `playwright@1.66.0` | **Deferred; not approved** |
 | `@playwright/test@1.66.0` | **Deferred; not approved** |
 | `pino@10.4.0` | **Not approved**; use a minimal safe logger |
@@ -109,14 +131,14 @@ API and worker must consume the same versioned contract from `@formpilot/shared`
 | DB/Auth/Storage | Supabase | Approved direction | Managed Postgres/Auth/Storage/RLS | Region/DPA unresolved (U-08/U-25) |
 | Repository | pnpm workspace monorepo | **Approved (A-21)** | Shared schemas/types; independent runtimes | CI must build each app; no cross-app internal imports |
 
-Node 26 and pnpm 12.27.0 are approved. Fastify 5.12.9 is approved (U-03B / A-22); worker runtime is approved (U-03D / A-23); job-token contract v1 is approved (U-34 / A-24). Playwright is deferred; pg-boss remains proposed until U-03C is approved.
+Node 26 and pnpm 12.27.0 are approved. Fastify 5.12.9 is approved (U-03B / A-22); worker runtime is approved (U-03D / A-23); job-token contract v1 is approved (U-34 / A-24) and v2 is approved (U-35 / A-25). Playwright is deferred; pg-boss remains proposed until U-03C is approved.
 
 ## Global Constraints
 
 - Node.js 26 LTS; baseline `26.13.0`; runtime policy `26.x`; pin exact version in project and CI configuration. `[Approved: A-21]`
 - pnpm `12.27.0`; pnpm workspace monorepo; commit lockfile; exact version pinning in project and CI. `[Approved: A-21]`
 - Project pinning: `.nvmrc = 26.13.0`, `engines.node = 26.x`, `packageManager = pnpm@12.27.0`. CI pinning: Node `26.13.0`, pnpm `12.27.0`.
-- Fastify 5.12.9 API approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract approved (U-34 / A-24). Playwright is deferred; pg-boss queue remains proposed, not approved. `[U-03C]`
+- Fastify 5.12.9 API approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract v1 approved (U-34 / A-24) and v2 approved (U-35 / A-25). Playwright is deferred; pg-boss queue remains proposed, not approved. `[U-03C]`
 - TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
 - No `VITE_` secret; server secrets only in server runtimes.
 - No product features, schema, migrations, SQL, or Supabase cloud calls in Phase 1.
@@ -267,27 +289,31 @@ formpilot/
 ## Task 5 — Worker skeleton and observability
 
 **Files:**
-- Create: `apps/worker/src/main.ts`, `src/config/env.ts`, `src/runtime/health.ts`, `src/runtime/job-token.ts` (verification interface only)
+- Create: `apps/worker/src/ai/main.ts`, `apps/worker/src/browser/main.ts`, `src/config/env.ts`, `src/runtime/health.ts`, `src/runtime/job-token.ts` (verification interface only)
 - Create: `apps/worker/src/observability/logger.ts`
-- Create: `apps/worker/Dockerfile`, `package.json`, `tsconfig.json`
-- Test: `apps/worker/src/job-token.test.ts`, `apps/worker/src/observability/logger.test.ts`
+- Create: `apps/worker/Dockerfile.ai`, `apps/worker/Dockerfile.browser`, `package.json`, `tsconfig.json`
+- Test: `apps/worker/src/runtime/job-token.test.ts`, `apps/worker/src/observability/logger.test.ts`
 
 **Interfaces:**
-- Produces: worker process with no queue consumer yet; health check.
+- Produces: worker process with no queue consumer yet; health/readiness check.
 - Produces: worker structured logger with redaction and job correlation IDs.
-- Produces: `verifyJobToken(token): JobClaims` with `iss`, `aud`, `sub` (job ID), `jti`, `token_version`, `tenantId`, `customerId`, `applicationId`, `snapshotId`, `snapshotHash`, `integrationId`, `approvalRequestIds`, `approvalIds`, `jobType`, `scope`, `kid`, `expiresAt`.
+- Produces: `createJobTokenVerifier({ jwks, replayStore, revocationProvider })` with `verify(token, context, { now? }): JobTokenClaims` enforcing the approved v2 contract: `iss`, `aud`, `sub` (job ID), `jti`, `token_version=2`, `authorization_version`, `tenant_id`, `customer_id`, `application_id`, `job_type`, `scope`, `attempt`, `worker_id`, `instance_id`, `lease_id`, `worker_pool`, paired approval evidence, `kid`, expiry, revocation, and replay.
+- Produces: runtime-issued authenticated context from a module-owned WeakSet; plain objects and queue claims are rejected. The production verifier hardcodes the private WeakSet check, and Gate 3 exposes no production context-issuing factory or verifier core accepting a caller-controlled authentication predicate. A caller-supplied fake boundary object or injected policy argument cannot bypass it.
+- Produces: trusted-context binding for job, tenant, customer, application, snapshot, integration, authorization version, approvals, worker pool, worker, instance, lease, and attempt.
+- Produces: explicit `health-only` runtime mode; job execution requires authenticated identity/API dependencies and an authenticated context boundary.
 - Consumes: `@formpilot/shared` job-token contract, errors/env.
 
-- [ ] **Step 1:** U-03D and U-34 are approved; proceed only after separate explicit Gate 3 authorization. If authorization is missing, stop.
-- [ ] **Step 2:** Write failing tests for expired/mismatched/wrong-audience/wrong-issuer/unknown-kid/replayed tokens.
-- [ ] **Step 3:** Implement token verification against the shared contract and mock public keys.
-- [ ] **Step 4:** Add health process and container definition.
-- [ ] **Step 5:** Add worker structured logger with redaction and job correlation IDs.
-- [ ] **Step 6:** Run tests/build; expect pass.
-- [ ] **Step 7:** Verify worker cannot import API internals or implement its own RBAC.
-- [ ] **Step 8:** Commit.
+- [x] **Step 1:** U-03D and U-34 are approved; Gate 3 implementation authorization received.
+- [x] **Step 2:** Write failing tests for expired/mismatched/wrong-audience/wrong-issuer/unknown-kid/replayed/revoked/superseded tokens.
+- [x] **Step 3:** Implement token verification against the shared contract and mock public keys.
+- [x] **Step 4:** Add health process and container definitions.
+- [x] **Step 5:** Add worker structured logger with redaction and job correlation IDs.
+- [x] **Step 6:** Run tests/build; expect pass.
+- [x] **Step 7:** Verify worker cannot import API internals or implement its own RBAC.
+- [x] **Step 8:** Remediate independent-review findings C1-C4, H2/H3, H4/H5, H8/H9, and runtime hardening.
+- [ ] **Step 9:** Commit. (Not authorized; Gate 3 changes remain uncommitted.)
 
-**Acceptance:** Worker builds; contract tests pass; tokens fail closed on bad issuer/audience/expiry/claims/kid; worker logs redact tokens and PII; worker does not issue tokens or duplicate authorization policy. Worker runtime/hosting is approved (U-03D / A-23); production hosting remains U-03E. Playwright is deferred; no browser launch is part of Gate 3.
+**Acceptance:** Worker builds; contract tests pass; tokens fail closed on bad issuer/audience/expiry/claims/kid, revoked/superseded state, unavailable revocation/replay providers, context mismatch, and replay; submission tokens require two distinct approval IDs and one internal-review plus one customer role; worker logs redact tokens and PII; worker does not issue tokens or duplicate authorization policy. Durable replay/revocation providers and end-to-end runtime execution are deferred and fail closed. Worker runtime/hosting is approved (U-03D / A-23); production hosting remains U-03E. Playwright is deferred; no browser launch is part of Gate 3.
 
 ---
 
@@ -428,7 +454,7 @@ formpilot/
 ## Task 12 — Build and deployment manifests (no deploy)
 
 **Files:**
-- Create: `apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/web/Dockerfile` or static build config
+- Create: `apps/api/Dockerfile`, `apps/worker/Dockerfile.ai`, `apps/worker/Dockerfile.browser`, `apps/web/Dockerfile` or static build config
 - Create: `docs/phase-0/deployment-runbook.md`
 - Create: `.dockerignore`
 - Test: local `docker build` (if Docker available) or documented limitation
@@ -547,6 +573,6 @@ Authentication UI, database schema, RLS, storage buckets, consent flows, AI inte
 
 ## Current implementation status
 
-Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is planned but not started and requires separate explicit authorization. U-03B, U-03D, and U-34 are approved. U-03C and U-03E remain unresolved. Playwright is deferred.
+Gate 1 and Gate 2 are implemented, committed, and pushed; Gate 2 is at `d89c64c`. Gate 3 is implemented locally but uncommitted and awaits review plus separate commit/push authorization. U-03B, U-03D, U-34, and U-35 are approved. U-03C and U-03E remain unresolved. Playwright is deferred.
 
-The API foundation exists; no worker, queue, database schema, SQL, Supabase cloud, authentication login flow, AI, or browser automation implementation exists. Historical Gate 1 and Gate 2 evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.
+The API foundation exists. The worker foundation exists locally with mock identity/queue boundaries, EdDSA token verification, revocation/replay interfaces, authorization-version and authenticated-context binding, health, logging, and lifecycle handling. The entrypoints run in explicit health-only mode and cannot execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue are test-only. Durable replay/revocation providers, an authenticated API context provider, and runtime job execution are not implemented; production job execution must fail closed until they are authorized. No real queue, database schema, SQL, Supabase cloud, authentication login flow, AI provider call, browser automation, or deployment exists. Historical Gate 1 and Gate 2 evidence is recorded in the committed repository and earlier reports; this plan remains a forward-looking specification.

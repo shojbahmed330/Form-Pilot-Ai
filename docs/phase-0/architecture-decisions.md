@@ -153,7 +153,7 @@
 
 ### ADR-015 — Hosting and vendor selection
 
-**Status:** Unresolved (U-03C queue, U-03E production hosting); API framework approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract approved (U-34 / A-24)
+**Status:** Unresolved (U-03C queue, U-03E production hosting); API framework approved (U-03B / A-22); worker runtime approved (U-03D / A-23); job-token contract v1 approved (U-34 / A-24) and v2 approved (U-35 / A-25)
 **Context:** Supabase Edge Functions cannot host Playwright; queue and worker hosting must be chosen.
 **Decision:** Not selected. `hosting-and-environment-decision.md` records options and criteria.
 **Consequences:** Phase 1 Gate 1 can scaffold after separate authorization; production topology remains blocked.
@@ -193,7 +193,7 @@
 **Context:** Gate 3 requires an isolated worker runtime without prematurely introducing browser automation, AI provider calls, real queue integration, or production credentials.
 **Decision:** Node.js `26.13.0`; one `apps/worker` package with separate AI Worker and Browser Worker entrypoints/containers. AI Worker has no browser automation. Browser Worker has no AI provider credentials. Neither worker receives application database or Supabase service-role credentials; state changes are API-mediated. Gate 3 uses a mock `WorkerIdentityResolver`, mock claim/lease services, and a mock/in-memory queue adapter. Initial Browser Worker concurrency is one job per container. Worker logging uses a minimal safe logger with recursive redaction. Graceful shutdown, lease handling, job-scoped temporary files, resource limits, and worker health are part of the foundation.
 **Consequences:** Gate 3 can build the worker skeleton and security boundaries without Playwright, a real queue, AI provider calls, or external-site automation. Production identity, real queue integration, browser launch, AI integration, and hosting remain later approvals.
-**Caveats:** Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. U-03C queue and U-03E production hosting remain unresolved. Gate 3 implementation still requires separate explicit authorization.
+**Caveats:** Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. U-03C queue and U-03E production hosting remain unresolved. Gate 3 implementation is authorized and implemented locally but uncommitted; commit/push requires separate authorization.
 
 ### ADR-020 — Approved shared job-token contract v1
 
@@ -203,6 +203,14 @@
 **Per-job-type matrix:** `ai_extract` requires `document_version_ids`; `ai_map` requires `form_template_version_id` and may include document version references; neither AI job may contain submission snapshot, integration, or approval claims. `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly two approval IDs—one internal-review and one customer—revalidated against authoritative database state.
 **Consequences:** Gate 3 can verify tokens with `jose@6.3.1` and mock issuer/fixtures. End-to-end token issuance requires a separately authorized API extension; the Gate 2 API currently has no internal worker endpoints. Contract changes require a new approved contract version.
 **Caveats:** Production key storage, rotation operations, worker identity integration, and API internal endpoints are not implemented. The 90-day rotation interval is proposed, not operationally validated.
+
+### ADR-021 — Approved job-token contract v2
+
+**Status:** Approved (U-35 / A-25), 2026-12-13
+**Context:** The Gate 3 remediation required explicit authorization/version binding, worker-instance binding, unambiguous approval-to-request-to-role pairing, and a runtime-verifiable authenticated-context boundary. The approved v1 claim shape could not represent those requirements without ambiguous parallel arrays.
+**Decision:** Bump the token contract to `token_version=2`; retain EdDSA/Ed25519, issuer/audience, timing, job/tenant/customer/application/snapshot/integration/scope/pool/worker/lease/attempt binding. Add required `authorization_version` and `instance_id`. Replace parallel approval arrays with exactly two paired `approvals` records containing `approvalId`, `approvalRequestId`, and `role`; enforce canonical `internal_review` then `customer` order and distinct approval/request IDs. Require a runtime-issued authenticated execution context from a private module-owned WeakSet; do not use a string, boolean, enum, or caller-controlled `kind` as proof. V1 tokens are rejected by the v2 verifier; no ambiguous dual-version acceptance.
+**Consequences:** The API issuer must move to v2 in a coordinated change; v1 tokens are not interchangeable. The local worker implements v2, but production job execution remains disabled until a real authenticated API adapter and durable replay/revocation providers are implemented and separately reviewed.
+**Caveats:** Production context issuance is unavailable in Gate 3; the production WeakSet remains empty. Durable replay/revocation providers and production identity are not implemented. Docker builds are unverified.
 
 ## 4. Corrections to v0.2
 

@@ -8,6 +8,7 @@ const rootPackage = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8
 const requiredPackages = [
   { path: "apps/web/package.json", name: "@formpilot/web" },
   { path: "apps/api/package.json", name: "@formpilot/api" },
+  { path: "apps/worker/package.json", name: "@formpilot/worker" },
   { path: "packages/shared/package.json", name: "@formpilot/shared" },
   { path: "packages/config/package.json", name: "@formpilot/config" },
   { path: "packages/testing/package.json", name: "@formpilot/testing" },
@@ -34,15 +35,6 @@ for (const expected of requiredPackages) {
   }
 }
 
-for (const forbidden of ["apps/worker"]) {
-  try {
-    readFileSync(resolve(root, forbidden, "package.json"), "utf8");
-    errors.push(`${forbidden} must not exist during Gate 2`);
-  } catch {
-    // Expected: unauthorized worker package does not exist.
-  }
-}
-
 if (errors.length > 0) {
   console.error("Workspace verification failed:");
   for (const error of errors) console.error(`- ${error}`);
@@ -50,5 +42,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "Workspace verification passed: @formpilot/web, @formpilot/api, @formpilot/shared, @formpilot/config, @formpilot/testing",
+  "Workspace verification passed: @formpilot/web, @formpilot/api, @formpilot/worker, @formpilot/shared, @formpilot/config, @formpilot/testing",
 );

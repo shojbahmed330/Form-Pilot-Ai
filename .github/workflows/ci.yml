@@ -53,8 +53,14 @@ jobs:
       - name: API tests
         run: pnpm --filter @formpilot/api test
 
+      - name: Worker tests
+        run: pnpm --filter @formpilot/worker test
+
       - name: Build
         run: pnpm build
+
+      - name: Verify worker production bundle boundary
+        run: pnpm --filter @formpilot/worker exec vitest run src/production-boundary.test.ts
 
       - name: Format check
         run: pnpm format:check

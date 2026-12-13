@@ -1,8 +1,8 @@
 # FormPilot AI — Phase 0 Technical Audit and Remediation
 
-**Status:** Documentation remediation complete; Phase 1 Gate 1 and Gate 2 implemented; Gate 3 approved architecture, not started
+**Status:** Documentation remediation complete; Phase 1 Gate 1 and Gate 2 implemented; Gate 3 implemented locally and uncommitted
 
-> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`. Gate 2 CI and Security passed. U-03B, U-03D, and U-34 are approved. Gate 3 is planned but not started and requires separate explicit authorization. U-03C and U-03E remain unresolved; Playwright is deferred. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and later decision records.
+> **Current implementation status (2026-12-13):** Phase 1 Gate 1 is committed and pushed at `8b48b81`; Gate 2 is committed and pushed at `d89c64c`. Gate 2 CI and Security passed. U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is authorized and implemented locally but uncommitted; it awaits review and separate commit/push authorization. Worker entrypoints run in explicit health-only mode. The local token implementation uses the approved **v2 contract (U-35 / A-25)**; v1 tokens are rejected. Durable shared replay/revocation providers, an authenticated API context provider, and runtime job execution remain unimplemented or test-only; Docker builds are unverified. U-03C and U-03E remain unresolved; Playwright is deferred. Historical audit findings and readiness statements below remain as of 2026-12-12 and are superseded by this note and later decision records.
 **Version:** 1.0
 **Date:** 2026-12-12
 **Baseline commit:** `b3ac53b049f8f8650974cba24e7c483ed955e43a`
@@ -434,7 +434,7 @@ U-03B is removed from the unresolved register and recorded as A-22 and ADR-018. 
 
 **Deferred:** Playwright `1.66.0`, `@playwright/test`, browser launch, external-site automation, production worker identity, real queue, AI provider calls, and production hosting.
 
-**Caveats:** Gate 3 implementation is not yet authorized. Production identity and hosting remain unresolved. Playwright must not be installed until separately approved.
+**Caveats:** Gate 3 implementation is authorized and implemented locally but uncommitted; commit/push requires separate authorization. Production identity and hosting remain unresolved. Playwright must not be installed until separately approved.
 
 U-03D is removed from the unresolved register and recorded as A-23 and ADR-019. U-03C (queue) and U-03E (production hosting) remain unresolved. This record supersedes the 2026-12-12 statements above that U-03D was unresolved; those historical statements are preserved.
 
@@ -456,6 +456,6 @@ U-03D is removed from the unresolved register and recorded as A-23 and ADR-019. 
 
 **Per-job-type matrix:** `ai_extract` requires `document_version_ids`; `ai_map` requires `form_template_version_id` and may include document references; neither AI job contains submission snapshot, integration, or approval claims. `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly one internal-review and one customer approval, revalidated against database state.
 
-**Not approved by U-34:** token signing/verification implementation, `jose` installation, API internal worker endpoints, production key storage, and production worker identity integration. Gate 3 implementation still requires separate authorization.
+**Not approved by U-34:** token signing/verification implementation, `jose` installation, API internal worker endpoints, production key storage, and production worker identity integration. Gate 3 implementation still requires separate authorization. **Status update (2026-12-13):** separate Gate 3 implementation authorization was granted; `jose@6.3.1` is installed and verification is implemented locally, uncommitted.
 
 U-34 is removed from the unresolved register and recorded as A-24 and ADR-020. This record supersedes the 2026-12-12 statements above that U-34 was unresolved; those historical statements are preserved.

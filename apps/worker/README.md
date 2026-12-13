@@ -1,0 +1,119 @@
+# FormPilot Worker Foundation (Gate 3)
+
+This package is a mock-only worker foundation. It is not a production worker, queue consumer, browser automation runtime, or AI runtime.
+
+## Status matrix
+
+### Implemented and locally tested
+
+- Separate AI and Browser entrypoints.
+- Explicit `health-only` runtime mode. The entrypoints currently use this mode.
+- Strict environment-variable allowlist plus a bounded regeneration/removal pass.
+- Health (`/health`) and readiness (`/ready`) endpoints.
+- Graceful shutdown lifecycle, including concurrent shutdown requests.
+- Worker-scoped temporary directory creation and cleanup.
+- Minimal structured logger with recursive redaction.
+- Job-token signature, issuer/audience, algorithm, timing, claim-matrix v2, authorization-version, runtime-issued authenticated-context, paired-approval, revocation, and replay checks.
+- **Approved v2 contract:** `token_version=2` is implemented locally and v1 tokens are rejected. U-35 / A-25 approved 2026-12-13.
+- Test-only in-memory queue in `src/testing` with mandatory tenant scope, lease, retry, cancellation, pool-affinity, duplicate-delivery, and explicit lease-reaping behavior.
+
+### Test/mock only
+
+- `InMemoryJtiReplayStore` in `src/testing`.
+- Test revocation provider used by unit tests.
+- Mock worker identity resolver in `src/testing`.
+- Mock worker API boundary in `src/testing`.
+- In-memory queue adapter.
+
+The production verifier factory always rejects test-kind replay and revocation providers. It hardcodes the production WeakSet check and exposes no caller-controlled authentication predicate or `allowTestProviders` policy. Positive unit tests use the production verifier with a test-only mocked context predicate and durable-labeled test fixtures under `src/testing`; no permissive verifier policy is exported from production code.
+
+### Interface defined; no production provider
+
+- Durable, shared replay store.
+- Durable, shared revocation provider.
+- Authenticated API execution-context provider.
+
+No Redis, PostgreSQL, Supabase, or other external infrastructure is authorized or implemented. Until a real shared provider and authenticated API boundary exist, production job execution must remain disabled. The current entrypoints run in `health-only` mode and cannot claim, authorize, or execute jobs.
+
+### Deferred to API/database authority
+
+The worker does not independently prove that an approval is currently valid. The following remain authoritative API/database responsibilities:
+
+- application and approval row locking;
+- approval-event sequence validation;
+- approval active/expiry/revocation state;
+- consent revalidation;
+- immutable snapshot verification;
+- revocation transaction;
+- submission authorization transaction;
+- dispatch-intent recording;
+- external request issuance;
+- reconciliation and `needs_review`;
+- prevention of blind retries after external dispatch begins.
+
+Token claims are structurally validated and bound to an authenticated execution context. They are not a substitute for the API/database authorization transaction.
+
+### Deferred to future browser execution
+
+- External website navigation and form filling.
+- Dispatch-intent and external-request recording.
+- Submission reconciliation.
+- Browser launch and Playwright integration.
+
+### Not verified
+
+- Docker image builds. Docker is unavailable in the current environment.
+- Real API or queue integration.
+- Real shared replay/revocation behavior across processes or restarts.
+- Production worker identity authentication.
+- Multi-process or restart durability.
+
+## Runtime modes
+
+`startWorker` requires an explicit mode:
+
+- `health-only` — starts health, readiness, logging, lifecycle, and temporary-directory management only. It does not claim, authorize, or execute jobs. The current entrypoints use this mode.
+- `job-execution` — requires an authenticated identity resolver, API client, and authenticated context boundary. No such production provider is implemented in Gate 3, so this mode fails closed without them.
+
+The concurrency gate and `WORKER_JOB_TIMEOUT_MS` are primitives for a later authorized runtime path; they are not an execution loop.
+
+## Trusted context boundary
+
+The production verifier hardcodes the module-private production WeakSet check. Gate 3 exposes **no production context-issuing factory** and **no production-exported verifier core that accepts a caller-supplied authentication predicate or test-provider policy**; the production WeakSet remains empty until a separately reviewed authenticated API adapter is added.
+
+Positive unit tests use the production verifier with a test-only mocked context predicate. The test-only context boundary and durable-labeled fixtures live under `src/testing`. A plain object, type cast, raw queue claim, forged `provenance` string, or test-only context is rejected by the real production verifier.
+
+## Token contract remediation fields
+
+The implementation uses the **approved v2 contract (U-35 / A-25)**. See `docs/phase-0/adr-021-job-token-v2-proposal.md`. V1 tokens are rejected.
+
+- `token_version: 2`; v1 tokens are rejected.
+- `authorization_version`: positive integer, directly compared with the trusted context and passed to the revocation provider.
+- `instance_id`: worker instance identity bound to the lease and verification context.
+- `approvals`: exactly two paired records:
+
+```ts
+{
+  approvalId: string;
+  approvalRequestId: string;
+  role: "internal_review" | "customer";
+}
+```
+
+Submission tokens require exactly one `internal_review` record followed by one `customer` record, two distinct approval IDs, and two distinct approval request IDs. A role swap is rejected even when context mirrors the swap.
+
+The verifier cannot prove that the underlying approval rows are active or unexpired without the API/database transaction.
+
+## Credential boundary limitations
+
+`parseWorkerEnv` uses a strict allowlist of worker configuration and documented harmless runtime variables. Unrecognized variables and common credential/connection patterns are rejected. The error lists only variable names, never values.
+
+`loadWorkerEnv` also removes rejected variables from the provided environment object before the entrypoint dynamically loads application modules. This is not operating-system-level process isolation, and it cannot remove secrets that were already consumed elsewhere in the process.
+
+## Commands
+
+```bash
+pnpm --filter @formpilot/worker typecheck
+pnpm --filter @formpilot/worker test
+pnpm --filter @formpilot/worker build
+```

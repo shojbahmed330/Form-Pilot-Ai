@@ -1,0 +1,28 @@
+{
+  "name": "@formpilot/worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:run": "vitest run",
+    "start:ai": "node dist/ai/main.js",
+    "start:browser": "node dist/browser/main.js",
+    "dev:ai": "pnpm build && node --watch dist/ai/main.js",
+    "dev:browser": "pnpm build && node --watch dist/browser/main.js"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@formpilot/shared": "workspace:*",
+    "@types/node": "26.6.12",
+    "typescript": "5.8.3",
+    "vitest": "4.1.12"
+  },
+  "files": [
+    "dist"
+  ]
+}

@@ -6,16 +6,17 @@ The approved direction is a **B2B2C agency/operator model**: an organization is 
 
 ## Current status
 
-**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`).** U-03B, U-03D, and U-34 are approved. Gate 3 is not started and requires separate authorization. The repository now has:
+**Phase 1 Gate 1 foundation complete and pushed (`8b48b81`). Gate 2 API foundation complete and pushed (`d89c64c`). Gate 3 Worker Foundation implemented locally and uncommitted.** U-03B, U-03D, U-34, and U-35 are approved. Gate 3 is awaiting review/commit authorization. The repository now has:
 
 - A pnpm workspace monorepo.
 - Node.js `26.13.0` / runtime policy `26.x`.
 - pnpm `12.27.0` with a committed lockfile.
 - A minimal React + Vite + TypeScript web shell.
 - A Fastify API foundation with health/readiness, request IDs, error envelopes, auth boundaries, logging, and redaction.
+- A worker foundation with separate AI/Browser entrypoints, explicit health-only runtime mode, mock identity/queue/claim boundaries, EdDSA job-token verification, authorization-version and authenticated-context binding, paired approval checks, revocation/replay interfaces, health, logging, and lifecycle handling.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Not implemented:** Worker, queue, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Gate 3 is not started. Gate 4 remains unauthorized. U-03C and U-03E remain unresolved; U-03B, U-03D, and U-34 are approved. Playwright is deferred.
+**Not implemented:** Real queue, durable shared replay/revocation providers, authenticated API execution-context provider, runtime job execution, database schema, SQL migrations, RLS, Supabase integration, authentication login flows, AI provider integration, browser automation, product screens, or deployment. Worker entrypoints run in explicit health-only mode and cannot claim, authorize, or execute jobs. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue are test-only. Gate 3 is not committed. Gate 4 remains unauthorized. U-03C and U-03E remain unresolved; U-03B, U-03D, U-34, and U-35 are approved. Playwright is deferred.
 
 Do not treat planning documents as evidence of runtime security testing.
 
@@ -38,12 +39,13 @@ Do not treat planning documents as evidence of runtime security testing.
 ```text
 @formpilot/web       React/Vite foundation shell
 @formpilot/api       Fastify API foundation
+@formpilot/worker    AI/Browser worker foundation
 @formpilot/shared    Error codes, permissions, env schemas, UUID helpers
 @formpilot/config    Shared TypeScript, ESLint, and Prettier configuration
 @formpilot/testing   Synthetic fixtures and factory tests
 ```
 
-`apps/api` is the Gate 2 API foundation. `apps/worker` belongs to Gate 3 and does not exist.
+`apps/api` is the Gate 2 API foundation. `apps/worker` is the Gate 3 worker foundation; it uses mock identity/queue boundaries and does not run browser automation.
 
 ## Routes
 
@@ -69,7 +71,7 @@ Approved toolchain (A-21):
 
 Approved API framework (U-03B / A-22): Fastify `5.12.9`. The API package is committed at `d89c64c`; no product endpoints exist.
 
-Approved Gate 3 architecture (U-03D / A-23, U-34 / A-24): separate AI and Browser Worker runtimes and an EdDSA job-token contract v1. Gate 3 is not implemented or authorized; Playwright is deferred.
+Approved Gate 3 architecture (U-03D / A-23, U-34 / A-24): separate AI and Browser Worker runtimes and an EdDSA job-token contract v1. The local worker implementation now uses the approved **v2 contract (U-35 / A-25)** with paired approvals, authorization version, instance binding, and a runtime-issued authenticated-context boundary. V1 tokens are rejected. Production job execution remains disabled. Playwright is deferred.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -78,6 +80,15 @@ pnpm dev
 ```
 
 On PowerShell, use `Copy-Item .env.example .env.local`.
+
+Worker commands:
+
+```bash
+pnpm dev:worker:ai
+pnpm dev:worker:browser
+pnpm start:worker:ai
+pnpm start:worker:browser
+```
 
 The web app is served by Vite. The API can be run with `pnpm dev:api` or `pnpm start:api`. Both are foundation shells; no authentication login flow, customer data, or product workflow exists.
 
@@ -94,6 +105,7 @@ pnpm test
 pnpm test:scripts
 pnpm build
 pnpm --filter @formpilot/api test
+pnpm --filter @formpilot/worker test
 pnpm check:bundle-secrets
 pnpm format:check
 pnpm audit --audit-level high
@@ -107,6 +119,8 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 - Never put server secrets in `VITE_*` variables.
 - `.env.example` contains placeholders and identifies future server-only keys.
 - The Gate 2 API uses only `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL`.
+- Gate 3 workers use `WORKER_ID`, `WORKER_POOL`, `WORKER_INSTANCE_ID`, `WORKER_CONCURRENCY`, `WORKER_HEALTH_HOST`, `WORKER_HEALTH_PORT`, `WORKER_JOB_TIMEOUT_MS`, `WORKER_TEMP_ROOT`, and `LOG_LEVEL`.
+- Worker env parsing uses a strict allowlist of worker configuration and documented harmless runtime variables. It rejects unrecognized variables and common credential/connection patterns, and removes rejected values from the provided environment object before application modules are dynamically loaded. This is not operating-system-level process isolation; deployment must not inject credentials the worker does not need.
 - No Supabase, AI, queue, or external-service connection exists.
 
 ## Safety principles
@@ -120,4 +134,4 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 
 ## Validation status
 
-Gate 1 and Gate 2 API foundation validation commands were executed locally with Node `26.13.0` and pnpm `12.27.0`: frozen install, workspace verification, lint, typecheck, tests, production build, and format check. No worker/database/Supabase/cloud/deployment validation exists because those components are not implemented.
+Gate 1, Gate 2, and the Gate 3 worker foundation validation commands were executed locally with Node `26.13.0` and pnpm `12.27.0`: workspace verification, lint, typecheck, tests, production build, worker `dist` inspection, environment checks, secret/bundle checks, format check, dependency audit, and `git diff --check`. No real queue/database/Supabase/cloud/deployment validation exists because those components are not implemented. Durable shared replay/revocation providers, runtime job execution, multi-process/restart durability, and Docker image builds remain unverified. Playwright and browser automation are deferred.

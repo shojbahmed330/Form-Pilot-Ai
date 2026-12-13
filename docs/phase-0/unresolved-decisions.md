@@ -44,6 +44,7 @@
 | A-22 | U-03B approved: Fastify 5.12.9 API framework on Node.js 26.13.0 / pnpm 12.27.0 | Approved |
 | A-23 | U-03D approved: Node.js 26.13.0 worker runtime; one `apps/worker` package with separate AI and Browser Worker entrypoints; API-mediated state changes; no application DB/service-role credentials; mock identity/queue in Gate 3; Playwright deferred | Approved |
 | A-24 | U-34 approved: EdDSA/Ed25519 job-token contract v1 with 300-second TTL, 30-second skew, claim-time issuance, `jti`/worker/lease binding, and per-job-type claims; submission approvals only for `submit` | Approved |
+| A-25 | U-35 approved: job-token contract v2 with `token_version=2`, `authorization_version`, `instance_id`, paired approval records, v1 rejection, and runtime-issued authenticated context | Approved |
 
 ## 3. Proposed (awaiting approval)
 
@@ -139,11 +140,11 @@ Phase 1 is staged. Each gate needs explicit human approval.
 
 - **Gate 1 — Repository/Toolchain:** complete at commit `8b48b81`; U-03A is **Approved**. May create repo structure, workspace config, shared config, minimal web shell, basic CI, env/test scaffolding. No product features, schema, migrations, or cloud.
 - **Gate 2 — API Foundation:** U-03B is **Approved** (Fastify 5.12.9); Gate 2 is complete and committed at `d89c64c`. API skeleton, foundational tests, and API workspace/build/CI integration are implemented.
-- **Gate 3 — Worker Foundation:** U-03D and U-34 are **Approved**; Gate 3 still requires separate explicit human authorization. May use mock worker identity, mock issuer, and a mock/in-memory queue adapter; worker skeleton and security boundaries only. Playwright/browser launch, real queue, AI provider calls, and external sites remain out of scope.
+- **Gate 3 — Worker Foundation:** U-03D, U-34, and U-35 are **Approved**; Gate 3 is authorized and implemented locally but uncommitted, awaiting review plus separate commit/push authorization. It uses mock worker identity, a mock issuer, and a mock/in-memory queue adapter; worker skeleton and security boundaries only. Playwright/browser launch, real queue, AI provider calls, and external sites remain out of scope.
 - **Gate 4 — Queue Integration:** requires **U-03C** (queue technology). Queue work waits for approval.
 - **Production hosting:** requires **U-03E**; does not block local Gate 1 work.
 
-Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A, U-03B, U-03D, and U-34 are approved; U-03C and U-03E remain unresolved. Proposed technologies are not approved by appearing in the plan.
+Phase 1 can scaffold without U-01, U-02, U-04, U-07, U-08, but those block later phases. U-03A, U-03B, U-03D, U-34, and U-35 are approved; U-03C and U-03E remain unresolved. Proposed technologies are not approved by appearing in the plan.
 
 ## 8. Explicit non-decisions
 
@@ -210,7 +211,7 @@ This register does not approve:
 
 **Deferred:** Playwright `1.66.0`, `@playwright/test`, browser launch, external-site automation, production worker identity, real queue, AI provider calls, and production hosting.
 
-**Caveats:** Gate 3 implementation is not yet authorized. Production identity and hosting remain unresolved. Playwright must not be installed until separately approved.
+**Caveats:** Gate 3 implementation is authorized and implemented locally but uncommitted; commit/push requires separate authorization. Production identity and hosting remain unresolved. Playwright must not be installed until separately approved.
 
 **Source review:** 2026-12-13 Gate 3 architecture review (response-only; not committed to the repository).
 
@@ -253,6 +254,28 @@ This register does not approve:
 
 **Per-job-type distinctions:** AI jobs must not contain submission snapshot, integration, or approval claims. `submit` requires `snapshot_id`, a 64-character `snapshot_hash`, a non-null `integration_id`, and exactly one internal-review and one customer approval, revalidated against authoritative database state.
 
-**Not approved by U-34:** token signing/verification implementation, `jose` installation, API internal worker endpoints, production key storage, and production worker identity integration. Gate 3 implementation still requires separate authorization.
+**Not approved by U-34:** token signing/verification implementation, `jose` installation, API internal worker endpoints, production key storage, and production worker identity integration. Gate 3 implementation still requires separate authorization. **Status update (2026-12-13):** separate Gate 3 implementation authorization was granted; `jose@6.3.1` is installed and verification is implemented locally, uncommitted.
 
 **Source review:** 2026-12-13 Gate 3 architecture review (response-only; not committed to the repository).
+
+---
+
+## 12. U-35 approved — Job-token contract v2
+
+**Status:** **Approved (U-35 / A-25), 2026-12-13.**
+
+| Field | Value |
+|---|---|
+| Decision | U-35 — Job-token contract v2 |
+| Decision identifier | A-25 / ADR-021 |
+| Status | Human approved |
+| Approval date | 2026-12-13 |
+| Approved schema | `token_version=2`, `authorization_version`, `instance_id`, paired `approvals` |
+| V1 handling | Rejected by the v2 verifier |
+| Production execution | Disabled |
+
+**Proposal record:** [`adr-021-job-token-v2-proposal.md`](adr-021-job-token-v2-proposal.md)
+
+**Summary:** Bumped the job-token contract to `token_version=2`, added `authorization_version` and `instance_id`, replaced parallel approval arrays with paired `approvals` records, and required runtime-issued authenticated execution context from a private trust boundary. V1 tokens are rejected by the v2 verifier. Production job execution remains disabled until a real authenticated API adapter and durable replay/revocation providers exist.
+
+**History:** U-34 / A-24 remains the approved original v1 decision. U-35 / A-25 is the approved v2 revision; v1 and v2 are not interchangeable.
