@@ -3391,3 +3391,216 @@ Task 07 was not started. Login form functionality, password recovery, email veri
 - No commit was created for Task 06.
 - No push was performed.
 - The remote `main` remains at `49f28119f8087275011ea78bf1eb8bf354b14bd0`.
+
+---
+
+# Phase 3 — Task 07: Customer Login & Logout Execution Report
+
+**Date/time:** 2026-12-14T03:43:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `47ecd3d5f19c082e7664835116069f48f9e2e664`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Initial branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `47ecd3d5f19c082e7664835116069f48f9e2e664`
+- `origin/main`: `47ecd3d5f19c082e7664835116069f48f9e2e664`
+- `git status`: clean before implementation.
+- No local/remote divergence.
+
+## 2. Existing implementation discovered
+
+- `LoginPage.tsx` already had a first-draft email/password form using `useAuth().signIn()`.
+- `/portal/login` still rendered `ComingSoonPage` inside the portal layout.
+- `ProtectedRoute` already redirected unauthenticated customers with an encoded `returnTo` query.
+- `AuthProvider` already exposed `signIn()` and `signOut()`, but neither applied the returned session immediately.
+- `PortalHeader` had a guest/preview account menu with a disabled sign-in placeholder.
+- Registration was completed in Task 06 and had to remain unchanged.
+
+## 3. Files inspected
+
+- `answer.md` (Phase 3 Task 01–06 reports)
+- `apps/web/src/portal/pages/LoginPage.tsx`
+- `apps/web/src/portal/PortalApp.tsx`
+- `apps/web/src/App.tsx`
+- `apps/web/src/auth/AuthProvider.tsx`
+- `apps/web/src/auth/context.ts`
+- `apps/web/src/auth/ProtectedRoute.tsx`
+- `apps/web/src/auth/ProtectedRoute.test.tsx`
+- `apps/web/src/portal/pages/RegisterPage.tsx`
+- `apps/web/src/portal/pages/RegisterPage.test.tsx`
+- `apps/web/src/portal/components/AuthShell.tsx`
+- `apps/web/src/portal/components/PortalLayout.tsx`
+- `apps/web/src/portal/components/PortalHeader.tsx`
+- `apps/web/src/portal/components/Button.tsx`, `TextField.tsx`, `Alert.tsx`, `Link.tsx`
+- `apps/web/src/portal/validation.ts`, `apps/web/src/lib/navigate.ts`
+- Existing tests and Supabase configuration.
+
+## 4. Files created
+
+- `apps/web/src/portal/return-to.ts`
+- `apps/web/src/portal/return-to.test.ts`
+- `apps/web/src/portal/pages/LoginPage.test.tsx`
+- `apps/web/src/portal/components/AuthSessionStatus.tsx`
+- `apps/web/src/portal/components/PortalHeader.test.tsx`
+
+## 5. Files modified
+
+- `apps/web/src/portal/pages/LoginPage.tsx` — full login experience.
+- `apps/web/src/portal/PortalApp.tsx` — real `/portal/login` route outside the portal shell.
+- `apps/web/src/portal/components/PortalHeader.tsx` — authenticated identity, sign-in link, logout action, pending/error states.
+- `apps/web/src/portal/components/PortalIcon.tsx` — logout icon.
+- `apps/web/src/auth/AuthProvider.tsx` — applies immediate sessions from `signIn()`.
+- `apps/web/src/auth/context.ts` — non-throwing optional auth hook for shared header use.
+- `apps/web/src/portal/pages/RegisterPage.tsx` — uses the shared auth-session status component.
+- `apps/web/src/App.test.tsx` — updated public sign-in route test.
+- `apps/web/src/portal/PortalApp.test.tsx` — password-recovery placeholder regression.
+- `apps/web/src/auth/AuthProvider.test.tsx` — immediate sign-in session coverage.
+- `answer.md` — this report.
+
+## 6. Login route integration
+
+- `/portal/login` now renders `LoginPage` outside the portal layout, using `AuthShell`.
+- `/portal/register` continues to render the completed registration page.
+- `/portal/forgot-password` remains the existing public placeholder inside the portal shell.
+- No other portal routes changed.
+- `/portal/login` remains public in `App.tsx`.
+
+## 7. Login validation and behavior
+
+- Email is trimmed and lowercased before submission.
+- Email uses `validateEmail()` and `type="email"` with `autocomplete="email"`.
+- Password must be non-empty and is never trimmed or transformed.
+- Password uses `autocomplete="current-password"`.
+- Inline field errors plus a `role="alert"` error summary.
+- API errors are shown through `Alert`; raw Supabase messages are not exposed.
+- Duplicate submissions are blocked with a ref guard.
+- Loading state disables fields and submit, shows “Signing in…”, and sets `aria-busy`.
+- Unexpected thrown errors restore the form with a generic message.
+- No credentials are logged or written to browser storage.
+
+## 8. Session synchronization
+
+- The form is hidden while session initialization is pending.
+- A session initialization error shows a recoverable error screen with retry; it is never treated as unauthenticated.
+- Already authenticated customers see “Opening your portal” and are redirected only after the session is established.
+- Successful sign-in waits for the authenticated session rather than navigating immediately.
+- `AuthProvider.signIn()` now applies a returned session directly, while `onAuthStateChange()` remains the source of truth.
+
+## 9. ReturnTo validation and redirect security
+
+- `getSafeReturnTo()` reads the `returnTo` query parameter.
+- Only same-origin paths under `/portal` are accepted.
+- External URLs, protocol-relative URLs, backslashes, traversal segments, encoded dot segments, control characters, fragments, non-portal paths, and `/portal/login` loops are rejected.
+- Valid paths such as `/portal/profile` and `/portal/documents?tab=1` are preserved.
+- Missing or invalid values default to `/portal`.
+- Navigation occurs only after the authenticated session exists.
+- The untrusted value is never passed directly to `navigate()`.
+
+## 10. Logout implementation
+
+- The existing account menu now shows the authenticated customer’s full name/email.
+- Authenticated customers see a “Sign out” action with a logout icon.
+- `useAuth().signOut()` remains the only logout path.
+- Duplicate requests are blocked with a ref.
+- The button shows “Signing out…” and is disabled while pending.
+- Successful logout clears the provider session and navigates to `/portal/login`.
+- Failed logout displays a safe message and does not navigate.
+- Unexpected exceptions show a generic error.
+- Unconfigured development preview shows “Preview mode” and a working sign-in link instead of logout.
+- The existing guest menu remains for unauthenticated/no-provider cases.
+
+## 11. Error handling and security behavior
+
+- No raw Supabase errors are shown.
+- No credentials are logged.
+- No manual token storage, localStorage auth, or sessionStorage auth was added.
+- `ProtectedRoute` was not weakened.
+- No database migrations, RLS policies, or backend authorization were changed.
+- Customer/staff separation is preserved.
+- No new auth provider or Supabase client was introduced.
+
+## 12. Tests added
+
+- Login form rendering and public links.
+- Empty/invalid email and empty password validation.
+- Email normalization and unchanged password.
+- Correct `signIn()` arguments.
+- Duplicate submission prevention.
+- Loading state and `aria-busy`.
+- Safe authentication error and unexpected exception recovery.
+- Session initialization blocking.
+- Session error retry.
+- Already authenticated redirect.
+- Valid, missing, external, protocol-relative, malformed, and non-portal `returnTo` behavior.
+- Unconfigured preview behavior.
+- Authenticated header identity and logout action.
+- Logout pending state, duplicate prevention, success navigation, safe failure, and unexpected failure.
+- Development preview menu without logout.
+- Immediate sign-in session application in `AuthProvider`.
+- Registration, password-recovery, and protected-route regressions.
+
+## 13. Exact test results
+
+- Web test files: 11 passed.
+- Web tests: 91 passed.
+- Workspace test files: 56 passed, 4 skipped.
+- Workspace tests: 482 passed, 7 skipped.
+- No failures in executed suites.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials.
+
+## 14. Typecheck, lint, formatting, and build results
+
+- `pnpm --filter @formpilot/web typecheck`: pass.
+- `pnpm lint`: pass.
+- `pnpm format:check`: pass.
+- `pnpm build`: pass.
+- `pnpm test`: pass as reported above.
+
+## 15. Browser verification results
+
+- Unconfigured `/portal/login`: real form renders with “Preview only”, disabled sign-in button, registration and password-recovery links; no console errors; no horizontal overflow at 390px and 1440px.
+- Temporary fake-configured environment at `/portal/login?returnTo=%2Fportal%2Fprofile`: form enabled, returnTo retained, empty submit showed the accessible error summary with `aria-invalid` on both fields; no console errors.
+- Unconfigured `/portal`: account menu shows “Preview mode” and a working “Sign in” link, with no logout action.
+- `/portal/register` and `/portal/forgot-password` continue to render their expected pages.
+- Successful/failed login and logout navigation were verified with mocked AuthProvider behavior in unit tests, not against live Supabase.
+- No authenticated browser session was available, so the authenticated header/logout menu was not visually exercised in a real browser.
+
+## 16. Known limitations
+
+- No real Supabase credentials were available; live sign-in, live logout, and email confirmation were not tested.
+- The fake-configured browser environment used a local placeholder URL and anon key only for form rendering/validation; no live auth request succeeded.
+- Authenticated header/logout UI was verified with mocked context tests, not a real session.
+- Password visibility controls were not added.
+- Password recovery remains a placeholder.
+- ReturnTo rejects fragments and non-portal paths by design.
+- The development preview keeps the form visible but disables submission when Supabase is unconfigured.
+
+## 17. Unresolved defects
+
+- No blocking login, logout, validation, navigation, TypeScript, test, lint, build, or console defects remain from this task.
+- Live Supabase authentication remains unverified.
+
+## 18. Task 08 confirmation
+
+Task 08 was not started. Password recovery, email verification callbacks, profile editing, uploads, document processing, applications, AI, browser automation, database migrations, RLS changes, and business portal work were not implemented.
+
+## 19. Final branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `47ecd3d5f19c082e7664835116069f48f9e2e664`
+- `origin/main`: `47ecd3d5f19c082e7664835116069f48f9e2e664`
+- Modified tracked files: 10 code/test files plus `answer.md`.
+- Untracked: 5 new login/logout/session files.
+- No commit, push, reset, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 20. Commit and push status
+
+- No commit was created for Task 07.
+- No push was performed.
+- The remote `main` remains at `47ecd3d5f19c082e7664835116069f48f9e2e664`.
