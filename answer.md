@@ -2576,3 +2576,195 @@ Task 03 was not started. Authentication, registration, password recovery, profil
 - Untracked: 3 new components (`ActivityFeed.tsx`, `PortalSectionHeader.tsx`, `QuickActionCard.tsx`).
 - No commit, push, reset, branch change, or history rewrite was performed.
 - No secrets or credentials were added.
+
+---
+
+# Phase 3 — Task 03: Customer Portal My Profile UI Execution Report
+
+**Date/time:** 2026-12-14T01:55:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `2c490e7ae6496fc407f6a9d27e05d8b6d7e162ac`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Task objective
+
+Implement a premium Customer Portal My Profile page at `/portal/profile` with personal, contact, and additional information; an honest completion state; a working frontend edit prototype with validation, save, and cancel; and clear customer privacy boundaries. No authentication, API, database, upload, or backend work was added.
+
+## 2. Repository inspection
+
+- Confirmed clean starting Git status on `main` at `2c490e7`, matching `origin/main`.
+- Inspected `answer.md`, `App.tsx`, `PortalApp.tsx`, `OverviewPage.tsx`, `ComingSoonPage.tsx`, `navigation.ts`, and the existing portal components.
+- Inspected `TextField`, `Button`, `Alert`, `PortalCard`, `PortalPageContainer`, `PortalIcon`, `Link`, and the existing tests.
+- Inspected `portal/validation.ts`, including `validateEmail`, `formatPortalDate`, `portalInitials`, and `PROFILE_FIELD_LIMITS`.
+- Confirmed the profile route previously rendered `ComingSoonPage` and that `My Profile` was marked `comingSoon: true`.
+
+## 3. Existing architecture and components reused
+
+- `PortalLayout`, `PortalHeader`, `PortalSidebar`, and the existing `/portal/*` navigation.
+- `PortalPageContainer` for page heading, description, and the Edit action.
+- `PortalCard` for information, completion, help, and privacy sections.
+- `Button` with a new `portal` variant (navy) for the customer portal.
+- `TextField` with a new optional `blue` tone; auth pages keep the teal tone.
+- `Alert` for the preview-editing notice and accessible validation summary.
+- `PortalIcon` extended with profile-relevant icons.
+- `validateEmail`, `formatPortalDate`, `portalInitials`, and `PROFILE_FIELD_LIMITS` from `portal/validation.ts`.
+- Existing `navigate` / `usePathname` routing; no new router was added.
+
+## 4. UI sections implemented
+
+- **A. Profile overview:** “My Profile” heading, supporting description, avatar placeholder, “Your Name” placeholder, “Preview” badge, completion chip, and an Edit Profile action. No customer identity is invented.
+- **B. Personal information:** Full Name, Date of Birth, Gender, Nationality, and Country of Residence with consistent icons, labels, and “Not provided” values.
+- **C. Contact information:** Email Address, Mobile Number, Alternate Phone Number, Country, Address, City, and Postal Code. No verification badges or states are shown.
+- **D. Additional information:** Preferred Language, Occupation, and Emergency Contact. No national ID, passport, financial, or other highly sensitive identifiers are requested.
+- **E. Profile completion:** 0% initial state, progress bar, missing-field guidance, and a Complete Profile action. The percentage is calculated from the 13 preview fields and is labeled as local preview data, not a server value.
+- **F. Edit Profile:** grouped fieldsets for personal, contact, and additional information; required-field markers; Save Changes; Cancel; accessible validation summary; inline field errors; Escape-to-cancel; and an explicit “preview editing” notice. Changes are local React state only.
+- **G. Profile help:** concise guidance on accurate personal details, current contact details, workflow support, and scoped staff access, plus a customer privacy card and a note that no verification checks are connected.
+
+## 5. New components
+
+- `apps/web/src/portal/profile.ts` — profile draft type, field configuration, completion calculation, and frontend validation.
+- `apps/web/src/portal/pages/ProfilePage.tsx` — view/edit orchestration, local state, save/cancel, completion, and layout.
+- `apps/web/src/portal/pages/ProfilePage.test.tsx` — profile rendering, validation, cancel, Escape, save, and privacy tests.
+- `apps/web/src/portal/components/ProfileField.tsx` — reusable labelled profile value item.
+- `apps/web/src/portal/components/ProfileCompletionCard.tsx` — progress, missing guidance, and completion action.
+- `apps/web/src/portal/components/ProfileForm.tsx` — grouped form, validation summary, and actions.
+- `apps/web/src/portal/components/SelectField.tsx` — accessible select control matching `TextField`.
+
+## 6. Modified files
+
+- `apps/web/src/portal/PortalApp.tsx` — `/portal/profile` now renders `ProfilePage`.
+- `apps/web/src/portal/PortalApp.test.tsx` — added the profile route test.
+- `apps/web/src/portal/navigation.ts` — `My Profile` is no longer marked coming soon.
+- `apps/web/src/portal/components/PortalIcon.tsx` — added mail, phone, calendar, globe, map pin, home, hash, briefcase, shield, edit, and alert icons.
+- `apps/web/src/portal/components/TextField.tsx` — optional blue focus tone, hint description linkage, and blue focus outline handling.
+- `apps/web/src/portal/components/Button.tsx` — added the navy `portal` variant and consistent focus-ring behavior.
+- `answer.md` — this report.
+
+## 7. Responsive verification
+
+Verified with the running Vite app at all required widths:
+
+| Viewport | Result |
+|---|---|
+| 360 × 800 | Single-column fields, stacked summary, no horizontal overflow |
+| 390 × 844 | Single-column fields, stacked summary, no horizontal overflow |
+| 430 × 932 | Single-column fields, stacked summary, no horizontal overflow |
+| 768 × 1024 | Two-column field grids, stacked side cards, no horizontal overflow |
+| 1024 × 768 | Sidebar visible, readable single-column content, no horizontal overflow |
+| 1440 × 1100 | Sidebar, main information column, and completion/help/privacy column |
+
+Measured `document.documentElement.scrollWidth === clientWidth` at every tested width. The two-column profile layout starts at `xl` so the 1024px view does not squeeze the completion and help cards.
+
+## 8. Accessibility improvements
+
+- Semantic `<h1>`/`<h2>` hierarchy and labelled sections.
+- Native `<label>` associations for every input and select.
+- `aria-invalid` and `aria-describedby` for field errors and hints.
+- Error summary uses `role="alert"`, receives focus after a failed submit, and lists each message.
+- Required fields use the native `required` attribute and visible asterisks.
+- Escape cancels the edit form; Cancel is a normal keyboard-accessible button.
+- Focus moves to the first field when editing starts.
+- Visible blue focus rings on inputs, selects, buttons, and the error summary.
+- Reduced-motion behavior remains covered by the existing global rule.
+- No fake verification controls, upload controls, or non-functional buttons were added.
+
+## 9. Editing and validation behavior
+
+- Edit Profile copies the saved preview state into a draft and opens the form.
+- Save trims values, validates the draft, focuses the error summary on failure, and otherwise updates local view state.
+- Cancel discards the draft and restores the saved preview.
+- Escape discards the draft and exits editing.
+- Validation covers required full name and email, email format, phone character/length checks, past date of birth, and field length limits.
+- The completion card updates live from the draft while editing.
+- Saving displays: “Profile preview updated locally. These changes are not saved to an account.”
+- No success message claims a backend save, and no network request is made.
+
+## 10. Customer privacy considerations
+
+- The page displays only a single customer profile preview; it does not display other customers, documents, applications, business analytics, staff notes, or organization administration.
+- No national ID, passport number, financial information, or other highly sensitive identifiers are requested.
+- No verification badges or external verification states are shown.
+- The help text states that authorized staff can process customer information only within their permitted responsibilities; this is explanatory copy, not a claim that server-side enforcement was tested here.
+- No Supabase, RLS, API, Worker, or authentication code was changed.
+
+## 11. Tests executed
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm --filter @formpilot/web test:run` | 4 files / 28 tests passed |
+| `pnpm test` (workspace) | 49 passed, 4 skipped files; 419 passed, 7 skipped tests |
+| `pnpm build` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm format:check` | Pass |
+| Browser console on `/portal/profile` | No errors |
+| Browser console on `/portal` | No errors |
+
+The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials; they are not counted as passed.
+
+## 12. Exact test results
+
+- Web test files: 4 passed.
+- Web tests: 28 passed.
+- Workspace test files: 49 passed, 4 skipped.
+- Workspace tests: 419 passed, 7 skipped.
+- No failures in the executed suites.
+- Profile tests cover placeholder rendering, 15 “Not provided” values, edit form opening, required-field errors, email/phone validation, Cancel discard, Escape discard, local save, live completion at 54% after filling seven fields, absence of sensitive identifiers, and privacy copy.
+
+## 13. Build, lint, and formatting results
+
+- Production build completed successfully.
+- ESLint completed with exit code 0.
+- Prettier reported all matched files use the project code style.
+- No new dependency was added.
+
+## 14. Browser verification
+
+- `/portal/profile` renders with one `<h1>`, the expected section headings, and 15 “Not provided” values.
+- Initial completion is 0% with a visible progress bar and missing-field list.
+- Editing focuses the Full Name field.
+- Empty submit displays the focused error summary and marks Full Name and Email with `aria-invalid="true"`.
+- Filling seven fields updates the live completion to 54%; saving returns to view mode, shows the entered name/email, and displays the local-only notice.
+- Cancel and Escape both discard unsaved changes.
+- Sidebar navigation to `/portal/documents` and back to `/portal/profile` works.
+- The Overview dashboard still renders correctly at `/portal` with no console errors.
+- Screenshots were stored only in the local temp directory, not committed.
+
+## 15. Known limitations
+
+- Profile data is component state only and resets when the page is left or reloaded; nothing is persisted.
+- Authentication is not connected, so the customer identity is a neutral placeholder.
+- No avatar upload, document upload, verification, or profile API exists.
+- Completion is a preview calculation over 13 selected fields, not server truth.
+- Date and select controls use native browser UI, which varies by platform.
+- No network error state is implemented because the page performs no network requests.
+- Server-side authorization and RLS behavior were not modified or runtime-tested in this task.
+
+## 16. Remaining issues
+
+- No blocking profile UI, validation, navigation, TypeScript, test, lint, build, or console issues remain from this task.
+- The pre-existing 7 skipped Supabase integration tests still require local credentials.
+- Authentication and real persistence remain future work.
+
+## 17. Task 04 confirmation
+
+Task 04 was not started. Authentication, registration, password recovery, Supabase integration, profile CRUD APIs, document upload, application processing, AI, browser automation, and business portal work were not implemented or modified.
+
+## 18. Final Git status
+
+- Branch: `main`
+- HEAD: `2c490e7ae6496fc407f6a9d27e05d8b6d7e162ac`
+- `origin/main`: `2c490e7ae6496fc407f6a9d27e05d8b6d7e162ac`
+- Modified tracked files: 6 code/configuration files plus `answer.md`.
+- Untracked: 7 new profile files.
+- No commit, push, reset, branch change, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 19. Actual branch and HEAD
+
+- Branch: `main`
+- HEAD: `2c490e7ae6496fc407f6a9d27e05d8b6d7e162ac`
+- The changes described above remain uncommitted working-tree changes.
