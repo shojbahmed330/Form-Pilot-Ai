@@ -872,3 +872,170 @@ No recommendation is an approval.
 ## Work not performed
 
 No application code, SQL, migrations, schema, package installation, `package.json` change, Supabase/cloud access, deployment, external automation, credential access, build, typecheck, runtime test, or penetration test was performed. Existing audit reports were not modified; this section was appended without rewriting the v0.2 baseline.
+
+---
+
+# Phase 2 Task 2.1 Execution Report — Customer Identity/Profile Migration Scaffold
+
+**Date:** 2026-12-13
+
+**Branch:** `main`
+
+**HEAD:** `18090196576b2aecc816567f8cdac8139604bc24`
+
+**Status:** Partially completed. Local schema/RLS scaffold authored; not applied or verified against a database. No commit or push.
+
+## Implementation completed
+
+- Added the Gate 5A shared contracts for permanent Customer ID, versioned Customer Master Profile, reusable Document Vault metadata, multi-shop authorization, QR upload sessions, and document reuse.
+- Added a local-only SQL migration scaffold for:
+  - `customer_identities`
+  - `shop_customer_links`
+  - supporting `shop_access_grants`
+  - `customer_profile_versions`
+  - `customer_profile_fields`
+- Added RLS policy SQL for the five tables.
+- Added a disposable-database RLS test plan.
+- Updated tenant model, document lifecycle, database ERD/data dictionary, RLS matrix, security checklist, Phase 1 exit report, Phase 2 plan, Supabase setup notes, README, and package status documentation.
+
+## Files created
+
+- `packages/shared/src/customer-identity.ts`
+- `packages/shared/src/customer-profile.ts`
+- `packages/shared/src/document-vault.ts`
+- `packages/shared/src/document-reuse.ts`
+- `packages/shared/src/domain-ids.ts`
+- `packages/shared/src/domain-validation.ts`
+- `packages/shared/src/shop-authorization.ts`
+- `packages/shared/src/qr-upload.ts`
+- `packages/shared/src/customer-domain.test.ts`
+- `docs/phase-0/customer-identity-profile-schema.md`
+- `docs/phase-0/phase-2-implementation-plan.md`
+- `supabase/migrations/20261213120000_customer_identity_profile.sql`
+- `supabase/migrations/20261213120100_customer_identity_profile_rls.sql`
+- `supabase/tests/customer_identity_profile_rls.sql`
+
+## Files modified
+
+- `answer.md` (this report appended)
+- `README.md`
+- `docs/phase-0/database-data-dictionary.md`
+- `docs/phase-0/database-erd.md`
+- `docs/phase-0/document-lifecycle.md`
+- `docs/phase-0/phase-0-summary.md`
+- `docs/phase-0/phase-0-technical-audit.md`
+- `docs/phase-0/phase-1-exit-report.md`
+- `docs/phase-0/rls-policy-matrix.md`
+- `docs/phase-0/security-checklist.md`
+- `docs/phase-0/supabase-setup-notes.md`
+- `docs/phase-0/tenant-model.md`
+- `packages/shared/package.json`
+- `packages/shared/src/index.ts`
+
+## Schema and migration details
+
+### `customer_identities`
+
+- Primary key: `id uuid` (the permanent Customer ID).
+- Status check: `active`, `suspended`, `closed`.
+- No `tenant_id` or `shop_id`; identity is shop-independent.
+- `created_at`/`updated_at`; update trigger.
+- Index on `status`.
+
+### `shop_customer_links`
+
+- Primary key `id`.
+- FK `customer_id -> customer_identities(id)` with delete restrict.
+- `tenant_id`, `shop_id` (parent organization/shop FKs deferred to the organization/shop slice).
+- Unique `(tenant_id, shop_id, customer_id)` — one link per customer per shop.
+- Unique `(customer_id, id)` for composite provenance references.
+- Status check: `active`, `suspended`, `closed`.
+- Indexes on customer, tenant/shop, and tenant/shop/status.
+
+### `shop_access_grants` (supporting table)
+
+- Purpose-specific, revocable grants.
+- Composite FK `(tenant_id, shop_id, customer_id) -> shop_customer_links`.
+- Allowlisted purposes: `profile.read`, `profile.write`, `documents.read`, `documents.write`, `applications.manage`.
+- Checks: non-empty, no nulls, distinct purposes, allowed values, expiry after grant, revoked timestamp rules.
+- GIN index on `purposes`; lookup index on customer/tenant/shop/status.
+
+### `customer_profile_versions`
+
+- Customer-global, append-only versions.
+- FK `customer_id -> customer_identities(id)`.
+- Unique `(customer_id, version)` and `(customer_id, id)`.
+- Optional `created_by_shop_customer_link_id`; composite FK `(customer_id, link_id) -> shop_customer_links(customer_id, id)` prevents cross-customer link references.
+- Composite self-FK `(customer_id, supersedes_version_id)` keeps correction chains within one customer.
+- Check prevents self-supersession.
+- Status: `draft`, `verified`, `superseded`.
+- Indexes on customer/version and creating link.
+
+### `customer_profile_fields`
+
+- FK `(customer_id, profile_version_id) -> customer_profile_versions(customer_id, id)`.
+- Unique `(profile_version_id, field_name)` prevents duplicate fields in a version.
+- Source/status checks match the Gate 5A contract.
+- `source_document_id` remains a UUID without a FK because document-vault persistence is outside this task.
+- Indexes on version, customer/field, and customer/status.
+
+### Tenant/shop isolation constraints
+
+- Customer identity is global; shop relationships are tenant/shop scoped.
+- A shop link cannot cross tenant/shop uniqueness.
+- A grant must reference an existing shop/customer link.
+- A profile version's creating link must belong to the same permanent customer.
+- A profile field must reference a version belonging to the same customer.
+- RLS access requires a matching tenant/shop and active `profile.read` grant; a Customer ID alone is not authorization.
+
+## RLS status
+
+**Authored but not applied or verified.**
+
+- RLS enabled on all five tables.
+- Select-only policies for:
+  - Customer reading own identity, links, grants, profile versions, and fields.
+  - Staff reading only within the current tenant/shop with an active `profile.read` grant.
+  - Staff reading grants for their own tenant/shop.
+- No authenticated insert/update/delete policies; writes remain service-role/trusted-API only.
+- RLS helper functions read `request.jwt.claims`; policies use matching customer/tenant/shop claims.
+- Test plan: `supabase/tests/customer_identity_profile_rls.sql`.
+
+## Tests and validation
+
+| Command/check | Exit code | Result |
+|---|---:|---|
+| `pnpm verify:workspace` | 0 | Pass |
+| `pnpm exec vitest run packages/shared/src/customer-domain.test.ts` | 0 | **26 tests passed** |
+| `pnpm lint` | 0 | Pass |
+| `pnpm typecheck` | 0 | Pass |
+| `pnpm test` | 0 | **34 files / 300 tests passed** |
+| `pnpm build` | 0 | Pass |
+| `pnpm check:links` | 0 | **41 Markdown files, 0 broken links** |
+| `pnpm check:bundle-secrets` | 0 | Pass |
+| `pnpm audit --audit-level high` | 0 | No known vulnerabilities |
+| `pnpm format:check` | 0 | Pass |
+| `git diff --check` | 0 | Pass; CRLF warnings only |
+
+## Failed, skipped, or unverified checks
+
+- **Migration application:** not run. No disposable local database was available.
+- **RLS tests:** not run. The Docker CLI exists but the Docker daemon is not running; Supabase CLI and `psql` are not installed.
+- **SQL syntax/execution validation:** not run against PostgreSQL.
+- **Docker/database:** not claimed as verified.
+- **Focused schema tests:** the shared domain contract tests passed, but they are not database integration tests.
+
+## Remaining blockers and next steps
+
+- U-07, U-08, U-25, and U-33 remain unresolved and unapproved.
+- Organization/shop parent tables and their FKs are deferred.
+- Customer portal authentication/session mapping is not implemented.
+- API/service-layer profile writes are not implemented.
+- Document vault, QR token issuance, AI/browser execution, and production data are outside this task.
+- Next task: run the two migrations and the RLS test plan against a disposable local PostgreSQL/Supabase database, then proceed to Task 2.2 (customer portal identity/auth persistence) subject to U-04/U-08.
+
+## Git status
+
+- Branch: `main`
+- HEAD: `18090196576b2aecc816567f8cdac8139604bc24`
+- Working tree: uncommitted Task 2.1/Gate 5A changes; no commit or push.
