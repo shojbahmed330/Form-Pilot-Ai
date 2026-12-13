@@ -2296,3 +2296,129 @@ One non-blocking annotation remains: GitHub reports that `actions/checkout@v4`, 
 - Both pushed to `origin/main`.
 - This report is a subsequent report-only commit containing `answer.md`.
 - No force-push, reset, clean, or history rewrite was performed.
+
+---
+
+# Phase 3 — Task 01: Customer Portal UI Shell Execution Report
+
+**Date/time:** 2026-12-14T01:20:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `a78a813beda96e67372a3084c238df9b63d35eaa`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Existing components inspected
+
+- `apps/web/src/App.tsx`, `main.tsx`, `styles.css`, `tailwind.config.js`, `index.html`.
+- Routing: `apps/web/src/lib/navigate.ts` (`navigate`, `usePathname`, `popstate`-driven).
+- Existing portal shell: `portal/components/PortalLayout.tsx` (unused, auth-oriented, required `email`/`onSignOut`).
+- Existing portal components: `AuthShell`, `Button`, `Link`, `StatCard`, `TextField`, `Alert`, `ConfigNotice`, `Spinner`.
+- Existing portal pages: `LoginPage`, `RegisterPage`, `ForgotPasswordPage` (present but not routed by `App.tsx`).
+- Existing auth plumbing: `auth/AuthProvider.tsx`, `auth/context.ts` (left untouched).
+- Existing portal data contracts: `portal/api.ts`, `portal/types.ts`, `portal/validation.ts` (left untouched).
+- Tests: `apps/web/src/App.test.tsx`.
+
+The old `PortalLayout` was not used anywhere and exposed sign-out props, so it was refactored into the new shell instead of adding a second layout system.
+
+## 2. Components reused
+
+- `Link` (extended with optional `style` and `title` props; navigation behavior unchanged).
+- `StatCard` for the four overview summary cards.
+- `navigate` / `usePathname` routing primitives.
+- Existing Tailwind setup and base tokens (`ink`, `canvas`, `accent`), with a new `navy` scale.
+- Existing auth pages and `AuthShell` were preserved untouched and are still not wired into the shell.
+
+## 3. Files created
+
+- `apps/web/src/portal/PortalApp.tsx`
+- `apps/web/src/portal/PortalApp.test.tsx`
+- `apps/web/src/portal/navigation.ts`
+- `apps/web/src/portal/components/PortalIcon.tsx`
+- `apps/web/src/portal/components/PortalCard.tsx`
+- `apps/web/src/portal/components/PortalPageContainer.tsx`
+- `apps/web/src/portal/components/PortalNavigationItem.tsx`
+- `apps/web/src/portal/components/PortalSidebar.tsx`
+- `apps/web/src/portal/components/PortalHeader.tsx`
+- `apps/web/src/portal/components/ResponsiveNavigationDrawer.tsx`
+- `apps/web/src/portal/components/EmptyState.tsx`
+- `apps/web/src/portal/components/LoadingSkeleton.tsx`
+- `apps/web/src/portal/pages/OverviewPage.tsx`
+- `apps/web/src/portal/pages/ComingSoonPage.tsx`
+
+## 4. Files modified
+
+- `apps/web/src/App.tsx` — `/portal/*` now renders `PortalApp`; other routes unchanged.
+- `apps/web/src/portal/components/PortalLayout.tsx` — replaced the unused auth layout with the responsive portal shell.
+- `apps/web/src/portal/components/Link.tsx` — optional `style` and `title` passthrough.
+- `apps/web/src/App.test.tsx` — portal expectation updated from placeholder to the shell.
+- `apps/web/src/styles.css` — portal motion, skeleton shimmer, thin scrollbars, reduced-motion coverage.
+- `apps/web/tailwind.config.js` — navy palette, Inter font stack, portal easing token.
+
+No Supabase schema, migration, auth provider, API, or worker code was changed.
+
+## 5. Design and animation implementation
+
+- Navy (`#1b2a4a` / `#111c33`) with blue and cyan accents, white cards, refined borders, and soft layered shadows.
+- Desktop shell: 272px sidebar, 88px collapsed rail, sticky 64px header, `max-w-[1500px]` content column.
+- Sidebar: six destinations, active indicator bar, icon scale on hover, `Soon` badges, collapse toggle, preview notice.
+- Header: mobile menu, mobile FP brand mark, page context, disabled notification placeholder, avatar placeholder, account menu with disabled sign-in/help entries.
+- Overview: navy welcome panel, four honest summary cards, 0% profile progress with `role="progressbar"`, account status, document/application empty states, recent activity empty state, quick navigation cards.
+- Motion: page entrance, staggered card entrance, drawer slide-in, sidebar width transition, hover/elevation feedback, skeleton shimmer.
+- `prefers-reduced-motion` already collapses all animation/transition durations; the new animations inherit that rule.
+- No new dependency was added.
+
+## 6. Responsive verification
+
+Verified with the running Vite app at three viewports:
+
+| Viewport | Result |
+|---|---|
+| 390 × 844 (mobile, DPR 2) | Drawer navigation, stacked cards, wrapped hero text, no horizontal overflow |
+| 768 × 1024 (tablet, DPR 2) | Drawer navigation, 2-column summary grid, no horizontal overflow |
+| 1440 × 1100 (desktop) | Persistent sidebar, 4-column summary grid, sticky header |
+
+Measured `document.documentElement.scrollWidth === clientWidth` at 390 and 768 (390/390 and 768/768). The only element extending past the viewport is the decorative blurred orb inside the hero, which is clipped by `overflow-hidden`.
+
+Screenshots were captured to the local temp directory only (`portal-shots/`), not committed.
+
+## 7. Tests executed and results
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm --filter @formpilot/web test:run` | 3 files / 16 tests passed |
+| `pnpm test` (workspace) | 48 passed, 4 skipped files; 407 passed, 7 skipped tests |
+| `pnpm build` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm format:check` | Pass |
+
+Browser verification:
+
+- `/portal` rendered with no console errors.
+- Clicking the My Profile link changed the URL to `/portal/profile`, rendered one `<h1>`, and produced no console errors.
+- Mobile drawer opens and closes; Escape and overlay close are wired.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials; they are not counted as passed.
+
+## 8. Known limitations
+
+- Authentication, session state, logout, and password recovery are intentionally not wired; the existing auth pages are preserved but unreachable from the shell.
+- No customer, document, application, or activity data is connected; all such areas show explicit unavailable/empty states.
+- Notification, help, and sign-in controls are disabled placeholders.
+- The mobile drawer closes on Escape/overlay but does not implement a full focus trap.
+- The browser tab title still comes from `index.html` and is not page-specific.
+- No live backend, hosted Supabase, AI, or browser-automation behavior was added or verified.
+
+## 9. Recommended next task
+
+Phase 3 — Task 02: connect the existing authentication pages and session state to the portal shell (route `/portal/login`, `/portal/register`, `/portal/forgot-password`, signed-in header/account menu, logout), without changing Supabase schemas. Profile CRUD should follow after authentication is wired.
+
+## 10. Git status
+
+- Branch: `main`
+- HEAD: `a78a813beda96e67372a3084c238df9b63d35eaa`
+- Modified: 6 tracked files.
+- Untracked: 14 new portal files.
+- No commit, push, reset, or discard was performed.
+- No secrets or credentials were added.
