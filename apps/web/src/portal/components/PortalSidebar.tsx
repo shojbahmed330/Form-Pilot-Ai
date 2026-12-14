@@ -94,8 +94,8 @@ export function PortalSidebar({
             Portal preview
           </div>
           <p className="mt-1.5 text-xs leading-5 text-slate-500">
-            This is the UI shell. Authentication and live account data will be connected in later
-            tasks.
+            Profile and document reads are connected where configured. Applications and settings
+            remain previews.
           </p>
         </div>
       </div>

@@ -47,7 +47,7 @@ export function TextField({
         </p>
       )}
       {error === undefined ? null : (
-        <p id={describedBy} className="mt-1.5 text-xs font-medium text-rose-700">
+        <p id={`${inputId}-error`} className="mt-1.5 text-xs font-medium text-rose-700">
           {error}
         </p>
       )}

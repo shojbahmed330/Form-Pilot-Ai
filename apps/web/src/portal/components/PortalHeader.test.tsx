@@ -29,10 +29,10 @@ function userFor(): User {
   } as unknown as User;
 }
 
-function renderHeader(overrides: Partial<AuthContextValue> = {}) {
+function renderHeader(overrides: Partial<AuthContextValue> = {}, pathname = "/portal") {
   return render(
     <AuthContext.Provider value={{ ...baseAuth, ...overrides }}>
-      <PortalHeader pathname="/portal" onOpenNavigation={() => {}} />
+      <PortalHeader pathname={pathname} onOpenNavigation={() => {}} />
     </AuthContext.Provider>,
   );
 }
@@ -131,5 +131,61 @@ describe("PortalHeader logout", () => {
       "/portal/login",
     );
     expect(screen.queryByRole("button", { name: /sign out/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("PortalHeader account menu", () => {
+  it("closes on Escape and returns focus to the menu trigger", () => {
+    renderHeader({ user: userFor() });
+    openAccountMenu();
+
+    const details = document.querySelector("details");
+    const summary = document.querySelector("summary");
+
+    expect(details?.open).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(details?.open).toBe(false);
+    expect(summary).toHaveFocus();
+  });
+
+  it("closes on an outside interaction", () => {
+    renderHeader({ user: userFor() });
+    openAccountMenu();
+
+    const details = document.querySelector("details");
+    expect(details?.open).toBe(true);
+
+    fireEvent.mouseDown(document.body);
+
+    expect(details?.open).toBe(false);
+  });
+
+  it("closes after navigation", () => {
+    const { rerender } = renderHeader({ user: userFor() });
+    openAccountMenu();
+
+    const details = document.querySelector("details");
+    expect(details?.open).toBe(true);
+
+    rerender(
+      <AuthContext.Provider value={{ ...baseAuth, user: userFor() }}>
+        <PortalHeader pathname="/portal/profile" onOpenNavigation={() => {}} />
+      </AuthContext.Provider>,
+    );
+
+    expect(document.querySelector("details")?.open).toBe(false);
+  });
+
+  it("keeps account actions reachable by keyboard", () => {
+    renderHeader({ user: userFor() });
+    openAccountMenu();
+
+    expect(screen.getByRole("link", { name: /account settings/i })).toHaveAttribute(
+      "href",
+      "/portal/settings",
+    );
+    expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
   });
 });

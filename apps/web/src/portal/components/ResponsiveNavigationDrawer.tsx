@@ -6,32 +6,101 @@ type ResponsiveNavigationDrawerProps = {
   children: ReactNode;
 };
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
+
+function focusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+}
+
 export function ResponsiveNavigationDrawer({
   open,
   onClose,
   children,
 }: ResponsiveNavigationDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
 
+    const panel = panelRef.current;
+    if (panel === null) return;
+
+    if (restoreFocusRef.current === null) {
+      restoreFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+
+    const focusFirst = () => {
+      const [first] = focusableElements(panel);
+      (first ?? panel).focus();
+    };
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        onClose();
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const focusable = focusableElements(panel);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+
+      if (!panel.contains(active)) {
+        event.preventDefault();
+        first.focus();
+        return;
+      }
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+        return;
+      }
+
+      if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handleKeyDown);
-    panelRef.current?.focus();
+    document.addEventListener("keydown", handleKeyDown);
+    focusFirst();
 
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown);
+
+      const restoreTarget = restoreFocusRef.current;
+      restoreFocusRef.current = null;
+
+      if (restoreTarget !== null && restoreTarget.isConnected) {
+        restoreTarget.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -45,6 +114,7 @@ export function ResponsiveNavigationDrawer({
       <button
         type="button"
         aria-label="Close navigation overlay"
+        tabIndex={-1}
         className="absolute inset-0 h-full w-full bg-navy-950/35 backdrop-blur-[2px]"
         onClick={onClose}
       />

@@ -25,7 +25,11 @@ export function PortalLayout({ pathname, children }: PortalLayoutProps) {
         Skip to portal content
       </a>
 
-      <div className="flex min-h-screen">
+      <div
+        className="flex min-h-screen"
+        inert={mobileOpen ? true : undefined}
+        aria-hidden={mobileOpen ? true : undefined}
+      >
         <aside
           className={`sticky top-0 hidden h-screen shrink-0 border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-out lg:block ${
             collapsed ? "w-[88px]" : "w-[272px]"
@@ -49,8 +53,8 @@ export function PortalLayout({ pathname, children }: PortalLayoutProps) {
           </main>
           <footer className="border-t border-slate-200/70 px-4 py-5 sm:px-6 lg:px-8">
             <div className="mx-auto flex max-w-[1500px] flex-col gap-1 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-              <p>FormPilot AI · Customer portal UI preview</p>
-              <p>No live account data is displayed in this shell.</p>
+              <p>FormPilot AI · Customer portal</p>
+              <p>Account data appears only in authenticated areas.</p>
             </div>
           </footer>
         </div>

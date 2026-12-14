@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { useOptionalAuth } from "../../auth/context";
 import { navigate } from "../../lib/navigate";
@@ -27,8 +27,51 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const signingOutRef = useRef(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   const displayName = customerDisplayName(user);
   const previewMode = auth !== null && !auth.configured;
+
+  const closeMenu = useCallback((restoreFocus = false) => {
+    const details = detailsRef.current;
+
+    if (details !== null) {
+      details.open = false;
+    }
+
+    if (restoreFocus) {
+      summaryRef.current?.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!(event.target instanceof Node)) return;
+
+      if (detailsRef.current?.open === true && !detailsRef.current.contains(event.target)) {
+        closeMenu(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && detailsRef.current?.open === true) {
+        event.preventDefault();
+        closeMenu(true);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [closeMenu]);
+
+  useEffect(() => {
+    closeMenu(false);
+  }, [closeMenu, pathname]);
 
   const handleSignOut = async () => {
     if (auth === null || signingOutRef.current) return;
@@ -101,8 +144,9 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
             <PortalIcon name="bell" className="h-5 w-5" />
           </button>
 
-          <details className="group relative">
+          <details ref={detailsRef} className="group relative">
             <summary
+              ref={summaryRef}
               className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl px-1.5 py-1.5 transition hover:bg-slate-100 [&::-webkit-details-marker]:hidden"
               aria-label="Open account menu"
             >
@@ -154,6 +198,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
               <div className="p-1.5">
                 <Link
                   href="/portal/settings"
+                  onClick={() => closeMenu(false)}
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
                 >
                   <PortalIcon name="settings" className="h-4 w-4 text-slate-400" />
@@ -163,6 +208,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                 {user === null ? (
                   <Link
                     href="/portal/login"
+                    onClick={() => closeMenu(false)}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                   >
                     <PortalIcon name="lock" className="h-4 w-4 text-slate-400" />

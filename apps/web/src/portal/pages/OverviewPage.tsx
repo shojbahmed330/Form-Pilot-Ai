@@ -89,7 +89,7 @@ const activityItems: readonly ActivityFeedItem[] = [
   {
     id: "document-vault",
     icon: "documents",
-    title: "Document vault not populated",
+    title: "Document activity preview",
     description: "A sample event showing where document activity will appear.",
     badge: "Sample",
   },
@@ -179,7 +179,7 @@ export function OverviewPage() {
   }, [authenticated, configured]);
 
   const workspaceStatus = [
-    { label: "Profile", value: "Not started", tone: "amber" },
+    { label: "Profile", value: "Available", tone: "amber" },
     {
       label: "Documents",
       value: configured
@@ -223,7 +223,9 @@ export function OverviewPage() {
               applications in one place.
             </p>
             <p className="mt-2 text-xs leading-5 text-slate-400">
-              Account data will appear here once authentication is connected.
+              {configured
+                ? "Profile and document data are shown from your authenticated account."
+                : "Account data will appear here once authentication is connected."}
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               <Link
@@ -401,18 +403,66 @@ export function OverviewPage() {
           description="Reusable files for your applications will appear here."
           className="portal-card-enter"
         >
-          <EmptyState
-            icon="documents"
-            title="No documents connected yet"
-            description="Your secure Document Vault will be added in a later task. No files or counts are simulated in this section."
-            compact
-            action={
-              <Link href="/portal/documents" className={actionLinkClass}>
-                View documents
-                <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
-              </Link>
-            }
-          />
+          {configured ? (
+            documentCountError ? (
+              <EmptyState
+                icon="documents"
+                title="Document data unavailable"
+                description="Your document count could not be loaded. Refresh the page or try again later."
+                compact
+                action={
+                  <Link href="/portal/documents" className={actionLinkClass}>
+                    Open documents
+                    <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+                  </Link>
+                }
+              />
+            ) : documentCountLoading || documentCount === null ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-sm text-slate-500">
+                Loading your document count…
+              </p>
+            ) : documentCount > 0 ? (
+              <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-4">
+                <p className="text-sm font-semibold text-slate-900">
+                  {documentCount} document record{documentCount === 1 ? "" : "s"} connected
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Names, categories, file types, and review statuses are not stored in the current
+                  document index. The private Storage path is not displayed.
+                </p>
+                <Link href="/portal/documents" className={`${actionLinkClass} mt-3`}>
+                  View documents
+                  <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <EmptyState
+                icon="documents"
+                title="No documents in your vault yet"
+                description="Uploads are not connected yet. Documents added to your authenticated account will appear here."
+                compact
+                action={
+                  <Link href="/portal/documents" className={actionLinkClass}>
+                    View documents
+                    <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+                  </Link>
+                }
+              />
+            )
+          ) : (
+            <EmptyState
+              icon="documents"
+              title="Document vault preview"
+              description="No account data is connected in this preview. Document records appear after authentication is configured."
+              compact
+              action={
+                <Link href="/portal/documents" className={actionLinkClass}>
+                  View documents
+                  <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+          )}
         </PortalCard>
       </div>
 

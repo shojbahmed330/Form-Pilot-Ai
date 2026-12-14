@@ -30,8 +30,8 @@ export function DocumentUploadPreview() {
         </button>
 
         <p id="upload-preview-note" className="mt-3 text-[11px] leading-5 text-slate-400">
-          Planned formats include PDF, JPEG, and PNG. File size limits are not finalized, and no
-          upload is performed in this preview.
+          Document uploads, scanning, and storage are not connected yet. No upload is performed in
+          this preview.
         </p>
       </div>
     </PortalCard>

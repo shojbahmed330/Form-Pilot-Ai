@@ -23,9 +23,9 @@ describe("PortalApp", () => {
     }
 
     expect(screen.getByText("No applications connected yet")).toBeInTheDocument();
-    expect(screen.getByText("No documents connected yet")).toBeInTheDocument();
+    expect(screen.getByText("Document vault preview")).toBeInTheDocument();
     expect(screen.getByText(/no real account events are recorded yet/i)).toBeInTheDocument();
-    expect(screen.getByText(/no live account data is displayed/i)).toBeInTheDocument();
+    expect(screen.getByText(/account data appears only in authenticated areas/i)).toBeInTheDocument();
   });
 
   it("labels dashboard statistics as demo data", async () => {
@@ -81,7 +81,7 @@ describe("PortalApp", () => {
     expect(await screen.findByRole("heading", { name: "Recent activity" })).toBeInTheDocument();
     expect(screen.getByText("Application workspace created")).toBeInTheDocument();
     expect(screen.getByText("Profile details awaiting completion")).toBeInTheDocument();
-    expect(screen.getByText("Document vault not populated")).toBeInTheDocument();
+    expect(screen.getByText("Document activity preview")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Getting started" })).toBeInTheDocument();
     expect(screen.getByText("Review your profile")).toBeInTheDocument();
     expect(screen.getByText("Explore documents")).toBeInTheDocument();
