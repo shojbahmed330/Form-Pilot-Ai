@@ -3802,3 +3802,211 @@ Task 09 was not started. No profile editing, uploads, document processing, appli
 - Untracked: 3 new recovery files.
 - No commit, push, reset, branch switch, or history rewrite was performed.
 - No secrets or credentials were added.
+
+---
+
+# Phase 3 — Task 09: Customer Profile Backend Integration & Persistence Execution Report
+
+**Date/time:** 2026-12-14T05:50:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `7d2d7607ecc72bdfd8d656024a834d552dbc5514`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Initial Git state
+
+- Branch: `main`
+- HEAD: `7d2d7607ecc72bdfd8d656024a834d552dbc5514`
+- `origin/main`: `7d2d7607ecc72bdfd8d656024a834d552dbc5514`
+- `git status`: clean before implementation.
+- No local/remote divergence.
+
+## 2. Existing architecture inspected
+
+- Phase 0 database/ERD documentation and customer identity/profile schema.
+- `supabase/migrations/20261213120000_customer_identity_profile.sql`
+- `supabase/migrations/20261213120100_customer_identity_profile_rls.sql`
+- `supabase/migrations/20261213130300_customer_auth_identity_links.sql`
+- `supabase/migrations/20261214090000_customer_portal.sql`
+- `supabase/tests/customer_portal_rls.sql`
+- `supabase/tests/customer_identity_profile_rls.sql`
+- `apps/web/src/portal/api.ts`, `types.ts`, `profile.ts`, `validation.ts`
+- `apps/web/src/portal/pages/ProfilePage.tsx`, `ProfilePage.test.tsx`
+- `apps/web/src/portal/components/ProfileForm.tsx`, `ProfileCompletionCard.tsx`, `ProfileField.tsx`
+- ExistingAuthProvider, ProtectedRoute, and portal routes.
+
+## 3. Database and RLS findings
+
+### Canonical relationship
+
+- `auth.users.id` is mapped to a permanent customer through `public.customer_auth_identities.auth_user_id`.
+- `app.current_customer_id()` resolves the customer from the authenticated JWT subject mapping.
+- `customer_identities` is the permanent Customer ID; Auth user IDs are not treated as Customer IDs.
+- Profile data is append-only:
+  - `customer_profile_versions` stores versions.
+  - `customer_profile_fields` stores field values for one version.
+- Reads are customer-scoped by RLS; staff access requires an active shop access grant with `profile.read`.
+- The existing `customer_portal_save_profile(jsonb)` RPC is `security definer`, derives the customer from Auth, rejects inactive/deleting customers, and accepts no customer ID from the browser.
+
+### Supported persistent fields
+
+The existing RPC allowlist supports:
+
+`full_name`, `preferred_name`, `phone`, `date_of_birth`, `address_line1`, `address_line2`, `city`, `postal_code`, `country`, `avatar_path`.
+
+No migration or RLS change was required. The UI was aligned to the existing allowlist:
+
+- Email is read from Supabase Auth and displayed read-only; it is not written to profile fields.
+- Preferred name and address line 2 were added because the schema permits them.
+- Task 03 fields that the current RPC does not allow (gender, nationality, country of residence, alternate phone, preferred language, occupation, emergency contact) were removed from the editable/displayed profile rather than being silently discarded.
+- Avatar upload remains out of scope.
+- The profile page uses only profile reads/saves; it does not display document counts or activity.
+
+## 4. Files created
+
+No new source files were required.
+
+## 5. Files modified
+
+- `apps/web/src/portal/api.ts` — added profile-only `loadCustomerProfile()` using the existing RLS-scoped queries.
+- `apps/web/src/portal/types.ts` — added `CustomerProfileRecord`.
+- `apps/web/src/portal/profile.ts` — aligned the draft, fields, validation, completion, and save payload with schema-supported fields.
+- `apps/web/src/portal/pages/ProfilePage.tsx` — authenticated load, save, refresh, loading/error/preview states, and read-only preview.
+- `apps/web/src/portal/components/ProfileForm.tsx` — persistent-save copy, saving state, read-only email, accessible validation.
+- `apps/web/src/portal/components/ProfileCompletionCard.tsx` — removed preview-only language.
+- `apps/web/src/portal/pages/ProfilePage.test.tsx` — mocked persistence tests.
+- `apps/web/src/portal/PortalApp.test.tsx` — provider-wrapped profile preview regression.
+- `answer.md` — this report.
+
+## 6. Profile retrieval and display
+
+- `ProfilePage` uses the authenticated AuthContext session and calls `loadCustomerProfile()`.
+- The API calls `auth.getUser()`, reads the customer’s own identity/version/fields through RLS, and returns only profile data and the Auth email.
+- The page shows a skeleton while loading.
+- A missing identity/profile returns a safe “not ready” or load-error state with retry.
+- A session/auth error removes profile content and shows a safe error state.
+- No customer ID is supplied by the browser to reads or writes.
+
+## 7. Profile editing and persistence
+
+- Edit opens with the saved values; Cancel and Escape discard changes.
+- Full name is required; all other supported fields are optional.
+- Date of birth, phone, and field lengths are validated.
+- Email is read-only and excluded from the save payload.
+- Save calls the existing `customer_portal_save_profile` RPC through `savePortalProfile()`.
+- The save payload includes only schema-supported fields; tenant IDs, roles, account status, customer IDs, and authorization fields are never sent.
+- Duplicate submissions are blocked with a ref; controls are disabled while saving.
+- On success, the page shows “Profile saved,” updates the profile version, and reloads the profile from Supabase.
+- If the refresh after save is temporarily unavailable, the submitted values remain visible without claiming a failed save.
+- Save failures show safe messages and keep the form open.
+- Unexpected exceptions fall back to a generic message and restore the form.
+
+## 8. Loading, empty, error, and preview states
+
+- Loading: authenticated profile skeleton with accessible status.
+- Load error/missing profile: Alert, no profile content, retry action.
+- Save error: Alert, form remains available.
+- Unconfigured development preview: read-only profile layout with an explicit “Profile persistence is not configured” notice and no Edit action.
+- No mock save success is shown in preview mode.
+- No document or avatar data was added.
+
+## 9. Security decisions
+
+- Customer identity is derived server-side by Supabase RLS/RPC; the browser never chooses a customer ID.
+- Existing RLS policies and the security-definer RPC were reused; no policy was weakened.
+- Service-role keys remain server-side; the browser uses only the anon client.
+- No raw database errors are shown; `PortalDataError` messages are customer-safe.
+- No passwords, tokens, or profile payloads are logged.
+- No new auth provider, client, localStorage/sessionStorage auth, migration, or RLS policy was added.
+- The existing `customer_portal_rls.sql` and `customer_identity_profile_rls.sql` tests passed locally, covering own-profile reads, cross-customer isolation, authenticated save, and direct-write denial.
+
+## 10. Tests added
+
+- Profile load and display.
+- Loading state.
+- Missing/invalid profile load with retry.
+- Rejected/expired session with no profile data.
+- Read-only email.
+- Required full name and phone validation.
+- Save payload contains supported fields and excludes email/customer/tenant/authorization fields.
+- Save success, version update, and refresh.
+- Save error and unexpected exception.
+- Duplicate save prevention and pending state.
+- Cancel and Escape discard.
+- Unconfigured read-only preview.
+- Sensitive identifier/business-data non-exposure.
+- Existing login, registration, logout, recovery, returnTo, and protected-route tests remain green.
+
+## 11. Exact test results
+
+- Web test files: 13 passed.
+- Web tests: 119 passed.
+- Workspace test files: 58 passed, 4 skipped.
+- Workspace tests: 510 passed, 7 skipped.
+- No failures in executed suites.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials.
+
+### Local RLS
+
+| Test | Result |
+|---|---|
+| `supabase/tests/customer_portal_rls.sql` | Pass (exit 0) |
+| `supabase/tests/customer_identity_profile_rls.sql` | Pass (exit 0) |
+
+Both ran against the disposable local Supabase database and rolled back.
+
+## 12. Typecheck, lint, formatting, build, and security checks
+
+- `pnpm --filter @formpilot/web typecheck`: pass.
+- `pnpm lint`: pass.
+- `pnpm format:check`: pass.
+- `pnpm build`: pass.
+- `pnpm test`: pass as reported above.
+- `pnpm check:bundle-secrets`: pass.
+- `pnpm audit --audit-level high`: no known vulnerabilities.
+
+## 13. Browser verification
+
+- `/portal/profile` at 390px and 1440px in the unconfigured development preview:
+  - Read-only profile layout renders.
+  - “Profile persistence is not configured” notice and “Preview only” state are visible.
+  - No Edit form is shown.
+  - No horizontal overflow.
+  - No browser console errors.
+- Live authenticated profile loading, editing, and saving were **not** browser-verified because no real Supabase auth session/credentials were available.
+- The edit/save/error success flows were verified with mocked API tests, not a real customer account.
+
+## 14. Live Supabase limitations
+
+- No real customer session was created, so live profile load/save was not exercised from the browser.
+- RLS tests ran against the local disposable database, not hosted Supabase.
+- No hosted migration or RLS change was applied; none was needed for the supported fields.
+- The UI intentionally excludes fields not accepted by the existing RPC allowlist. Extending those fields would require a separate reviewed database migration.
+
+## 15. Known issues and unresolved defects
+
+- No blocking profile load/save, validation, routing, TypeScript, test, lint, build, or console defects remain from this task.
+- Live authenticated browser persistence remains unverified.
+- Task 03 unsupported additional fields were removed from the profile rather than persisted.
+- Email changes and avatar upload remain future tasks.
+- The existing profile API still contains unused avatar/document helpers; they were not wired into this task.
+
+## 16. Task 10 confirmation
+
+Task 10 was not started. No document upload, document backend, AI, application processing, browser automation, staff portal, migration, or RLS change was implemented.
+
+## 17. Recommended next task
+
+After review, proceed to the next Phase 3 task defined by the roadmap. Before relying on hosted profile persistence, verify the local RPC/RLS in the target Supabase project and confirm that only the existing allowlisted fields are written.
+
+## 18. Final branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `7d2d7607ecc72bdfd8d656024a834d552dbc5514`
+- `origin/main`: `7d2d7607ecc72bdfd8d656024a834d552dbc5514`
+- Modified tracked files: 8 code/test files plus `answer.md`.
+- Untracked: none.
+- No commit, push, reset, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
