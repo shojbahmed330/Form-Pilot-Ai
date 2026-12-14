@@ -5093,7 +5093,7 @@ Review the three audit documents and approve the roadmap sequence. The first saf
 
 **Branch:** `main`
 
-**Status:** A1 implementation complete. A2 and later tasks were not started. No Supabase change. Changes are committed locally but not pushed.
+**Status:** A1 implementation complete. A2 and later tasks were not started. No Supabase change. Changes were committed and pushed to `origin/main`.
 
 ## 1. Starting Git state
 
@@ -5174,10 +5174,12 @@ Unused-but-retained code: `ConfigNotice`, `Spinner`, `SelectField` (tested but u
 ## 9. Final Git state
 
 - Implementation commit: `308efc5bef8429ee52eae391dfdfccff9d45620d` — `fix: harden portal ui primitives and navigation`.
-- Report commit: the commit containing this report (local).
-- `origin/main`: still `556bee4ba35b0699544c5e1fef228976c37179f7`.
-- **No push was performed** because this task did not include explicit push authorization. Local commits remain unpushed.
+- Report commit: `371dba568b8ffa3d8deb1e2c665134a0f1e8f0ba` — `docs: add phase 3 task 16 a1 execution report`.
+- Both commits were pushed to `origin/main` after owner authorization; Git reported `556bee4..371dba5 main -> main`.
+- Verified `origin/main` immediately after the push: `371dba568b8ffa3d8deb1e2c665134a0f1e8f0ba`; local HEAD matched and the working tree was clean.
+- A follow-up documentation correction recording this push was then committed and pushed; final remote HEAD was re-verified.
 - No secrets or unrelated files were committed.
+- No A2+ or Supabase work is included in any Task 16 commit.
 
 ## 10. Scope confirmation
 

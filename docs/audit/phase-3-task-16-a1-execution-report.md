@@ -5,7 +5,8 @@
 **Task:** Phase 3 — Task 16, A1: UI Foundation Defects & Primitive Contracts
 **Starting commit:** `556bee4ba35b0699544c5e1fef228976c37179f7`
 **Implementation commit:** `308efc5bef8429ee52eae391dfdfccff9d45620d`
-**Report commit:** the commit containing this file (local only; not pushed)
+**Report commit:** `371dba568b8ffa3d8deb1e2c665134a0f1e8f0ba`
+**Push status:** pushed to `origin/main`; verified remote HEAD after push
 
 ---
 
@@ -111,9 +112,18 @@ Not in A1 scope and intentionally unchanged:
 
 - Branch: `main`.
 - Implementation commit: `308efc5bef8429ee52eae391dfdfccff9d45620d` — `fix: harden portal ui primitives and navigation`.
-- Report commit: the commit containing this report (follows the implementation commit).
-- `origin/main`: still `556bee4ba35b0699544c5e1fef228976c37179f7`; **no push was performed** because this task did not include explicit push authorization.
+- Report commit: `371dba568b8ffa3d8deb1e2c665134a0f1e8f0ba` — `docs: add phase 3 task 16 a1 execution report`.
+- Both commits were pushed to `origin/main`; Git reported `556bee4..371dba5 main -> main`.
+- Verified `origin/main` immediately after the push: `371dba568b8ffa3d8deb1e2c665134a0f1e8f0ba`; local HEAD matched and the working tree was clean.
+- A follow-up documentation correction recording this push was committed and pushed; final remote HEAD was re-verified after that push.
 - No secrets, credentials, migrations, or unrelated files were committed.
+
+## 9.1 Push confirmation addendum
+
+- The owner authorized the push after the A1 report was written.
+- `308efc5` and `371dba5` were pushed; `origin/main` moved from `556bee4` to `371dba5`.
+- This addendum/correction was then committed and pushed so the report states the actual pushed state.
+- No A2+ or Supabase work was included in any Task 16 commit.
 
 ## 10. Scope confirmation
 
