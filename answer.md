@@ -5306,3 +5306,81 @@ No application code changed; web tests were rerun to confirm no regression.
 - A follow-up documentation correction recording this push was then committed and pushed; final remote HEAD was re-verified.
 - No database passwords, access tokens, service-role keys, or secret values were committed or included in documentation.
 - No application code or migration SQL was changed; the existing 8 migrations were applied remotely and verified.
+
+---
+
+# Phase 3 — Task 18 A2: Application Routing, Authentication Guards & Error Boundaries Execution Report
+
+**Date/time:** 2026-12-14
+
+**Branch:** `main`
+
+**Status:** A2 implementation complete and unit-validated. Live Supabase auth connectivity remains blocked pending local env/key rotation. No Supabase schema changes.
+
+## 1. Preflight and security status
+
+- Workspace: `H:\Form-Pilot-Ai`; branch `main`; HEAD and `origin/main`: `56b999874559fbddcbf694360561ce13571dc803`; working tree clean.
+- `.env.local` absent; no frontend Supabase config present.
+- Rotation of the previously exposed legacy key could not be verified without using the compromised key; owner rotation confirmation remains required.
+- Frontend references only `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`; no service-role key in browser code.
+- No secrets printed or committed.
+
+## 2. Existing defects found
+
+- Manual route branching in `App.tsx`/`PortalApp.tsx`; no central route metadata or access definitions.
+- No lazy loading, per-route titles/meta, route-change scroll/focus, global 404, or ErrorBoundary.
+- `/app` was public; no staff/customer role separation; dev preview bypass applied to all protected routes.
+- All pages eagerly imported; no testable role-aware guard abstraction.
+
+## 3. Implementation
+
+- Added centralized `apps/web/src/routing/routes.ts` with route id/path/title/description/access/layout/staff roles.
+- Refactored `App.tsx` to match the registry; added global not-found, staff guard, route metadata, and focus handling.
+- `PortalApp.tsx` lazy-loads Overview/Profile/Documents/Login/Register/Forgot/Reset with Suspense; kept portal/auth layouts.
+- Added `apps/web/src/auth/role.ts` (staff roles only from server-controlled `app_metadata.role`; no `user_metadata` elevation).
+- Upgraded `ProtectedRoute` for `authenticated`/`staff` access, allowed role lists, forbidden states, redirect-loop prevention, and no staff dev-preview bypass.
+- Added `ForbiddenPage`, `NotFoundPage`, `AppErrorBoundary` (safe fallback, retry, reload; no production stack traces), and wrapped the app in `main.tsx`.
+- Added `useRouteMetadata` and `useRouteFocus`; document titles/descriptions and main-landmark focus update on navigation.
+- No platform-admin route/permissions invented; no staff workspace or schema changes.
+
+## 4. Tests added
+
+- `routing/routes.test.ts` — registry/matching/not-found/metadata.
+- `auth/role.test.ts` — app_metadata-only staff roles, no user_metadata elevation, allowlists.
+- `errors/AppErrorBoundary.test.tsx` — fallback and retry recovery.
+- Extended `auth/ProtectedRoute.test.tsx` and `App.test.tsx` for lazy pages, staff guard, forbidden roles, redirect-loop prevention, global 404, and route metadata.
+
+Web suite: **21 files / 159 tests**, all passing.
+
+## 5. Validation results
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web test:run` | Pass — 21 files, 159 tests |
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm build` (Node 26.13.0) | Pass |
+| `pnpm check:links` | Pass — 60 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+
+## 6. Files changed
+
+- Created: `apps/web/src/routing/routes.ts`, `routing/useRouteMetadata.ts`, `routing/NotFoundPage.tsx`, `routing/routes.test.ts`, `auth/ForbiddenPage.tsx`, `auth/role.ts`, `auth/role.test.ts`, `errors/AppErrorBoundary.tsx`, `errors/AppErrorBoundary.test.tsx`, `docs/architecture/web-routing-auth-guards.md`, `docs/audit/phase-3-task-18-a2-routing-auth-guards-report.md`.
+- Modified: `apps/web/src/App.tsx`, `App.test.tsx`, `main.tsx`, `auth/AuthProvider.tsx`, `auth/ProtectedRoute.tsx`, `auth/ProtectedRoute.test.tsx`, `auth/context.ts`, `portal/PortalApp.tsx`, `portal/components/AuthShell.tsx`, `README.md`, `answer.md`.
+- No Supabase migrations, RLS, Storage, API, or worker changes.
+
+## 7. Live Supabase connectivity
+
+- **Blocked/not verified**: `.env.local` is absent and the new publishable/anon key after rotation is not configured.
+- Routing/guard behavior is validated with mocked auth contexts only; server-side authorization/RLS remains mandatory. Task 17 remote RLS verification remains separate.
+
+## 8. Remaining blockers and next task
+
+- Owner key rotation + `.env.local` configuration; then live auth smoke validation.
+- D-07/D-08/D-09/U-19R/legal/audit-anchor decisions remain unresolved.
+- Recommended next: A3 role/account-type separation when D-07/schema clarity is available, or A5 accessibility/responsive foundation. Do not start Document Vault or Task 19 automatically.
+
+## 9. Final Git state
+
+- Will be recorded after commit/push in the push-confirmation addendum below.
