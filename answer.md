@@ -4209,6 +4209,12 @@ The Task 09 report recorded `7d2d760` as the then-current HEAD and said it was u
 - No commit, push, reset, branch switch, or history rewrite was performed.
 - No secrets or credentials were added.
 
+## 17. Commit and push status
+
+- No commit was created for Task 10.
+- No push was performed.
+- The remote `main` remains at `580146ba72b1b45973686b05fbc7da8b94c42251`.
+
 ---
 
 # Phase 3 — Task 11: Customer Document Metadata Architecture & Security Design Execution Report
@@ -4414,8 +4420,181 @@ Task 12 was not started. No database migration, table, RLS policy, Storage resou
 - No push was performed.
 - The remote `main` remains at `e4d503f58d480e38186d95434c96b58637745a93`.
 
-## 17. Commit and push status
+## Task 11 Git Status Correction Addendum
 
-- No commit was created for Task 10.
-- No push was performed.
-- The remote `main` remains at `580146ba72b1b45973686b05fbc7da8b94c42251`.
+**Verified:** 2026-12-14 after fetching `origin`.
+
+The Task 11 report above was accurate as a **point-in-time pre-commit working-tree report**, but its final Git status became historical after the documentation was committed and pushed.
+
+### Initial Task 11 working-tree state (before commit)
+
+- Baseline HEAD: `e4d503f58d480e38186d95434c96b58637745a93`
+- Modified: `answer.md`, `docs/phase-0/document-lifecycle.md`
+- Untracked: `docs/architecture/customer-document-vault-metadata.md`
+- No commit and no push had occurred at the time the Task 11 report was written.
+
+### Later commits performed after the initial report
+
+1. `66d0baee29573c6358c61768f7b20c6fcfaa3de9`
+   - Subject: `docs: add customer document vault architecture`
+   - Parent: `e4d503f58d480e38186d95434c96b58637745a93`
+   - Date: `2026-12-14T13:47:43+06:00`
+2. `0b8bfe0cf70a732c59ff250584839571e710c050`
+   - Subject: `docs: append phase 3 task 11 execution report`
+   - Parent: `66d0baee29573c6358c61768f7b20c6fcfaa3de9`
+   - Date: `2026-12-14T13:47:44+06:00`
+
+### Verified current remote state at correction time
+
+- `origin/main`: `0b8bfe0cf70a732c59ff250584839571e710c050`
+- Both commits exist on `origin/main` in the order shown.
+- No additional commits had been added after Task 11 at verification time.
+- Local `answer.md` matched remote `answer.md` before Task 12 edits:
+  - Git blob: `d3d8d8c1db7daf1877c4ddfc1c67fdb669c33430`
+  - SHA-256: `1EA3E0DED4BD1171DF9BC87F35C5E4AC8E19C335E57A73C76209B51133CA8A31`
+
+The historical Task 11 statements are retained above. This addendum supersedes only the stale final HEAD/push status, not the Task 11 implementation findings.
+
+---
+
+# Phase 3 — Task 12: Task 11 Report Reconciliation & Document Vault Architecture Readiness Execution Report
+
+**Date/time:** 2026-12-14T13:55:00+06:00
+
+**Branch:** `main`
+
+**Status:** Documentation and architecture-readiness only. No implementation, migration, RLS, Storage, API, upload, download, or scanner change was made.
+
+## 1. Repository and branch
+
+- Branch: `main`
+- Verified remote baseline before Task 12 work: `0b8bfe0cf70a732c59ff250584839571e710c050`
+- Local HEAD before Task 12 work: `0b8bfe0cf70a732c59ff250584839571e710c050`
+- Working tree before Task 12 work: clean; local and remote matched.
+- Verification used `git fetch origin`, `git log origin/main`, `git show`, `git rev-parse`, and `git ls-remote`; historical report statements were not used as proof.
+
+## 2. Actual remote history
+
+| Commit | Subject | Parent | Date |
+|---|---|---|---|
+| `e4d503f58d480e38186d95434c96b58637745a93` | Task 10 report | `580146b...` | 2026-12-14T06:44:56+06:00 |
+| `66d0baee29573c6358c61768f7b20c6fcfaa3de9` | `docs: add customer document vault architecture` | `e4d503f...` | 2026-12-14T13:47:43+06:00 |
+| `0b8bfe0cf70a732c59ff250584839571e710c050` | `docs: append phase 3 task 11 execution report` | `66d0bae...` | 2026-12-14T13:47:44+06:00 |
+
+- `origin/main` at verification: `0b8bfe0cf70a732c59ff250584839571e710c050`
+- Both Task 11 commits are on `origin/main`.
+- No additional commits followed them at verification time.
+
+## 3. Task 11 correction details
+
+The correction addendum above is the authoritative correction:
+
+- Initial Task 11 state was a pre-commit working tree at `e4d503f`.
+- The Task 11 report's final HEAD `e4d503f` and “no commit/push” statements were true only at report time.
+- The documentation was later committed in `66d0bae` and `0b8bfe0`.
+- Current verified remote HEAD is `0b8bfe0`.
+- Historical implementation findings were preserved.
+- `answer.md` blob and SHA-256 at the verified Task 11 HEAD were recorded.
+
+## 4. Files created
+
+- `docs/architecture/customer-document-vault-readiness.md`
+
+## 5. Files modified
+
+- `docs/architecture/customer-document-vault-metadata.md` — added a link to the readiness assessment.
+- `answer.md` — Task 11 correction addendum and this Task 12 report.
+- No code, migration, RLS, Storage, or API file was modified.
+
+## 6. Architecture conflicts re-audited
+
+1. **Ownership:** customer-global shared contract and deletion index conflict with tenant-owned logical `documents.tenant_id`.
+2. **Categories/types:** shared contract categories are document types; the UI uses broad categories; logical data has `doc_type`.
+3. **Statuses:** processing, scan, review, verification, retention, expiry, supersession, and revocation are spread across incompatible vocabularies.
+4. **Authorization:** customer-global documents require tenant/shop/application contexts plus grants; staff/tenant prerequisite tables are not implemented locally.
+5. **Storage/deletion:** the implemented index stores arbitrary bucket/path without document/version IDs; logical and proposed path conventions differ.
+6. **Legal holds/audit:** logical only; U-07/U-29 unresolved; no retention/purge or tamper-evidence implementation exists.
+
+No final ownership model was chosen. Alternatives and consequences are recorded in the readiness document.
+
+## 7. Decision readiness matrix
+
+Created in `docs/architecture/customer-document-vault-readiness.md` for:
+
+- Ownership model.
+- U-07 retention/legal hold/deletion/backup.
+- U-19 file types/MIME/size limits.
+- U-26 scanner/quarantine.
+- U-28 customer self-upload permission.
+- U-29 audit integrity/hash chain/WORM.
+- Staff authorization.
+- Storage model.
+
+Each row records current status, options, security implications, dependencies, decision owner, whether human approval is required, and what implementation remains blocked. All unresolved decisions remain **Unresolved**; recommendations are not approvals.
+
+## 8. Safe implementation gates
+
+The readiness document defines ordered gates:
+
+0. Human decisions.
+1. Architecture/contract reconciliation.
+2. Missing tenant/staff/legal-hold/audit prerequisites.
+3. Migration and backward compatibility.
+4. RLS/security and Storage authorization.
+5. Upload validation and malware scanning.
+6. Read/download and review.
+7. Retention/deletion and production verification.
+
+No gate was started.
+
+## 9. Verification commands and results
+
+| Command | Result |
+|---|---|
+| `pnpm check:links` | Pass; 47 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass; all matched files use Prettier |
+| `git diff --check` | Pass; no whitespace errors |
+
+No implementation tests were added because Task 12 is documentation-only. Task 11's existing test/RLS results remain historical and were not reinterpreted as Task 12 implementation tests.
+
+## 10. Remaining unresolved decisions
+
+- U-07 — retention, legal hold, deletion, backup windows.
+- U-19 — file types, MIME validation, size limits.
+- U-26 — malware scanner/quarantine.
+- U-28 — customer self-upload permission.
+- U-29 — audit integrity/hash chain/WORM.
+- Ownership model — customer-global vs tenant-owned vs hybrid.
+- Staff authorization context and Storage access model.
+
+No unresolved decision was marked Approved.
+
+## 11. No implementation or migration started
+
+No database migration, table, RLS policy, bucket, upload, download, signed URL, scanner, OCR, AI extraction, application-processing feature, or Task 13 work was started.
+
+## 12. Final Git branch, HEAD, and status
+
+- Branch: `main`
+- HEAD: `0b8bfe0cf70a732c59ff250584839571e710c050`
+- `origin/main`: `0b8bfe0cf70a732c59ff250584839571e710c050`
+- Modified: `docs/architecture/customer-document-vault-metadata.md`, `answer.md`.
+- Untracked: `docs/architecture/customer-document-vault-readiness.md`.
+- No code, migration, RLS, Storage, or API file was changed.
+- No commit or push was performed for Task 12.
+- No secrets or credentials were added.
+
+## 13. Proposed commit messages (not executed)
+
+If later authorized:
+
+1. `docs: add document vault readiness assessment`
+2. `docs: correct task 11 git status and append task 12 report`
+
+## 14. Task 13 confirmation
+
+Task 13 was not started.
+
+## 15. Final HEAD after Task 12
+
+- Still `0b8bfe0cf70a732c59ff250584839571e710c050`; Task 12 changes are uncommitted.
