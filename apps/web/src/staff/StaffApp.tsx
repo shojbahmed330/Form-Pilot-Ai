@@ -1,0 +1,1554 @@
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../auth/context";
+import { navigate } from "../lib/navigate";
+import { Alert } from "../portal/components/Alert";
+import { Button } from "../portal/components/Button";
+import { EmptyState } from "../portal/components/EmptyState";
+import { Link } from "../portal/components/Link";
+import { LoadingSkeletonCard } from "../portal/components/LoadingSkeleton";
+import { PortalCard } from "../portal/components/PortalCard";
+import { formatPortalDate } from "../portal/validation";
+import {
+  acceptStaffInvitation,
+  createStaffApplication,
+  createStaffAssignment,
+  createStaffInvitation,
+  loadStaffWorkspace,
+  deleteStaffApplicationField,
+  recordStaffApplicationReview,
+  setStaffApplicationField,
+  verifyStaffApplicationField,
+  removeStaffAssignment,
+  removeStaffMember,
+  revokeStaffInvitation,
+  StaffDataError,
+  submitStaffApplicationForReview,
+  updateOrganization,
+  updateOrganizationSettings,
+  updateStaffMemberRole,
+  type StaffWorkspace,
+} from "./api";
+import { TextField } from "../portal/components/TextField";
+
+type StaffPage = "overview" | "staff" | "customers" | "applications" | "settings" | "not-found";
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  operator: "Operator",
+  reviewer: "Reviewer",
+};
+
+const ROLE_OPTIONS = ["owner", "admin", "operator", "reviewer"] as const;
+
+type ApplicationTask = {
+  id: string;
+  label: string;
+  title: string;
+  detail: string;
+};
+
+function buildApplicationTasks(
+  role: StaffWorkspace["role"],
+  applications: StaffWorkspace["applications"],
+  fields: StaffWorkspace["applicationFields"],
+): ApplicationTask[] {
+  const tasks: ApplicationTask[] = [];
+
+  for (const application of applications) {
+    const applicationFields = fields.filter((field) => field.applicationId === application.id);
+
+    if (role === "reviewer") {
+      if (application.status !== "awaiting_internal_review") continue;
+      const unverified = applicationFields.filter(
+        (field) => field.verificationStatus === "unverified",
+      ).length;
+      if (unverified > 0) {
+        tasks.push({
+          id: `${application.id}-verify`,
+          label: "Verification",
+          title: `Verify ${unverified} unverified ${unverified === 1 ? "field" : "fields"}`,
+          detail: `Check prepared fields for "${application.title}" before internal approval.`,
+        });
+      }
+      tasks.push({
+        id: `${application.id}-review`,
+        label: "Internal review",
+        title: "Record internal review decision",
+        detail: `Review "${application.title}" and approve internally or request changes.`,
+      });
+      continue;
+    }
+
+    if (role !== "owner" && role !== "admin" && role !== "operator") continue;
+    if (!["draft", "in_preparation", "changes_requested"].includes(application.status)) continue;
+
+    if (applicationFields.length === 0) {
+      tasks.push({
+        id: `${application.id}-missing`,
+        label: "Missing information",
+        title: "Add missing application fields",
+        detail: `"${application.title}" has no prepared fields yet.`,
+      });
+    }
+
+    if (application.status === "changes_requested") {
+      tasks.push({
+        id: `${application.id}-changes`,
+        label: "Changes requested",
+        title: "Address requested changes",
+        detail: `Update "${application.title}" and resubmit it for internal review.`,
+      });
+    }
+
+    const rejected = applicationFields.filter(
+      (field) => field.verificationStatus === "rejected",
+    ).length;
+    if (rejected > 0) {
+      tasks.push({
+        id: `${application.id}-rejected`,
+        label: "Needs correction",
+        title: "Fix rejected fields",
+        detail: `${rejected} ${rejected === 1 ? "field was" : "fields were"} rejected during review for "${application.title}".`,
+      });
+    }
+
+    if (
+      applicationFields.length > 0 &&
+      application.status !== "changes_requested" &&
+      rejected === 0
+    ) {
+      tasks.push({
+        id: `${application.id}-submit`,
+        label: "Ready to submit",
+        title: "Submit application for internal review",
+        detail: `"${application.title}" has ${applicationFields.length} prepared ${applicationFields.length === 1 ? "field" : "fields"}.`,
+      });
+    }
+  }
+
+  return tasks;
+}
+
+function ApplicationFieldsPanel({
+  applicationStatus,
+  role,
+  fields,
+  busy,
+  onSet,
+  onDelete,
+  onVerify,
+}: {
+  applicationStatus: string;
+  role: StaffWorkspace["role"];
+  fields: StaffWorkspace["applicationFields"];
+  busy: boolean;
+  onSet: (fieldKey: string, fieldValue: string) => void;
+  onDelete: (fieldId: string) => void;
+  onVerify: (fieldId: string, status: "verified" | "rejected") => void;
+}) {
+  const [fieldKey, setFieldKey] = useState("");
+  const [fieldValue, setFieldValue] = useState("");
+  const editable =
+    ["owner", "admin", "operator"].includes(role) &&
+    ["draft", "in_preparation", "changes_requested"].includes(applicationStatus);
+  const canVerify = role === "reviewer" && applicationStatus === "awaiting_internal_review";
+
+  return (
+    <div className="mt-4 border-t border-slate-200 pt-4">
+      <h3 className="text-sm font-semibold text-slate-900">Prepared fields</h3>
+      {fields.length === 0 ? (
+        <p className="mt-2 text-xs text-slate-600">No fields prepared yet.</p>
+      ) : (
+        <ul className="mt-2 space-y-2" aria-label="Prepared application fields">
+          {fields.map((field) => (
+            <li
+              key={field.id}
+              className="rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <span className="font-mono font-semibold text-slate-900">{field.fieldKey}</span>:{" "}
+                  {field.fieldValue}
+                </span>
+                <span className="text-slate-600">{field.verificationStatus}</span>
+              </div>
+              {canVerify || editable ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {canVerify ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => onVerify(field.id, "verified")}
+                      >
+                        Verify
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => onVerify(field.id, "rejected")}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  ) : null}
+                  {editable ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => onDelete(field.id)}
+                    >
+                      Delete
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable ? (
+        <form
+          className="mt-3 grid gap-3 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSet(fieldKey, fieldValue);
+            setFieldKey("");
+            setFieldValue("");
+          }}
+        >
+          <TextField
+            label="Field key"
+            value={fieldKey}
+            onChange={(event) => setFieldKey(event.target.value)}
+            placeholder="full_name"
+            disabled={busy}
+            required
+          />
+          <TextField
+            label="Field value"
+            value={fieldValue}
+            onChange={(event) => setFieldValue(event.target.value)}
+            disabled={busy}
+            required
+          />
+          <Button type="submit" variant="secondary" disabled={busy}>
+            Save field
+          </Button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+const NAV_ITEMS: Array<{
+  id: Exclude<StaffPage, "not-found">;
+  href: string;
+  label: string;
+  roles: readonly StaffWorkspace["role"][];
+}> = [
+  {
+    id: "overview",
+    href: "/app",
+    label: "Overview",
+    roles: ["owner", "admin", "operator", "reviewer"],
+  },
+  { id: "staff", href: "/app/staff", label: "Staff", roles: ["owner", "admin"] },
+  {
+    id: "customers",
+    href: "/app/customers",
+    label: "Customers",
+    roles: ["owner", "admin", "operator", "reviewer"],
+  },
+  {
+    id: "applications",
+    href: "/app/applications",
+    label: "Applications",
+    roles: ["owner", "admin", "operator", "reviewer"],
+  },
+  { id: "settings", href: "/app/settings", label: "Settings", roles: ["owner", "admin"] },
+];
+
+function resolvePage(pathname: string): StaffPage {
+  const normalized = pathname.replace(/\/+$/, "") || "/app";
+  if (normalized === "/app" || normalized === "/app/overview") return "overview";
+  if (normalized === "/app/staff") return "staff";
+  if (normalized === "/app/customers") return "customers";
+  if (normalized === "/app/applications") return "applications";
+  if (normalized === "/app/settings") return "settings";
+  return "not-found";
+}
+
+function staffError(error: unknown): string {
+  if (error instanceof StaffDataError) return error.message;
+  return "We couldn't load the staff workspace. Please try again.";
+}
+
+export function StaffApp({ pathname }: { pathname: string }) {
+  const { configured, status, signOut } = useAuth();
+  const [workspace, setWorkspace] = useState<StaffWorkspace | null>(null);
+  const [loading, setLoading] = useState(configured && status === "authenticated");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ variant: "success" | "error"; message: string } | null>(
+    null,
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [roleDraft, setRoleDraft] = useState<Record<string, string>>({});
+  const [orgName, setOrgName] = useState("");
+  const [orgSlug, setOrgSlug] = useState("");
+  const [orgBusy, setOrgBusy] = useState(false);
+  const [securityInvitationsEnabled, setSecurityInvitationsEnabled] = useState(true);
+  const [securityMaxExpiryDays, setSecurityMaxExpiryDays] = useState("30");
+  const [securityRetentionDays, setSecurityRetentionDays] = useState("365");
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [inviteAcceptToken, setInviteAcceptToken] = useState("");
+  const [inviteAcceptBusy, setInviteAcceptBusy] = useState(false);
+  const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<StaffWorkspace["role"]>("reviewer");
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [assignmentCustomerId, setAssignmentCustomerId] = useState("");
+  const [assignmentMemberId, setAssignmentMemberId] = useState("");
+  const [assignmentRole, setAssignmentRole] = useState<"operator" | "reviewer">("operator");
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const [appCustomerId, setAppCustomerId] = useState("");
+  const [appTitle, setAppTitle] = useState("");
+  const [appDestination, setAppDestination] = useState("");
+  const [appBusy, setAppBusy] = useState(false);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const page = resolvePage(pathname);
+
+  const loadWorkspace = useCallback(async () => {
+    if (!configured || status !== "authenticated") {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      setWorkspace(await loadStaffWorkspace());
+    } catch (loadError) {
+      setError(staffError(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, [configured, status]);
+
+  useEffect(() => {
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  useEffect(() => {
+    if (workspace !== null) {
+      setOrgName(workspace.organization.name);
+      setOrgSlug(workspace.organization.slug ?? "");
+      setSecurityInvitationsEnabled(workspace.organizationSettings.invitationsEnabled);
+      setSecurityMaxExpiryDays(String(workspace.organizationSettings.invitationMaxExpiryDays));
+      setSecurityRetentionDays(String(workspace.organizationSettings.auditRetentionDays));
+    }
+  }, [workspace]);
+
+  const runMemberAction = async (
+    memberId: string,
+    action: () => Promise<void>,
+    success: string,
+  ) => {
+    setBusyId(memberId);
+    setNotice(null);
+
+    try {
+      await action();
+      setNotice({ variant: "success", message: success });
+      setConfirmRemoveId(null);
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError ? actionError.message : "The staff action failed.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateInvitation = async () => {
+    if (inviteBusy) return;
+    setInviteBusy(true);
+    setNotice(null);
+    setInviteToken(null);
+
+    try {
+      const created = await createStaffInvitation(inviteEmail, inviteRole);
+      setInviteToken(created.token);
+      setInviteEmail("");
+      setNotice({
+        variant: "success",
+        message: "Invitation created. Share the token securely; email delivery is not connected.",
+      });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Invitation creation failed.",
+      });
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleRevokeInvitation = async (invitationId: string) => {
+    setBusyId(invitationId);
+    setNotice(null);
+    try {
+      await revokeStaffInvitation(invitationId);
+      setNotice({ variant: "success", message: "Invitation revoked." });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError ? actionError.message : "Invitation revoke failed.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateAssignment = async () => {
+    if (assignmentBusy) return;
+    setAssignmentBusy(true);
+    setNotice(null);
+    try {
+      await createStaffAssignment(assignmentCustomerId.trim(), assignmentMemberId, assignmentRole);
+      setAssignmentCustomerId("");
+      setNotice({ variant: "success", message: "Customer assignment created." });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Assignment creation failed.",
+      });
+    } finally {
+      setAssignmentBusy(false);
+    }
+  };
+
+  const handleRemoveAssignment = async (assignmentId: string) => {
+    setBusyId(assignmentId);
+    setNotice(null);
+    try {
+      await removeStaffAssignment(assignmentId);
+      setNotice({ variant: "success", message: "Assignment removed." });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Assignment removal failed.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateApplication = async () => {
+    if (appBusy) return;
+    setAppBusy(true);
+    setNotice(null);
+    try {
+      await createStaffApplication(appCustomerId.trim(), appTitle, appDestination);
+      setAppCustomerId("");
+      setAppTitle("");
+      setAppDestination("");
+      setNotice({ variant: "success", message: "Application created." });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Application creation failed.",
+      });
+    } finally {
+      setAppBusy(false);
+    }
+  };
+
+  const runApplicationAction = async (
+    applicationId: string,
+    action: () => Promise<void>,
+    success: string,
+  ) => {
+    setBusyId(applicationId);
+    setNotice(null);
+    try {
+      await action();
+      setNotice({ variant: "success", message: success });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Application action failed.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveOrganization = async () => {
+    if (orgBusy) return;
+
+    setOrgBusy(true);
+    setNotice(null);
+
+    try {
+      await updateOrganization(orgName, orgSlug);
+      setNotice({ variant: "success", message: "Organization settings saved." });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Organization update failed.",
+      });
+    } finally {
+      setOrgBusy(false);
+    }
+  };
+
+  const handleSaveSecuritySettings = async () => {
+    if (securityBusy) return;
+    setSecurityBusy(true);
+    setNotice(null);
+
+    try {
+      const maxExpiryDays = Number(securityMaxExpiryDays);
+      const retentionDays = Number(securityRetentionDays);
+
+      if (!Number.isInteger(maxExpiryDays) || !Number.isInteger(retentionDays)) {
+        setNotice({
+          variant: "error",
+          message: "Enter whole numbers for the security and retention settings.",
+        });
+        return;
+      }
+
+      await updateOrganizationSettings(securityInvitationsEnabled, maxExpiryDays, retentionDays);
+      setNotice({ variant: "success", message: "Security and retention settings saved." });
+      await loadWorkspace();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Security settings update failed.",
+      });
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleAcceptInvitation = async () => {
+    if (inviteAcceptBusy) return;
+    const token = inviteAcceptToken.trim();
+    if (token.length === 0) {
+      setInviteAcceptError("Enter the invitation token you received.");
+      return;
+    }
+
+    setInviteAcceptBusy(true);
+    setInviteAcceptError(null);
+    try {
+      await acceptStaffInvitation(token);
+      setInviteAcceptToken("");
+      await loadWorkspace();
+    } catch (actionError) {
+      setInviteAcceptError(
+        actionError instanceof StaffDataError
+          ? actionError.message
+          : "We couldn't accept that invitation. Please try again.",
+      );
+    } finally {
+      setInviteAcceptBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    const result = await signOut();
+    if (result.error === undefined) {
+      navigate("/");
+    }
+  };
+
+  if (loading) {
+    return (
+      <main id="app-main" tabIndex={-1} className="min-h-screen bg-[#f4f7fb] p-6 outline-none">
+        <div className="mx-auto max-w-5xl space-y-4">
+          <LoadingSkeletonCard label="Loading staff workspace" />
+          <LoadingSkeletonCard label="Loading organization details" />
+        </div>
+      </main>
+    );
+  }
+
+  if (error !== null) {
+    return (
+      <main id="app-main" tabIndex={-1} className="min-h-screen bg-[#f4f7fb] p-6 outline-none">
+        <div className="mx-auto max-w-xl space-y-4">
+          <Alert variant="error" title="Workspace unavailable">
+            {error}
+          </Alert>
+          <Button
+            type="button"
+            variant="portal"
+            onClick={() => {
+              void loadWorkspace();
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
+  if (workspace === null) {
+    return (
+      <main id="app-main" tabIndex={-1} className="min-h-screen bg-[#f4f7fb] p-6 outline-none">
+        <div className="mx-auto max-w-xl">
+          <PortalCard>
+            <EmptyState
+              icon="shield"
+              title="No active staff membership"
+              description="This account is authenticated but is not linked to an active organization membership. Ask an organization Owner or Admin to invite you."
+            />
+            <form
+              className="mt-5 space-y-3 border-t border-slate-200 pt-5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleAcceptInvitation();
+              }}
+            >
+              <TextField
+                label="Invitation token"
+                value={inviteAcceptToken}
+                onChange={(event) => setInviteAcceptToken(event.target.value)}
+                hint="Paste the one-time token shared by your organization Owner or Admin."
+                disabled={inviteAcceptBusy}
+                required
+              />
+              {inviteAcceptError === null ? null : (
+                <Alert variant="error" title="Invitation">
+                  {inviteAcceptError}
+                </Alert>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" variant="portal" loading={inviteAcceptBusy}>
+                  Accept invitation
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => void handleSignOut()}>
+                  Sign out
+                </Button>
+              </div>
+            </form>
+          </PortalCard>
+        </div>
+      </main>
+    );
+  }
+
+  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(workspace.role));
+  const applicationTasks = buildApplicationTasks(
+    workspace.role,
+    workspace.applications,
+    workspace.applicationFields,
+  );
+  const pageTitle =
+    page === "not-found"
+      ? "Page not found"
+      : (NAV_ITEMS.find((item) => item.id === page)?.label ?? "Workspace");
+
+  return (
+    <div className="min-h-screen bg-[#f4f7fb] text-slate-900">
+      <a
+        href="#app-main"
+        className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to workspace content
+      </a>
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-700">
+              Business workspace
+            </p>
+            <h1 className="truncate text-lg font-semibold tracking-tight text-slate-950">
+              {workspace.organization.name}
+            </h1>
+            <p className="text-xs text-slate-600">
+              {ROLE_LABELS[workspace.role] ?? workspace.role} · {workspace.organization.status}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/portal"
+              className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Customer portal
+            </Link>
+            <Button type="button" variant="secondary" onClick={() => void handleSignOut()}>
+              Sign out
+            </Button>
+          </div>
+        </div>
+        <nav aria-label="Business workspace" className="mx-auto max-w-6xl px-4 sm:px-6">
+          <ul className="flex flex-wrap gap-1 pb-2">
+            {visibleNav.map((item) => (
+              <li key={item.id}>
+                <Link
+                  href={item.href}
+                  className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
+                    page === item.id
+                      ? "bg-blue-50 text-blue-800"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </header>
+
+      <main
+        id="app-main"
+        tabIndex={-1}
+        className="mx-auto max-w-6xl space-y-6 px-4 py-8 outline-none sm:px-6"
+      >
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
+            {pageTitle}
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+            Organization-scoped staff workspace. Server-side RLS and future API authorization remain
+            authoritative.
+          </p>
+        </div>
+
+        {notice === null ? null : (
+          <Alert variant={notice.variant} title="Staff action">
+            {notice.message}
+          </Alert>
+        )}
+
+        {page === "overview" ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <PortalCard title="Members">
+                <p className="text-2xl font-semibold text-slate-950">{workspace.members.length}</p>
+                <p className="mt-1 text-xs text-slate-600">In this organization</p>
+              </PortalCard>
+              <PortalCard title="Customer assignments">
+                <p className="text-2xl font-semibold text-slate-950">
+                  {workspace.assignments.length}
+                </p>
+                <p className="mt-1 text-xs text-slate-600">Visible to your role</p>
+              </PortalCard>
+              <PortalCard title="Shops">
+                <p className="text-2xl font-semibold text-slate-950">{workspace.shops.length}</p>
+                <p className="mt-1 text-xs text-slate-600">Configured shops</p>
+              </PortalCard>
+              <PortalCard title="Invitations">
+                <p className="text-2xl font-semibold text-slate-950">
+                  {workspace.invitations.length}
+                </p>
+                <p className="mt-1 text-xs text-slate-600">Visible to owner/admin</p>
+              </PortalCard>
+            </div>
+            <Alert variant="info" title="Server-validated actions">
+              Role changes, invitations, customer assignments, and application workflows run through
+              server-validated RPCs under RLS. Organization Owners and Admins can review security
+              settings and the immutable audit trail under Settings.
+            </Alert>
+          </>
+        ) : null}
+
+        {page === "staff" ? (
+          <>
+            <PortalCard
+              title="Organization members"
+              description="People mapped to this organization."
+            >
+              {workspace.members.length === 0 ? (
+                <EmptyState
+                  icon="profile"
+                  title="No members"
+                  description="No staff members were returned."
+                />
+              ) : (
+                <ul className="space-y-3" aria-label="Organization members">
+                  {workspace.members.map((member) => (
+                    <li
+                      key={member.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-slate-900">
+                          {member.displayName ?? "Unnamed member"}
+                        </span>
+                        <span className="text-xs text-slate-600">
+                          {ROLE_LABELS[member.role] ?? member.role} · {member.status} · Added{" "}
+                          {formatPortalDate(member.createdAt)}
+                        </span>
+                      </div>
+                      {member.status !== "removed" ? (
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <label className="sr-only" htmlFor={`role-${member.id}`}>
+                            Role for {member.displayName ?? "member"}
+                          </label>
+                          <select
+                            id={`role-${member.id}`}
+                            value={roleDraft[member.id] ?? member.role}
+                            onChange={(event) =>
+                              setRoleDraft((current) => ({
+                                ...current,
+                                [member.id]: event.target.value,
+                              }))
+                            }
+                            disabled={busyId !== null}
+                            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                          >
+                            {ROLE_OPTIONS.map((role) => (
+                              <option key={role} value={role}>
+                                {ROLE_LABELS[role]}
+                              </option>
+                            ))}
+                          </select>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            loading={busyId === member.id}
+                            disabled={busyId !== null}
+                            onClick={() =>
+                              void runMemberAction(
+                                member.id,
+                                () =>
+                                  updateStaffMemberRole(
+                                    member.id,
+                                    (roleDraft[member.id] ?? member.role) as StaffWorkspace["role"],
+                                  ),
+                                "Staff role updated.",
+                              )
+                            }
+                          >
+                            Update role
+                          </Button>
+                          {member.id === workspace.membershipId ? null : confirmRemoveId ===
+                            member.id ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                loading={busyId === member.id}
+                                disabled={busyId !== null}
+                                onClick={() =>
+                                  void runMemberAction(
+                                    member.id,
+                                    () => removeStaffMember(member.id),
+                                    "Staff member removed.",
+                                  )
+                                }
+                              >
+                                Confirm remove
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={busyId !== null}
+                                onClick={() => setConfirmRemoveId(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busyId !== null}
+                              onClick={() => setConfirmRemoveId(member.id)}
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </PortalCard>
+            <PortalCard
+              title="Staff invitations"
+              description="Only Owner/Admin can view or create invitations. Email delivery is not connected; share tokens securely."
+            >
+              {workspace.invitations.length === 0 ? (
+                <EmptyState
+                  icon="mail"
+                  title="No invitations"
+                  description="No invitations are visible for this organization."
+                />
+              ) : (
+                <ul className="space-y-3" aria-label="Organization invitations">
+                  {workspace.invitations.map((invitation) => (
+                    <li
+                      key={invitation.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <span className="font-semibold text-slate-900">{invitation.email}</span> ·{" "}
+                          {ROLE_LABELS[invitation.role] ?? invitation.role} · {invitation.status} ·
+                          expires {formatPortalDate(invitation.expiresAt)}
+                        </span>
+                        {invitation.status === "pending" ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            loading={busyId === invitation.id}
+                            disabled={busyId !== null}
+                            onClick={() => void handleRevokeInvitation(invitation.id)}
+                          >
+                            Revoke
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form
+                className="mt-5 space-y-4 border-t border-slate-200 pt-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleCreateInvitation();
+                }}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField
+                    label="Invitation email"
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(event) => setInviteEmail(event.target.value)}
+                    disabled={inviteBusy}
+                    required
+                  />
+                  <div>
+                    <label
+                      htmlFor="invite-role"
+                      className="block text-sm font-medium text-slate-700"
+                    >
+                      Invitation role
+                    </label>
+                    <select
+                      id="invite-role"
+                      value={inviteRole}
+                      onChange={(event) =>
+                        setInviteRole(event.target.value as StaffWorkspace["role"])
+                      }
+                      disabled={inviteBusy}
+                      className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    >
+                      {ROLE_OPTIONS.map((role) => (
+                        <option key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <Button type="submit" variant="portal" loading={inviteBusy}>
+                  Create invitation
+                </Button>
+                {inviteToken === null ? null : (
+                  <Alert variant="success" title="Invitation token (share securely)">
+                    <code className="break-all text-xs">{inviteToken}</code>
+                  </Alert>
+                )}
+              </form>
+            </PortalCard>
+          </>
+        ) : null}
+
+        {page === "customers" ? (
+          <PortalCard
+            title="Customer assignments"
+            description="Assignments visible to your role. Customer profile access requires an active shop grant and API."
+          >
+            {workspace.assignments.length === 0 ? (
+              <EmptyState
+                icon="profile"
+                title="No customer assignments"
+                description="Assignments will appear when an Owner or Admin assigns customers."
+              />
+            ) : (
+              <ul className="space-y-3" aria-label="Customer assignments">
+                {workspace.assignments.map((assignment) => (
+                  <li
+                    key={assignment.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
+                  >
+                    <span className="font-mono text-slate-900">
+                      Customer {assignment.customerId.slice(0, 8)}…
+                    </span>
+                    <span>
+                      {assignment.assignmentRole} · assigned{" "}
+                      {formatPortalDate(assignment.createdAt)}
+                    </span>
+                    {workspace.role === "owner" || workspace.role === "admin" ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        loading={busyId === assignment.id}
+                        disabled={busyId !== null}
+                        onClick={() => void handleRemoveAssignment(assignment.id)}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {workspace.role === "owner" || workspace.role === "admin" ? (
+              <form
+                className="mt-5 space-y-4 border-t border-slate-200 pt-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleCreateAssignment();
+                }}
+              >
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <TextField
+                    label="Customer ID"
+                    value={assignmentCustomerId}
+                    onChange={(event) => setAssignmentCustomerId(event.target.value)}
+                    hint="Global Customer UUID"
+                    disabled={assignmentBusy}
+                    required
+                  />
+                  <div>
+                    <label
+                      htmlFor="assignment-member"
+                      className="block text-sm font-medium text-slate-700"
+                    >
+                      Assignee
+                    </label>
+                    <select
+                      id="assignment-member"
+                      value={assignmentMemberId}
+                      onChange={(event) => {
+                        const memberId = event.target.value;
+                        setAssignmentMemberId(memberId);
+                        const member = workspace.members.find((item) => item.id === memberId);
+                        if (member?.role === "operator" || member?.role === "reviewer") {
+                          setAssignmentRole(member.role);
+                        }
+                      }}
+                      disabled={assignmentBusy}
+                      className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      required
+                    >
+                      <option value="">Select member</option>
+                      {workspace.members
+                        .filter(
+                          (member) =>
+                            member.status === "active" &&
+                            (member.role === "operator" || member.role === "reviewer"),
+                        )
+                        .map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {member.displayName ?? member.id} ({member.role})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="assignment-role"
+                      className="block text-sm font-medium text-slate-700"
+                    >
+                      Assignment role
+                    </label>
+                    <select
+                      id="assignment-role"
+                      value={assignmentRole}
+                      onChange={(event) =>
+                        setAssignmentRole(event.target.value as "operator" | "reviewer")
+                      }
+                      disabled={assignmentBusy}
+                      className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    >
+                      <option value="operator">Operator</option>
+                      <option value="reviewer">Reviewer</option>
+                    </select>
+                  </div>
+                </div>
+                <Button type="submit" variant="portal" loading={assignmentBusy}>
+                  Add assignment
+                </Button>
+              </form>
+            ) : null}
+          </PortalCard>
+        ) : null}
+
+        {page === "applications" ? (
+          <>
+            <PortalCard
+              title="Task queue"
+              description="Derived from application status and field verification state for your role."
+            >
+              {applicationTasks.length === 0 ? (
+                <EmptyState
+                  icon="checkCircle"
+                  title="No open tasks for your role"
+                  description="Missing fields, requested changes, verifications, and reviews will appear here."
+                />
+              ) : (
+                <ul className="space-y-3" aria-label="Application task queue">
+                  {applicationTasks.map((task) => (
+                    <li
+                      key={task.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-900">{task.title}</span>
+                        <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                          {task.label}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">{task.detail}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </PortalCard>
+            <PortalCard
+              title="Applications"
+              description="Staff-visible applications for customers in your organization or assignments."
+            >
+              {workspace.applications.length === 0 ? (
+                <EmptyState
+                  icon="applications"
+                  title="No applications yet"
+                  description="Create an application for an assigned customer or wait for an Operator to prepare one."
+                />
+              ) : (
+                <ul className="space-y-3" aria-label="Staff applications">
+                  {workspace.applications.map((application) => (
+                    <li
+                      key={application.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {application.title}
+                        </span>
+                        <span className="text-xs text-slate-600">
+                          {application.status.replaceAll("_", " ")} · Customer{" "}
+                          {application.customerId.slice(0, 8)}…
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Destination: {application.destinationName}
+                      </p>
+                      {(() => {
+                        const reviews = workspace.applicationReviews.filter(
+                          (review) => review.applicationId === application.id,
+                        );
+                        if (reviews.length === 0) return null;
+                        return (
+                          <div className="mt-4 border-t border-slate-200 pt-4">
+                            <h3 className="text-sm font-semibold text-slate-900">
+                              Internal review history
+                            </h3>
+                            <ol
+                              className="mt-2 space-y-2"
+                              aria-label={`Internal review history for ${application.title}`}
+                            >
+                              {reviews.map((review) => {
+                                const reviewer = workspace.members.find(
+                                  (member) => member.id === review.reviewerMemberId,
+                                );
+                                return (
+                                  <li key={review.id} className="text-xs leading-5 text-slate-700">
+                                    <span className="font-semibold">
+                                      {review.decision === "approved"
+                                        ? "Approved internally"
+                                        : "Changes requested"}
+                                    </span>
+                                    {" · "}
+                                    {reviewer?.displayName ?? "Reviewer"}
+                                    {" · "}
+                                    {formatPortalDate(review.createdAt)}
+                                    {review.note ? ` · ${review.note}` : ""}
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                          </div>
+                        );
+                      })()}
+                      <ApplicationFieldsPanel
+                        applicationStatus={application.status}
+                        role={workspace.role}
+                        fields={workspace.applicationFields.filter(
+                          (field) => field.applicationId === application.id,
+                        )}
+                        busy={busyId !== null}
+                        onSet={(fieldKey, fieldValue) =>
+                          void runApplicationAction(
+                            application.id,
+                            () => setStaffApplicationField(application.id, fieldKey, fieldValue),
+                            "Application field saved.",
+                          )
+                        }
+                        onDelete={(fieldId) =>
+                          void runApplicationAction(
+                            application.id,
+                            () => deleteStaffApplicationField(fieldId),
+                            "Application field deleted.",
+                          )
+                        }
+                        onVerify={(fieldId, status) =>
+                          void runApplicationAction(
+                            application.id,
+                            () => verifyStaffApplicationField(fieldId, status),
+                            status === "verified" ? "Field verified." : "Field rejected.",
+                          )
+                        }
+                      />
+                      {workspace.role !== "reviewer" &&
+                      ["draft", "in_preparation", "changes_requested"].includes(
+                        application.status,
+                      ) ? (
+                        <div className="mt-3">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            loading={busyId === application.id}
+                            disabled={busyId !== null}
+                            onClick={() =>
+                              void runApplicationAction(
+                                application.id,
+                                () => submitStaffApplicationForReview(application.id),
+                                "Application submitted for internal review.",
+                              )
+                            }
+                          >
+                            Submit for review
+                          </Button>
+                        </div>
+                      ) : null}
+                      {workspace.role === "reviewer" &&
+                      application.status === "awaiting_internal_review" ? (
+                        <div className="mt-3 space-y-2">
+                          <TextField
+                            label={`Review note for ${application.title}`}
+                            value={reviewNotes[application.id] ?? ""}
+                            onChange={(event) =>
+                              setReviewNotes((current) => ({
+                                ...current,
+                                [application.id]: event.target.value,
+                              }))
+                            }
+                            disabled={busyId !== null}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="portal"
+                              loading={busyId === application.id}
+                              disabled={busyId !== null}
+                              onClick={() =>
+                                void runApplicationAction(
+                                  application.id,
+                                  () =>
+                                    recordStaffApplicationReview(
+                                      application.id,
+                                      "approved",
+                                      reviewNotes[application.id] ?? "",
+                                    ),
+                                  "Internal review approved. Customer approval is still required.",
+                                )
+                              }
+                            >
+                              Approve internally
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              loading={busyId === application.id}
+                              disabled={busyId !== null}
+                              onClick={() =>
+                                void runApplicationAction(
+                                  application.id,
+                                  () =>
+                                    recordStaffApplicationReview(
+                                      application.id,
+                                      "changes_requested",
+                                      reviewNotes[application.id] ?? "",
+                                    ),
+                                  "Changes requested.",
+                                )
+                              }
+                            >
+                              Request changes
+                            </Button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {workspace.role === "owner" ||
+              workspace.role === "admin" ||
+              workspace.role === "operator" ? (
+                <form
+                  className="mt-5 space-y-4 border-t border-slate-200 pt-5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleCreateApplication();
+                  }}
+                >
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <TextField
+                      label="Application customer ID"
+                      value={appCustomerId}
+                      onChange={(event) => setAppCustomerId(event.target.value)}
+                      hint="Global Customer UUID"
+                      disabled={appBusy}
+                      required
+                    />
+                    <TextField
+                      label="Application title"
+                      value={appTitle}
+                      onChange={(event) => setAppTitle(event.target.value)}
+                      disabled={appBusy}
+                      required
+                    />
+                    <TextField
+                      label="Destination"
+                      value={appDestination}
+                      onChange={(event) => setAppDestination(event.target.value)}
+                      disabled={appBusy}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" variant="portal" loading={appBusy}>
+                    Create application
+                  </Button>
+                </form>
+              ) : null}
+            </PortalCard>
+          </>
+        ) : null}
+
+        {page === "settings" ? (
+          <>
+            <PortalCard title="Organization" description="Read-only organization context.">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Name
+                  </dt>
+                  <dd className="mt-1 text-slate-900">{workspace.organization.name}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Slug
+                  </dt>
+                  <dd className="mt-1 text-slate-900">{workspace.organization.slug ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Status
+                  </dt>
+                  <dd className="mt-1 text-slate-900">{workspace.organization.status}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Your role
+                  </dt>
+                  <dd className="mt-1 text-slate-900">
+                    {ROLE_LABELS[workspace.role] ?? workspace.role}
+                  </dd>
+                </div>
+              </dl>
+              <form
+                className="mt-5 space-y-4 border-t border-slate-200 pt-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSaveOrganization();
+                }}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField
+                    label="Organization name"
+                    value={orgName}
+                    onChange={(event) => setOrgName(event.target.value)}
+                    disabled={orgBusy}
+                    required
+                  />
+                  <TextField
+                    label="Slug"
+                    value={orgSlug}
+                    onChange={(event) => setOrgSlug(event.target.value)}
+                    hint="Lowercase letters, numbers, and hyphens (2–63 characters)."
+                    disabled={orgBusy}
+                  />
+                </div>
+                <Button type="submit" variant="portal" loading={orgBusy}>
+                  Save organization
+                </Button>
+              </form>
+            </PortalCard>
+
+            <PortalCard
+              title="Security & retention"
+              description="Owner/Admin controls enforced by server-side RPCs."
+            >
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSaveSecuritySettings();
+                }}
+              >
+                <label className="flex items-center gap-3 text-sm font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={securityInvitationsEnabled}
+                    onChange={(event) => setSecurityInvitationsEnabled(event.target.checked)}
+                    disabled={securityBusy}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
+                  />
+                  Allow staff invitations
+                </label>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField
+                    label="Maximum invitation expiry (days)"
+                    type="number"
+                    value={securityMaxExpiryDays}
+                    onChange={(event) => setSecurityMaxExpiryDays(event.target.value)}
+                    hint="1–30 days; new invitations cannot exceed this limit."
+                    disabled={securityBusy}
+                    required
+                  />
+                  <TextField
+                    label="Audit retention preference (days)"
+                    type="number"
+                    value={securityRetentionDays}
+                    onChange={(event) => setSecurityRetentionDays(event.target.value)}
+                    hint="30–3650 days."
+                    disabled={securityBusy}
+                    required
+                  />
+                </div>
+                <Button type="submit" variant="portal" loading={securityBusy}>
+                  Save security settings
+                </Button>
+              </form>
+              <p className="mt-4 text-xs leading-5 text-slate-600">
+                Audit retention is stored as an organization preference. Audit events are immutable
+                and are not automatically purged yet; document retention enforcement remains part of
+                the future Document Vault.
+              </p>
+            </PortalCard>
+
+            <PortalCard
+              title="Recent audit events"
+              description="Latest organization-scoped actions. Audit rows cannot be edited or deleted."
+            >
+              {workspace.auditEvents.length === 0 ? (
+                <EmptyState
+                  icon="activity"
+                  title="No audit events yet"
+                  description="Organization changes will appear here as immutable audit records."
+                />
+              ) : (
+                <ol className="space-y-3" aria-label="Recent audit events">
+                  {workspace.auditEvents.map((event) => {
+                    const actor = workspace.members.find((m) => m.id === event.actorMemberId);
+                    return (
+                      <li
+                        key={event.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-sm font-semibold text-slate-900">
+                            {event.action}
+                          </span>
+                          <span className="text-slate-600">
+                            {formatPortalDate(event.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-slate-600">
+                          {actor?.displayName ?? event.actorType} · {event.targetType}
+                          {event.targetId ? ` ${event.targetId.slice(0, 8)}…` : ""}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </PortalCard>
+          </>
+        ) : null}
+
+        {page === "not-found" ? (
+          <PortalCard>
+            <EmptyState
+              icon="overview"
+              title="Workspace page not found"
+              description="That staff destination does not exist."
+              action={
+                <Link
+                  href="/app"
+                  className="inline-flex min-h-11 items-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Return to overview
+                </Link>
+              }
+            />
+          </PortalCard>
+        ) : null}
+      </main>
+    </div>
+  );
+}

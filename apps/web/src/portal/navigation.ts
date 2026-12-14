@@ -35,12 +35,20 @@ export const portalNavItems: readonly PortalNavItem[] = [
     comingSoon: false,
   },
   {
+    href: "/portal/access",
+    label: "Access & consent",
+    shortLabel: "Access",
+    icon: "shield",
+    description: "Businesses and purposes you have authorized",
+    comingSoon: false,
+  },
+  {
     href: "/portal/applications",
     label: "Applications",
     shortLabel: "Applications",
     icon: "applications",
     description: "Applications prepared on your behalf",
-    comingSoon: true,
+    comingSoon: false,
   },
   {
     href: "/portal/activity",
@@ -48,7 +56,15 @@ export const portalNavItems: readonly PortalNavItem[] = [
     shortLabel: "Activity",
     icon: "activity",
     description: "Recent account and application events",
-    comingSoon: true,
+    comingSoon: false,
+  },
+  {
+    href: "/portal/notifications",
+    label: "Notifications",
+    shortLabel: "Notifications",
+    icon: "bell",
+    description: "Application status updates and alerts",
+    comingSoon: false,
   },
   {
     href: "/portal/settings",
@@ -56,7 +72,15 @@ export const portalNavItems: readonly PortalNavItem[] = [
     shortLabel: "Settings",
     icon: "settings",
     description: "Account access and preferences",
-    comingSoon: true,
+    comingSoon: false,
+  },
+  {
+    href: "/portal/support",
+    label: "Support",
+    shortLabel: "Support",
+    icon: "mail",
+    description: "Help with your account, documents, or applications",
+    comingSoon: false,
   },
 ];
 

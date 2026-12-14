@@ -5466,3 +5466,204 @@ Responsive real-browser check (headless Chrome CDP): 320/375/430/768/1024/1440 p
 - A follow-up documentation correction recording this push was committed and pushed; final remote HEAD was re-verified.
 - Working tree clean; no `.env.local`, credentials, migrations, RLS, Storage, API, or worker changes.
 - `MASTER_ROADMAP.md` is absent; no master roadmap file existed to update.
+
+---
+
+# Phase 3 — Task 20: Final Decision Closure, UI Implementation & Product Progress
+
+**Date/time:** 2026-12-15
+
+**Branch:** `main`
+
+**Status:** Decision closure and a real Customer Portal slice implemented; uncommitted per instruction. No Supabase credential or schema changes.
+
+## 1. Repository baseline
+
+- HEAD: `e6f12893257f369da6709ed42a2e6ebc8abf43fd`; `origin/main` same.
+- Working tree was clean before Task 20.
+- `MASTER_ROADMAP.md` did not exist; created from verified state.
+- No commit/push performed because Task 20 says not to commit/push without explicit authorization.
+
+## 2. Decisions closed for implementation
+
+- **D-07 staff authorization:** engineering baseline (RBAC, membership, assignment, application-specific grant, expiry/revocation, audit, server-side enforcement) recorded; implementation blocked by missing organization/member/assignment schema.
+- **D-08 storage:** private bucket, quarantine/clean separation, server-mediated signed access, opaque paths, no public paths, audit, deletion sync; vault not provisioned.
+- **D-09 taxonomy:** seven separate concepts (category, type, processing, scan, review, verification, retention).
+- **D-10 versioning:** immutable versions, SHA-256, duplicate flagging, unique versions, idempotency, active-version pointer.
+- **D-11 consistency:** transactional metadata, durable outbox, retries, reconciliation/orphan detection, verified completion.
+- **D-12 AI/OCR:** separate consent/purpose, minimum data, provider-neutral adapter, no pre-consent AI, AI output unverified, deferred.
+- **U-19R defaults:** PDF/JPEG/PNG only; PDF ≤ 50 pages; image ≤ 25 MP; ≤100 docs and ≤500 MB per customer as **configurable engineering defaults, not owner-approved quotas**. Approved 50/30 MB sizes unchanged.
+
+No owner approval was invented. Legal/business policy items remain open.
+
+## 3. Unresolved decision classification
+
+Created `docs/architecture/decision-classification.md` covering all remaining U-items, U-19R, and proposed P-items with classes A–F. No item currently blocks the shipped Customer Portal slice; backend/schema-dependent screens remain explicitly blocked.
+
+Owner-policy items still open include legal basis/DPA (U-33/U-08), legal-hold conflict, AI provider (U-02), external sites (U-01), hosting (U-03E), residency (U-25), pricing (U-15), backup guarantees, and production email.
+
+## 4. UI work implemented
+
+- **Account Settings** (`/portal/settings`): real email change (confirmation message) and password change via Supabase Auth when configured; validation, loading/error/success states; preview mode disables actions; deletion API explicitly marked not connected.
+- **Access & consent** (`/portal/access`): reads real `shop_access_grants` rows under RLS and revokes the customer's own active grant via `customer_revoke_access_grant` (confirm/cancel UI, success/error states). Migration `20261215140000_customer_grant_revoke.sql` local-applied and rollback RLS test passed; hosted apply pending CLI 403.
+- **Support** (`/portal/support`): honest guidance and links; no fake ticket/chat backend.
+- **Applications** (`/portal/applications`): real list/detail UI with status badges, expandable status history, loading/empty/error/preview states. Reads `applications` / `application_status_history` via RLS. A migration was prepared (`20261215120000_customer_applications.sql`) but **could not be applied to the hosted project** because the current CLI token returned 403; until applied, the page shows a safe load error rather than fake data.
+- **Navigation/routes:** centralized metadata and guarded authenticated routes added for access/support/applications; settings replaced placeholder with real page; mobile nav updated.
+- **Organization/staff schema foundation** (`20261215130000_organization_staff.sql`): organizations, shops, organization_members, customer_assignments, organization_invitations; staff identity helpers (`app.current_staff_member_id`, organization, role, org membership); select-only RLS for members/owner-admin. Local migration + rollback RLS test pass; **hosted apply pending CLI 403**. No staff UI built yet.
+- Staff dashboards were not faked because organization/member/assignment schema is absent.
+- New API clients read only existing/planned RLS-protected data; no document vault or credential changes.
+
+## 5. Tests and validation
+
+| Check | Result |
+|---|---|
+| Web tests | **176 passed / 26 files** |
+| Web typecheck | Pass |
+| Workspace lint | Pass |
+| Production build (Node 26.13.0) | Pass |
+| `pnpm check:links` | Pass — 66 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+
+Local SQL RLS tests (rollback): `customer_applications_rls.sql`, `organization_staff_rls.sql`, and `customer_access_grant_revoke_rls.sql` all **passed** against local PostgreSQL via `psql`; existing local migrations applied successfully. Hosted application of the three new migrations remains blocked by CLI 403.
+
+New tests: `AccessPage.test.tsx`, `SettingsPage.test.tsx`, `ApplicationsPage.test.tsx`, and updated PortalApp assertions. Responsive browser check for settings/access/support at 320/375/768/1440 px: no horizontal overflow, `main` present, one visible `h1`.
+
+## 6. Files created/modified
+
+- Created: `MASTER_ROADMAP.md`, `docs/architecture/final-decision-closure.md`, `docs/architecture/decision-classification.md`, `docs/audit/ui-implementation-tracker.md`, `apps/web/src/portal/pages/AccessPage.tsx`, `SettingsPage.tsx`, `SupportPage.tsx`, `ApplicationsPage.tsx`, their tests, `packages/shared/src/applications.ts`, `supabase/migrations/20261215120000_customer_applications.sql`, `supabase/migrations/20261215130000_organization_staff.sql`, `supabase/migrations/20261215140000_customer_grant_revoke.sql`, `supabase/tests/customer_applications_rls.sql`, `supabase/tests/organization_staff_rls.sql`, `supabase/tests/customer_access_grant_revoke_rls.sql`.
+- Modified: shared index, portal routing/navigation/api/types, PortalApp tests, routing docs, unresolved decisions register, README, answer.md.
+- No Storage/Auth config, `.env.local`, or credential changes. The applications migration is **not applied** remotely.
+
+## 7. Known limitations / remaining UI
+
+- Applications UI is implemented and the migration is local-tested, but both new migrations remain unapplied on hosted due CLI 403; hosted screens will error until applied. Customer approval, grant create/revoke, notifications, real activity history, account-deletion request API, document upload/download/vault, avatar remain blocked.
+- Staff Owner/Admin/Operator/Reviewer workspaces have schema foundation only; no staff auth/API/UI yet. Platform Admin remains out of MVP.
+- Live Supabase auth still not verified locally because `.env.local` is absent; development credential rotation is owner-deferred.
+- No WCAG certification/axe/Playwright run.
+
+## 8. Actual final Git state
+
+- Branch: `main`; HEAD remains `e6f12893257f369da6709ed42a2e6ebc8abf43fd` (Task 20 changes uncommitted).
+- `origin/main`: `e6f12893257f369da6709ed42a2e6ebc8abf43fd`.
+- Modified/untracked files listed in `git status`; no commit/push per Task 20 instruction.
+- No secrets or `.env.local` added.
+
+## 9. Exact next implementation task
+
+1. Restore CLI permission and apply `20261215120000_customer_applications.sql`, `20261215130000_organization_staff.sql`, and `20261215140000_customer_grant_revoke.sql` to the linked development project; verify all new RLS on hosted.
+2. Implement staff management/onboarding API on the new organization/member schema, then Owner/Admin dashboard shell.
+3. Implement Operator and Reviewer workspaces; customer approval/snapshot workflow. Document Vault and AI/OCR remain later phases.
+
+---
+
+## Task 20 — Continuation Update (hosted migrations + Staff read-only workspace)
+
+**Date:** 2026-12-15
+
+### Hosted migrations applied and verified
+After CLI login was completed with the FormPilot-owning account:
+
+- `20261215120000_customer_applications.sql` — applied
+- `20261215130000_organization_staff.sql` — applied
+- `20261215140000_customer_grant_revoke.sql` — applied
+
+Verified on hosted project:
+- Migration history shows all 11 migrations applied.
+- 20 public tables, RLS enabled on the 7 new tables; 13 public policies total.
+- New functions present: `customer_revoke_access_grant`, `current_staff_member_id`, `current_staff_organization_id`, `current_staff_role`, `is_current_org_member`.
+- Hosted rollback RLS tests passed for applications, organization/staff, and access-grant revocation; post-test counts 0 in new tables.
+
+### Staff workspace UI (read-only foundation)
+- Added `apps/web/src/staff/api.ts` — load active staff membership + organization, members, shops, assignments, invitations under RLS.
+- Added `apps/web/src/staff/StaffApp.tsx`: responsive staff shell with role-aware navigation, overview counts, members/invitations, assignment view, org settings read-only, application placeholder; no membership and error/retry states; sign-out.
+- `/app` and `/app/*` now render `StaffApp` behind the existing staff guard (instead of generic placeholder).
+- **Staff management RPCs** (`20261215150000_staff_management_rpcs.sql`): `staff_update_member_role`, `staff_remove_member`, `staff_update_organization` with owner/admin/last-owner/self guards. Local applied + `staff_management_rls.sql` pass; **hosted apply pending CLI 403**. Staff page now has role update/remove controls; Settings page saves organization name/slug.
+- **Invitation/assignment RPCs** (`20261215160000_staff_invitation_assignment_rpcs.sql`): create/revoke/accept invitation, create/remove assignment with owner/admin/role guards. Local applied + `staff_invitation_assignment_rls.sql` pass; hosted pending CLI 403. StaffApp has invitation form/token display/revoke and assignment add/remove forms.
+- **Staff application workflow** (`20261215170000_staff_application_workflow.sql`): staff read RLS for applications/history/reviews; `staff_create_application`, `staff_update_application`, `staff_submit_application_for_review`, `staff_record_application_review`; append-only `application_reviews`. Local applied + `staff_application_workflow_rls.sql` pass; hosted pending CLI 403. Staff Applications page now supports create/submit/review (internal approval separate from customer approval).
+- **Customer application approval** (`20261215180000_customer_application_approval.sql`): append-only `application_customer_approvals` + `customer_respond_application_approval` RPC; customer Approve / Request changes on `awaiting_customer_approval`; separate from internal review. Local applied + `customer_application_approval_rls.sql` pass; hosted pending CLI 403. Applications page records the decision and updates status/history. (Immutable application snapshot binding remains future work.)
+- **Account deletion request** (`20261215190000_customer_deletion_request_rpc.sql`): authenticated `customer_request_account_deletion()` wraps existing deletion lifecycle (idempotent active request, job/steps creation, immediate pending block, 7-day deadline). Local applied + `customer_deletion_request_rls.sql` pass; hosted pending. Settings page now has Request → Confirm deletion flow with honest backup limitations.
+- **Application field preparation/verification** (`20261215200000_application_fields.sql`): `application_fields` (field_key/value/source/verification), customer/staff select RLS, `staff_set_application_field`, `staff_delete_application_field`, `staff_verify_application_field` (assigned Reviewer only, awaiting review). Local applied + `application_fields_rls.sql` pass; hosted pending. StaffApp Applications panel supports field add/delete (Operator/Owner/Admin) and Verify/Reject (Reviewer).
+- **Customer activity history** (`20261215210000_customer_activity_view.sql`): `customer_activity` view (security_invoker) combining application status history, access grant grants/revocations, and profile versions; strictly own-customer + pending-deletion filtered. Local applied + `customer_activity_rls.sql` pass; hosted pending. `/portal/activity` now real page with loading/empty/error/preview states; nav comingSoon removed.
+- Tests: `StaffApp.test.tsx` (8 tests); `ApplicationsPage.test.tsx` (5 tests); `SettingsPage.test.tsx` (5 tests); `ActivityPage.test.tsx` (4 tests).
+
+### Updated validation
+| Check | Result |
+|---|---|
+| Web tests | **191 passed / 28 files** |
+| Web typecheck | Pass |
+| Shared typecheck | Pass |
+| Workspace lint | Pass |
+| Production build | Pass |
+| `pnpm check:links` | Pass — 66 files, 0 broken |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+| Local SQL RLS tests | 10/10 pass (rollback) |
+| Hosted SQL RLS tests | 3/3 pass (rollback); 7 new migrations hosted-pending |
+
+### Files added/updated this continuation
+- Added: `apps/web/src/staff/api.ts`, `apps/web/src/staff/StaffApp.tsx`, `apps/web/src/staff/StaffApp.test.tsx`, `supabase/migrations/20261215140000_customer_grant_revoke.sql`, `supabase/migrations/20261215150000_staff_management_rpcs.sql`, `supabase/migrations/20261215160000_staff_invitation_assignment_rpcs.sql`, `supabase/migrations/20261215170000_staff_application_workflow.sql`, `supabase/migrations/20261215180000_customer_application_approval.sql`, `supabase/migrations/20261215190000_customer_deletion_request_rpc.sql`, `supabase/migrations/20261215200000_application_fields.sql`, `supabase/migrations/20261215210000_customer_activity_view.sql`, `supabase/tests/customer_access_grant_revoke_rls.sql`, `supabase/tests/staff_management_rls.sql`, `supabase/tests/staff_invitation_assignment_rls.sql`, `supabase/tests/staff_application_workflow_rls.sql`, `supabase/tests/customer_application_approval_rls.sql`, `supabase/tests/customer_deletion_request_rls.sql`, `supabase/tests/application_fields_rls.sql`, `supabase/tests/customer_activity_rls.sql`.
+- Updated: `App.tsx`, access API/UI/tests, roadmap/tracker/decision docs, setup notes.
+
+### Remaining (honest)
+- Hosted apply of `20261215150000`–`20261215210000` migrations pending CLI login (403 recurred).
+- Application immutable snapshot binding for approval; Notifications; document upload/vault/avatar; Owner/Admin audit/security/retention settings remain pending.
+- No commit/push; Task 20 changes remain uncommitted.
+
+---
+
+## Task 20 — Continuation Update 3 (snapshots, notifications, audit/security, task queue)
+
+**Date:** 2026-12-15
+
+### Implemented slices
+- **Immutable application snapshots** (`20261215220000_application_snapshots.sql`): append-only `application_snapshots` (frozen title/destination/fields) created at reviewer internal approval; update/delete blocked by trigger; customer approval RPC now requires the latest snapshot and stores `snapshot_id` on `application_customer_approvals`; customer/staff select RLS. Local applied + `application_snapshot_rls.sql` pass; hosted pending.
+- **Customer notifications** (`20261215230000_customer_notifications.sql`): `customer_notifications` own-customer select RLS; trigger on `application_status_history` creates notifications for staff/system status changes; `customer_mark_notification_read` / `customer_mark_all_notifications_read` security-definer RPCs; no direct customer writes. `/portal/notifications` real page with loading/empty/error/read/read-all/preview states; header bell and Help & support now real links; nav item added. Local applied + `customer_notifications_rls.sql` pass; hosted pending.
+- **Owner/Admin audit & security/retention** (`20261215240000_organization_audit_security.sql`): immutable `organization_audit_events` (owner/admin-only read; trigger-written; update/delete blocked); `organization_settings` (owner/admin read) with `staff_update_organization_settings`; `staff_create_invitation` now enforces `invitations_enabled` and `invitation_max_expiry_days`; audit events recorded for member/invitation/assignment/org/application review/customer approval/settings changes. Local applied + `organization_audit_security_rls.sql` pass; hosted pending. Staff Settings UI now saves security settings and lists recent audit events; error mapping added.
+- **Staff workflow refinements**: derived application Task queue by role (missing fields, requested changes, rejected fields, ready-to-submit, unverified fields, internal review); invitation token acceptance form when authenticated account has no active membership; internal review history shown on application cards. Local tests added/updated.
+- Tests added: `application_snapshot_rls.sql`, `customer_notifications_rls.sql`, `organization_audit_security_rls.sql`, `NotificationsPage.test.tsx`; `PortalHeader.test.tsx`, `StaffApp.test.tsx`, `customer_application_approval_rls.sql` updated.
+
+### Updated validation
+| Check | Result |
+|---|---|
+| Web tests | **202 passed / 29 files** (run with `--maxWorkers=2` after one Worker OOM at default concurrency) |
+| Web typecheck | Pass |
+| Shared typecheck | Pass |
+| Workspace lint | Pass |
+| Production build | Pass |
+| `pnpm check:links` | Pass — 66 files, 0 broken |
+| `pnpm format:check` | Pass after formatting docs/Serena project file |
+| `git diff --check` | Pass |
+| Local SQL RLS tests | 16/16 pass (rollback) |
+| Hosted SQL RLS tests | 3/3 pass (rollback, earlier hosted apply); 10 newer migrations hosted-pending |
+
+### Files added/updated this continuation
+- Added: `supabase/migrations/20261215220000_application_snapshots.sql`, `supabase/migrations/20261215230000_customer_notifications.sql`, `supabase/migrations/20261215240000_organization_audit_security.sql`, `supabase/tests/application_snapshot_rls.sql`, `supabase/tests/customer_notifications_rls.sql`, `supabase/tests/organization_audit_security_rls.sql`, `apps/web/src/portal/pages/NotificationsPage.tsx`, `apps/web/src/portal/pages/NotificationsPage.test.tsx`.
+- Updated: `apps/web/src/portal/portal api/types/navigation/PortalApp/PortalHeader`, `apps/web/src/staff/api.ts`, `apps/web/src/staff/StaffApp.tsx`, `apps/web/src/staff/StaffApp.test.tsx`, `supabase/tests/customer_application_approval_rls.sql`, `MASTER_ROADMAP.md`, `docs/audit/ui-implementation-tracker.md`.
+
+### Remaining (honest)
+- Hosted apply of `20261215150000`–`20261215240000` (10 migrations) pending correct Supabase CLI account (`supabase projects list` still lacks FormPilot; 403 on login role).
+- Document upload/download/vault/avatar blocked by approved later-phase prerequisites; live browser auth still unverified (`.env.local` absent).
+- Untracked `.serena/` local Serena project config remains uncommitted; no commit/push for Task 20.
+
+---
+
+## Task 20 — Hosted migration completion (2026-12-15)
+
+Supabase CLI now resolves to the FormPilot-owning account; `supabase projects list` shows `FormPilot` (`rpxyaemdmcxwszulzhuw`, linked, ACTIVE_HEALTHY).
+
+- Dry-run target: `project FormPilot (rpxyaemdmcxwszulzhuw)`.
+- Applied all 10 remaining migrations successfully:
+  - `20261215150000_staff_management_rpcs.sql`
+  - `20261215160000_staff_invitation_assignment_rpcs.sql`
+  - `20261215170000_staff_application_workflow.sql`
+  - `20261215180000_customer_application_approval.sql`
+  - `20261215190000_customer_deletion_request_rpc.sql`
+  - `20261215200000_application_fields.sql`
+  - `20261215210000_customer_activity_view.sql`
+  - `20261215220000_application_snapshots.sql`
+  - `20261215230000_customer_notifications.sql`
+  - `20261215240000_organization_audit_security.sql`
+- `supabase migration list --remote`: all 21 local migrations match remote (0 pending).
+- Hosted read-only sanity query: 21 applied migrations, 27 public tables, 24 public policies; `applications`, `organization_members`, `organization_invitations`, `application_fields`, `application_snapshots`, `customer_notifications`, `organization_audit_events`, `organization_settings` all 0 rows.
+- Not yet run: hosted rollback SQL RLS suites for the newly applied 10 migrations (local 16/16 pass; earlier hosted 3/3 pass). No commit/push.

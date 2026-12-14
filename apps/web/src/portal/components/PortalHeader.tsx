@@ -134,15 +134,14 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            disabled
-            className="grid h-11 w-11 place-items-center rounded-xl text-slate-600 transition disabled:cursor-not-allowed"
-            aria-label="Notifications are not available in this UI shell"
-            title="Notifications will be available in a later task"
+          <Link
+            href="/portal/notifications"
+            className="grid h-11 w-11 place-items-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-950"
+            aria-label="Notifications"
+            title="Notifications"
           >
             <PortalIcon name="bell" className="h-5 w-5" />
-          </button>
+          </Link>
 
           <details ref={detailsRef} className="group relative">
             <summary
@@ -229,15 +228,14 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  disabled
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-600 disabled:cursor-not-allowed"
-                  title="Help and support will be added later"
+                <Link
+                  href="/portal/support"
+                  onClick={() => closeMenu(false)}
+                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
                 >
-                  <PortalIcon name="sparkles" className="h-4 w-4" />
+                  <PortalIcon name="sparkles" className="h-4 w-4 text-slate-600" />
                   Help &amp; support
-                </button>
+                </Link>
               </div>
             </div>
           </details>

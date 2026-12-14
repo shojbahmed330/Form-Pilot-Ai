@@ -1,0 +1,636 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabase } from "../lib/supabase";
+
+export class StaffDataError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StaffDataError";
+  }
+}
+
+export type StaffWorkspace = {
+  membershipId: string;
+  role: "owner" | "admin" | "operator" | "reviewer";
+  organization: {
+    id: string;
+    name: string;
+    slug: string | null;
+    status: string;
+  };
+  members: Array<{
+    id: string;
+    displayName: string | null;
+    role: string;
+    status: string;
+    createdAt: string;
+  }>;
+  shops: Array<{ id: string; name: string; status: string }>;
+  assignments: Array<{
+    id: string;
+    customerId: string;
+    memberId: string;
+    assignmentRole: string;
+    createdAt: string;
+  }>;
+  invitations: Array<{
+    id: string;
+    email: string;
+    role: string;
+    status: string;
+    expiresAt: string;
+    createdAt: string;
+  }>;
+  applications: Array<{
+    id: string;
+    customerId: string;
+    title: string;
+    destinationName: string;
+    status: string;
+    updatedAt: string;
+  }>;
+  applicationFields: Array<{
+    id: string;
+    applicationId: string;
+    fieldKey: string;
+    fieldValue: string;
+    verificationStatus: string;
+  }>;
+  applicationReviews: Array<{
+    id: string;
+    applicationId: string;
+    reviewerMemberId: string;
+    decision: string;
+    note: string | null;
+    createdAt: string;
+  }>;
+  organizationSettings: {
+    invitationsEnabled: boolean;
+    invitationMaxExpiryDays: number;
+    auditRetentionDays: number;
+    updatedAt: string | null;
+  };
+  auditEvents: Array<{
+    id: string;
+    action: string;
+    actorMemberId: string | null;
+    actorType: string;
+    targetType: string;
+    targetId: string | null;
+    metadata: Record<string, unknown>;
+    createdAt: string;
+  }>;
+};
+
+export async function setStaffApplicationField(
+  applicationId: string,
+  fieldKey: string,
+  fieldValue: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_set_application_field", {
+    p_application_id: applicationId,
+    p_field_key: fieldKey,
+    p_field_value: fieldValue,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
+export async function deleteStaffApplicationField(fieldId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_delete_application_field", {
+    p_field_id: fieldId,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
+export async function verifyStaffApplicationField(
+  fieldId: string,
+  status: "verified" | "rejected",
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_verify_application_field", {
+    p_field_id: fieldId,
+    p_status: status,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
+export async function loadStaffApplications(): Promise<StaffWorkspace["applications"]> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from("applications")
+    .select("id,customer_id,title,destination_name,status,updated_at")
+    .order("updated_at", { ascending: false });
+
+  if (error !== null) {
+    throw new StaffDataError("We could not load applications.");
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    customerId: row.customer_id,
+    title: row.title,
+    destinationName: row.destination_name,
+    status: row.status,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export async function createStaffApplication(
+  customerId: string,
+  title: string,
+  destinationName: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_create_application", {
+    p_customer_id: customerId,
+    p_title: title,
+    p_destination_name: destinationName,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
+export async function submitStaffApplicationForReview(applicationId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_submit_application_for_review", {
+    p_application_id: applicationId,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
+export async function recordStaffApplicationReview(
+  applicationId: string,
+  decision: "approved" | "changes_requested",
+  note: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_record_application_review", {
+    p_application_id: applicationId,
+    p_decision: decision,
+    p_note: note,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
+function requireClient(): SupabaseClient {
+  if (supabase === null) {
+    throw new StaffDataError("Supabase is not configured for this environment.");
+  }
+
+  return supabase;
+}
+
+export type StaffInvitationResult = {
+  invitationId: string;
+  email: string;
+  role: StaffWorkspace["role"];
+  expiresAt: string;
+  token: string;
+};
+
+export async function createStaffInvitation(
+  email: string,
+  role: StaffWorkspace["role"],
+  expiresDays = 7,
+): Promise<StaffInvitationResult> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("staff_create_invitation", {
+    p_email: email,
+    p_role: role,
+    p_expires_days: expiresDays,
+  });
+
+  if (error !== null || data === null) {
+    throw new StaffDataError(mapStaffRpcError(error?.message ?? ""));
+  }
+
+  const record = data as Record<string, unknown>;
+  return {
+    invitationId: String(record.invitation_id),
+    email: String(record.email),
+    role: record.role as StaffWorkspace["role"],
+    expiresAt: String(record.expires_at),
+    token: String(record.token),
+  };
+}
+
+export async function revokeStaffInvitation(invitationId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_revoke_invitation", {
+    p_invitation_id: invitationId,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function acceptStaffInvitation(token: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_accept_invitation", {
+    p_token: token,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function createStaffAssignment(
+  customerId: string,
+  memberId: string,
+  role: "operator" | "reviewer",
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_create_assignment", {
+    p_customer_id: customerId,
+    p_member_id: memberId,
+    p_assignment_role: role,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function removeStaffAssignment(assignmentId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_remove_assignment", {
+    p_assignment_id: assignmentId,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function updateStaffMemberRole(
+  memberId: string,
+  role: StaffWorkspace["role"],
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_update_member_role", {
+    p_member_id: memberId,
+    p_role: role,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function removeStaffMember(memberId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_remove_member", {
+    p_member_id: memberId,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function updateOrganization(name: string, slug: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_update_organization", {
+    p_name: name,
+    p_slug: slug,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function updateOrganizationSettings(
+  invitationsEnabled: boolean,
+  invitationMaxExpiryDays: number,
+  auditRetentionDays: number,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_update_organization_settings", {
+    p_invitations_enabled: invitationsEnabled,
+    p_invitation_max_expiry_days: invitationMaxExpiryDays,
+    p_audit_retention_days: auditRetentionDays,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+function mapStaffRpcError(message: string): string {
+  const normalized = message.toLowerCase();
+
+  if (normalized.includes("last_owner_protected")) {
+    return "The last active owner cannot be demoted or removed.";
+  }
+  if (normalized.includes("admin_cannot_manage_owner")) {
+    return "Admins cannot change or remove an Owner.";
+  }
+  if (normalized.includes("cannot_remove_self") || normalized.includes("cannot_demote_self")) {
+    return "You cannot remove or demote your own account.";
+  }
+  if (normalized.includes("invalid_staff_role")) {
+    return "That staff role is not valid.";
+  }
+  if (normalized.includes("organization_slug_invalid")) {
+    return "Use a lowercase slug with letters, numbers, and hyphens (2–63 characters).";
+  }
+  if (normalized.includes("organization_name_required")) {
+    return "Organization name is required.";
+  }
+  if (normalized.includes("staff_admin_required")) {
+    return "Only an Owner or Admin can manage this organization.";
+  }
+  if (normalized.includes("member_not_found") || normalized.includes("member_removed")) {
+    return "That staff member could not be updated.";
+  }
+  if (normalized.includes("invitation_email_invalid")) {
+    return "Enter a valid invitation email.";
+  }
+  if (normalized.includes("invitation_expiry_invalid")) {
+    return "Invitation expiry must be 1–30 days.";
+  }
+  if (normalized.includes("invitations_disabled")) {
+    return "Invitations are disabled in organization security settings.";
+  }
+  if (normalized.includes("invitation_expiry_exceeds_max")) {
+    return "Invitation expiry exceeds the organization maximum.";
+  }
+  if (normalized.includes("audit_retention_invalid")) {
+    return "Audit retention must be between 30 and 3650 days.";
+  }
+  if (normalized.includes("settings_values_required")) {
+    return "All security settings values are required.";
+  }
+  if (
+    normalized.includes("invitation_not_found") ||
+    normalized.includes("invitation_not_found_or_not_pending")
+  ) {
+    return "That invitation is no longer pending.";
+  }
+  if (normalized.includes("invitation_expired")) {
+    return "That invitation has expired.";
+  }
+  if (normalized.includes("invitation_email_mismatch")) {
+    return "This invitation belongs to a different email address.";
+  }
+  if (normalized.includes("staff_membership_exists")) {
+    return "This account already has an active or pending membership.";
+  }
+  if (normalized.includes("invalid_assignment_role")) {
+    return "Assignment role must be operator or reviewer.";
+  }
+  if (normalized.includes("assignment_role_mismatch")) {
+    return "The member's role must match the assignment role.";
+  }
+  if (normalized.includes("customer_not_found")) {
+    return "Customer ID was not found.";
+  }
+  if (normalized.includes("assignment_not_found")) {
+    return "That assignment no longer exists.";
+  }
+  if (normalized.includes("customer_not_assigned")) {
+    return "That customer is not assigned to your staff account.";
+  }
+  if (
+    normalized.includes("staff_role_not_permitted") ||
+    normalized.includes("reviewer_role_required")
+  ) {
+    return "Your staff role is not permitted to perform this action.";
+  }
+  if (normalized.includes("reviewer_not_assigned")) {
+    return "You are not assigned as Reviewer for this customer.";
+  }
+  if (normalized.includes("application_fields_required")) {
+    return "Title and destination are required.";
+  }
+  if (
+    normalized.includes("application_not_editable") ||
+    normalized.includes("application_not_submittable")
+  ) {
+    return "The application is not in an editable state.";
+  }
+  if (normalized.includes("application_not_awaiting_review")) {
+    return "This application is not awaiting internal review.";
+  }
+  if (normalized.includes("application_not_found")) {
+    return "Application was not found.";
+  }
+  if (normalized.includes("invalid_review_decision")) {
+    return "Review decision is not valid.";
+  }
+  if (normalized.includes("field_key_invalid")) {
+    return "Field key must start with a letter and use lowercase letters, numbers, and underscores (max 64).";
+  }
+  if (normalized.includes("field_value_required")) {
+    return "Field value is required.";
+  }
+  if (normalized.includes("field_not_found")) {
+    return "Field was not found.";
+  }
+  if (normalized.includes("application_not_in_organization")) {
+    return "Application does not belong to your organization.";
+  }
+  if (normalized.includes("invalid_verification_status")) {
+    return "Verification status is not valid.";
+  }
+
+  return "The staff operation could not be completed. Please try again.";
+}
+
+export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+
+  const membershipResult = await client
+    .from("organization_members")
+    .select("id,organization_id,role,display_name,status")
+    .eq("auth_user_id", userData.user.id)
+    .eq("status", "active")
+    .limit(1)
+    .maybeSingle();
+
+  if (membershipResult.error !== null) {
+    throw new StaffDataError("We could not verify your staff membership. Please try again.");
+  }
+
+  const membership = membershipResult.data;
+
+  if (membership === null) {
+    return null;
+  }
+
+  const organizationId = membership.organization_id;
+  const [
+    orgResult,
+    membersResult,
+    shopsResult,
+    assignmentsResult,
+    invitationsResult,
+    applicationsResult,
+    fieldsResult,
+    reviewsResult,
+    settingsResult,
+    auditResult,
+  ] = await Promise.all([
+    client
+      .from("organizations")
+      .select("id,name,slug,status")
+      .eq("id", organizationId)
+      .maybeSingle(),
+    client
+      .from("organization_members")
+      .select("id,display_name,role,status,created_at")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: true }),
+    client
+      .from("shops")
+      .select("id,name,status")
+      .eq("organization_id", organizationId)
+      .order("name", { ascending: true }),
+    client
+      .from("customer_assignments")
+      .select("id,customer_id,member_id,assignment_role,created_at")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: false }),
+    client
+      .from("organization_invitations")
+      .select("id,email,role,status,expires_at,created_at")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: false }),
+    client
+      .from("applications")
+      .select("id,customer_id,title,destination_name,status,updated_at")
+      .eq("tenant_id", organizationId)
+      .order("updated_at", { ascending: false }),
+    client
+      .from("application_fields")
+      .select("id,application_id,field_key,field_value,verification_status")
+      .order("field_key", { ascending: true }),
+    client
+      .from("application_reviews")
+      .select("id,application_id,reviewer_member_id,decision,note,created_at")
+      .order("created_at", { ascending: false }),
+    client
+      .from("organization_settings")
+      .select("invitations_enabled,invitation_max_expiry_days,audit_retention_days,updated_at")
+      .eq("organization_id", organizationId)
+      .maybeSingle(),
+    client
+      .from("organization_audit_events")
+      .select("id,action,actor_member_id,actor_type,target_type,target_id,metadata,created_at")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
+
+  if (
+    orgResult.error !== null ||
+    orgResult.data === null ||
+    membersResult.error !== null ||
+    shopsResult.error !== null ||
+    assignmentsResult.error !== null ||
+    invitationsResult.error !== null ||
+    applicationsResult.error !== null ||
+    fieldsResult.error !== null ||
+    reviewsResult.error !== null ||
+    settingsResult.error !== null ||
+    auditResult.error !== null
+  ) {
+    throw new StaffDataError("We could not load your organization workspace. Please try again.");
+  }
+
+  return {
+    membershipId: membership.id,
+    role: membership.role as StaffWorkspace["role"],
+    organization: {
+      id: orgResult.data.id,
+      name: orgResult.data.name,
+      slug: orgResult.data.slug ?? null,
+      status: orgResult.data.status,
+    },
+    members: (membersResult.data ?? []).map((member) => ({
+      id: member.id,
+      displayName: member.display_name ?? null,
+      role: member.role,
+      status: member.status,
+      createdAt: member.created_at,
+    })),
+    shops: (shopsResult.data ?? []).map((shop) => ({
+      id: shop.id,
+      name: shop.name,
+      status: shop.status,
+    })),
+    assignments: (assignmentsResult.data ?? []).map((assignment) => ({
+      id: assignment.id,
+      customerId: assignment.customer_id,
+      memberId: assignment.member_id,
+      assignmentRole: assignment.assignment_role,
+      createdAt: assignment.created_at,
+    })),
+    invitations: (invitationsResult.data ?? []).map((invitation) => ({
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role,
+      status: invitation.status,
+      expiresAt: invitation.expires_at,
+      createdAt: invitation.created_at,
+    })),
+    applications: (applicationsResult.data ?? []).map((application) => ({
+      id: application.id,
+      customerId: application.customer_id,
+      title: application.title,
+      destinationName: application.destination_name,
+      status: application.status,
+      updatedAt: application.updated_at,
+    })),
+    applicationFields: (fieldsResult.data ?? []).map((field) => ({
+      id: field.id,
+      applicationId: field.application_id,
+      fieldKey: field.field_key,
+      fieldValue: field.field_value,
+      verificationStatus: field.verification_status,
+    })),
+    applicationReviews: (reviewsResult.data ?? []).map((review) => ({
+      id: review.id,
+      applicationId: review.application_id,
+      reviewerMemberId: review.reviewer_member_id,
+      decision: review.decision,
+      note: review.note ?? null,
+      createdAt: review.created_at,
+    })),
+    organizationSettings:
+      settingsResult.data === null
+        ? {
+            invitationsEnabled: true,
+            invitationMaxExpiryDays: 30,
+            auditRetentionDays: 365,
+            updatedAt: null,
+          }
+        : {
+            invitationsEnabled: settingsResult.data.invitations_enabled,
+            invitationMaxExpiryDays: settingsResult.data.invitation_max_expiry_days,
+            auditRetentionDays: settingsResult.data.audit_retention_days,
+            updatedAt: settingsResult.data.updated_at,
+          },
+    auditEvents: (auditResult.data ?? []).map((event) => ({
+      id: event.id,
+      action: event.action,
+      actorMemberId: event.actor_member_id ?? null,
+      actorType: event.actor_type,
+      targetType: event.target_type,
+      targetId: event.target_id ?? null,
+      metadata:
+        typeof event.metadata === "object" && event.metadata !== null
+          ? (event.metadata as Record<string, unknown>)
+          : {},
+      createdAt: event.created_at,
+    })),
+  };
+}

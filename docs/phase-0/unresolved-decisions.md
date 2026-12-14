@@ -118,6 +118,15 @@ The product owner approved the following. The authoritative record, exact requir
 
 Engineering prerequisites still open after these approvals: D-07 staff authorization, D-08 storage architecture, D-09 vocabulary, D-10 versioning/concurrency, D-11 storage/database consistency, and D-12 AI/OCR (future). See `docs/architecture/customer-document-vault-readiness.md`.
 
+### 4.2 Task 20 classification — no status changes
+
+Task 20 classified every remaining U/P item into A–F and recorded engineering defaults for D-07–D-12/U-19R without converting any item to Approved. See:
+
+- `docs/architecture/decision-classification.md`
+- `docs/architecture/final-decision-closure.md`
+
+No unresolved item currently blocks the existing Customer Portal slice; screens with absent backend/schema remain explicitly blocked rather than simulated. Owner/legal policy items (legal basis, legal-hold conflict, AI provider, external sites, hosting, pricing, residency, backup guarantees) remain open for their future phases.
+
 ## 5. Deferred
 
 | Item | Status |

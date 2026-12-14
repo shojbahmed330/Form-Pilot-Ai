@@ -1,8 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import type {
+  AccessGrantRecord,
+  ApplicationStatusHistoryRecord,
+  CustomerActivityRecord,
+  CustomerApplicationRecord,
   CustomerDocumentRecord,
   CustomerDocumentsResult,
+  CustomerNotificationRecord,
   CustomerProfileRecord,
   PortalProfile,
   ProfileSaveResult,
@@ -185,6 +190,238 @@ export async function loadCustomerDocumentCount(): Promise<number> {
   }
 
   return count ?? 0;
+}
+
+export async function loadCustomerAccessGrants(): Promise<AccessGrantRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("shop_access_grants")
+    .select("id,purposes,status,granted_at,expires_at,revoked_at")
+    .order("granted_at", { ascending: false });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your access grants. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    id: record.id,
+    purposes: record.purposes ?? [],
+    status: record.status,
+    grantedAt: record.granted_at,
+    expiresAt: record.expires_at ?? null,
+    revokedAt: record.revoked_at ?? null,
+  }));
+}
+
+export type AccountDeletionRequestResult = {
+  created: boolean;
+  requestId: string;
+  deadlineAt: string;
+};
+
+export async function requestAccountDeletion(): Promise<AccountDeletionRequestResult> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("customer_request_account_deletion");
+
+  if (error !== null || data === null) {
+    throw new PortalDataError(
+      mapDataError(error ?? {}, "We could not start account deletion. Please try again."),
+    );
+  }
+
+  const record = data as Record<string, unknown>;
+  return {
+    created: Boolean(record.created),
+    requestId: String(record.request_id),
+    deadlineAt: String(record.deadline_at),
+  };
+}
+
+export async function revokeCustomerAccessGrant(grantId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("customer_revoke_access_grant", {
+    p_grant_id: grantId,
+  });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not revoke this access grant. Please try again."),
+    );
+  }
+}
+
+export async function loadCustomerActivity(): Promise<CustomerActivityRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("customer_activity")
+    .select("occurred_at,event_type,source_id,title,description")
+    .order("occurred_at", { ascending: false })
+    .limit(50);
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your activity history. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    occurredAt: record.occurred_at,
+    eventType: record.event_type,
+    sourceId: record.source_id ?? null,
+    title: record.title,
+    description: record.description ?? "",
+  }));
+}
+
+export async function loadCustomerNotifications(): Promise<CustomerNotificationRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("customer_notifications")
+    .select("id,kind,title,body,source_type,source_id,read_at,created_at")
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your notifications. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    id: record.id,
+    kind: record.kind,
+    title: record.title,
+    body: record.body ?? "",
+    sourceType: record.source_type ?? null,
+    sourceId: record.source_id ?? null,
+    readAt: record.read_at ?? null,
+    createdAt: record.created_at,
+  }));
+}
+
+export async function markCustomerNotificationRead(notificationId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("customer_mark_notification_read", {
+    p_notification_id: notificationId,
+  });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not update this notification. Please try again."),
+    );
+  }
+}
+
+export async function markAllCustomerNotificationsRead(): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("customer_mark_all_notifications_read");
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not update your notifications. Please try again."),
+    );
+  }
+}
+
+export async function loadCustomerApplications(): Promise<CustomerApplicationRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("applications")
+    .select("id,title,destination_name,status,created_at,updated_at,submitted_at")
+    .order("updated_at", { ascending: false });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your applications. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    id: record.id,
+    title: record.title,
+    destinationName: record.destination_name,
+    status: record.status,
+    createdAt: record.created_at,
+    updatedAt: record.updated_at,
+    submittedAt: record.submitted_at ?? null,
+  }));
+}
+
+export async function respondToApplicationApproval(
+  applicationId: string,
+  decision: "approved" | "changes_requested",
+  note: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("customer_respond_application_approval", {
+    p_application_id: applicationId,
+    p_decision: decision,
+    p_note: note,
+  });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not record your approval decision. Please try again."),
+    );
+  }
+}
+
+export async function loadApplicationStatusHistory(
+  applicationId: string,
+): Promise<ApplicationStatusHistoryRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("application_status_history")
+    .select("id,from_status,to_status,note,actor_type,created_at")
+    .eq("application_id", applicationId)
+    .order("created_at", { ascending: true });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load the application history. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    id: record.id,
+    fromStatus: record.from_status ?? null,
+    toStatus: record.to_status,
+    note: record.note ?? null,
+    actorType: record.actor_type,
+    createdAt: record.created_at,
+  }));
 }
 
 export async function loadPortalProfile(): Promise<PortalProfile> {

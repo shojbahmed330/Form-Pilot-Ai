@@ -188,4 +188,18 @@ describe("PortalHeader account menu", () => {
     );
     expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
   });
+
+  it("links notifications and support to real portal destinations", () => {
+    renderHeader({ user: userFor() });
+    openAccountMenu();
+
+    expect(screen.getByRole("link", { name: /^notifications$/i })).toHaveAttribute(
+      "href",
+      "/portal/notifications",
+    );
+    expect(screen.getByRole("link", { name: /help & support/i })).toHaveAttribute(
+      "href",
+      "/portal/support",
+    );
+  });
 });

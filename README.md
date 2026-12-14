@@ -66,7 +66,7 @@ Do not treat planning documents as evidence of runtime security testing.
 - `/portal` — customer portal workspace route; `/portal/login`, `/portal/register`, `/portal/forgot-password`, `/portal/reset-password` are public auth routes; other `/portal/*` routes are authenticated
 - `/health` — web shell health status
 
-See `docs/architecture/web-routing-auth-guards.md` for route metadata, guard behavior, role hints, and ErrorBoundary details, and `docs/architecture/web-accessibility-responsive.md` for accessibility and responsive contracts. Live Supabase auth connectivity remains pending local env/key rotation.
+See `docs/architecture/web-routing-auth-guards.md` for route metadata, guard behavior, role hints, and ErrorBoundary details, and `docs/architecture/web-accessibility-responsive.md` for accessibility and responsive contracts. `MASTER_ROADMAP.md` tracks verified product progress; `docs/audit/ui-implementation-tracker.md` tracks screen status. Live Supabase auth connectivity remains pending local env/key rotation.
 
 API (when running):
 

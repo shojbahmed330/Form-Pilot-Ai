@@ -14,7 +14,7 @@
 | `/health` | none | public | Static web shell health |
 | `/app` `/app/*` | staff | staff | Guarded placeholder; no staff workspace/data yet |
 | `/portal/login`, `/portal/register`, `/portal/forgot-password`, `/portal/reset-password` | auth | public | Lazy-loaded auth pages |
-| `/portal`, `/portal/overview`, `/portal/profile`, `/portal/documents`, `/portal/applications`, `/portal/activity`, `/portal/settings` | portal | authenticated | Lazy-loaded portal pages inside `PortalLayout` |
+| `/portal`, `/portal/overview`, `/portal/profile`, `/portal/documents`, `/portal/access`, `/portal/settings`, `/portal/support`, `/portal/applications`, `/portal/activity` | portal | authenticated | Lazy-loaded portal pages inside `PortalLayout` |
 | unknown `/portal/*` | portal | authenticated | Portal not-found inside the layout |
 | unknown global path | foundation | public | Global 404 component |
 

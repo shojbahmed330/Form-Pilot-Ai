@@ -127,6 +127,22 @@ export const APP_ROUTES: readonly AppRoute[] = [
     access: "authenticated",
     layout: "portal",
   },
+  {
+    id: "portal-access",
+    path: "/portal/access",
+    title: "Access & consent",
+    description: "Businesses and purposes authorized by the customer.",
+    access: "authenticated",
+    layout: "portal",
+  },
+  {
+    id: "portal-support",
+    path: "/portal/support",
+    title: "Support",
+    description: "Help with the customer account, documents, or applications.",
+    access: "authenticated",
+    layout: "portal",
+  },
 ] as const;
 
 export type RouteMatch = {

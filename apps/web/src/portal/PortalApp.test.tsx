@@ -124,22 +124,34 @@ describe("PortalApp", () => {
     expect(screen.getByRole("button", { name: /upload documents/i })).toBeDisabled();
   });
 
-  it("marks unfinished destinations as coming soon instead of faking data", async () => {
+  it("renders the real activity page with an honest preview state", async () => {
+    render(<PortalApp pathname="/portal/activity" />);
+
+    expect(await screen.findByRole("heading", { name: "Activity", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("Activity is not connected")).toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
+  });
+
+  it("renders the applications page with an honest preview state", async () => {
     render(<PortalApp pathname="/portal/applications" />);
 
     expect(
-      await screen.findByRole("heading", { name: "Applications", level: 1 }),
+      await screen.findByRole("heading", { name: "My Applications", level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText(/coming soon/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/intentionally a visual placeholder/i)).toBeInTheDocument();
-    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    expect(screen.getByText("Applications are not connected")).toBeInTheDocument();
+    expect(screen.queryByText(/intentionally a visual placeholder/i)).not.toBeInTheDocument();
   });
 
-  it("keeps unfinished destinations as explicit placeholders", async () => {
-    render(<PortalApp pathname="/portal/settings" />);
+  it("renders real account settings with authentication context", async () => {
+    render(
+      <AuthProvider>
+        <PortalApp pathname="/portal/settings" />
+      </AuthProvider>,
+    );
 
     expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText(/intentionally a visual placeholder/i)).toBeInTheDocument();
+    expect(screen.getByText(/preview only/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update email" })).toBeDisabled();
   });
 
   it("renders a not-found state for unknown portal routes", async () => {

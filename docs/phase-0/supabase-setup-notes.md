@@ -1,6 +1,6 @@
 # Supabase Local Setup Notes — Local Boundary
 
-**Status:** Local disposable Supabase stack is operational. The hosted `FormPilot` project (`rpxyaemdmcxwszulzhuw`) is linked, and the same 8 migrations are applied/verified there with RLS tests passing; hosted application env validation is pending the rotated publishable key. No production customer data exists. Managed backup deletion and restore behavior are **not verified**.
+**Status:** Local disposable Supabase stack is operational. The hosted `FormPilot` project (`rpxyaemdmcxwszulzhuw`) is linked, and all 11 repository migrations are applied/verified there with rollout RLS suites passing; hosted application env validation is pending the rotated publishable key. No production customer data exists. Managed backup deletion and restore behavior are **not verified**.
 
 **Verified local environment (2026-12-13):**
 
@@ -39,9 +39,9 @@ The current stack excludes optional Studio/imgproxy/realtime/edge-runtime/logfla
 
 - Project ref: `rpxyaemdmcxwszulzhuw` (`FormPilot`, Northeast Asia/Tokyo).
 - Linked via Supabase CLI; `supabase/.temp/` is git-ignored.
-- All 8 repository migrations applied to the hosted project; migration history verified.
-- 13 public tables with RLS enabled, 6 public policies, 4 avatar-storage policies, private `customer-avatars` bucket, 8 triggers, and 41 indexes verified.
-- Rollback-only RLS suites passed on the hosted project; 0 persisted rows/auth users.
+- All 11 repository migrations applied to the hosted project; migration history verified.
+- 20 public tables with RLS enabled, 13 public policies, 4 avatar-storage policies, private `customer-avatars` bucket, indexes/triggers/functions verified.
+- Rollback-only RLS suites (customer portal, identity/profile, deletion, applications, organization/staff, access-grant revoke) passed on local and hosted projects; 0 persisted rows/auth users.
 - Frontend config must use only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in a local, ignored `.env.local`. Never put a service-role/secret key in `VITE_` or in Git.
 - Publishable/anon key configuration is pending owner rotation of the previously exposed legacy key.
 - Full audit: `docs/audit/phase-3-task-17-supabase-database-audit.md`.

@@ -34,6 +34,24 @@ const ResetPasswordPage = lazy(() =>
     default: module.ResetPasswordPage,
   })),
 );
+const AccessPage = lazy(() =>
+  import("./pages/AccessPage").then((module) => ({ default: module.AccessPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
+);
+const SupportPage = lazy(() =>
+  import("./pages/SupportPage").then((module) => ({ default: module.SupportPage })),
+);
+const ApplicationsPage = lazy(() =>
+  import("./pages/ApplicationsPage").then((module) => ({ default: module.ApplicationsPage })),
+);
+const ActivityPage = lazy(() =>
+  import("./pages/ActivityPage").then((module) => ({ default: module.ActivityPage })),
+);
+const NotificationsPage = lazy(() =>
+  import("./pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })),
+);
 
 function PortalRouteFallback() {
   return (
@@ -86,6 +104,12 @@ export function PortalApp({ pathname }: PortalAppProps) {
   const isOverview = normalized === "/portal" || normalized === "/portal/overview";
   const isProfile = normalized === "/portal/profile";
   const isDocuments = normalized === "/portal/documents";
+  const isAccess = normalized === "/portal/access";
+  const isSettings = normalized === "/portal/settings";
+  const isSupport = normalized === "/portal/support";
+  const isApplications = normalized === "/portal/applications";
+  const isActivity = normalized === "/portal/activity";
+  const isNotifications = normalized === "/portal/notifications";
   const isKnownDestination =
     isOverview || portalNavItems.some((candidate) => candidate.href === normalized);
 
@@ -98,6 +122,18 @@ export function PortalApp({ pathname }: PortalAppProps) {
           <ProfilePage />
         ) : isDocuments ? (
           <DocumentsPage />
+        ) : isAccess ? (
+          <AccessPage />
+        ) : isSettings ? (
+          <SettingsPage />
+        ) : isSupport ? (
+          <SupportPage />
+        ) : isApplications ? (
+          <ApplicationsPage />
+        ) : isActivity ? (
+          <ActivityPage />
+        ) : isNotifications ? (
+          <NotificationsPage />
         ) : isKnownDestination ? (
           <ComingSoonPage title={item.label} description={item.description} icon={item.icon} />
         ) : (

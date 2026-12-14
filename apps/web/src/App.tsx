@@ -5,6 +5,7 @@ import { NotFoundPage } from "./routing/NotFoundPage";
 import { matchRoute } from "./routing/routes";
 import { useRouteFocus, useRouteMetadata } from "./routing/useRouteMetadata";
 import { PortalApp } from "./portal/PortalApp";
+import { StaffApp } from "./staff/StaffApp";
 
 const foundationItems = [
   { label: "Web shell", value: "Ready", state: "ready" },
@@ -16,35 +17,6 @@ const foundationItems = [
 type AppProps = {
   pathname?: string;
 };
-
-function PlaceholderPage({
-  eyebrow,
-  title,
-  description,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="min-h-screen bg-canvas text-ink">
-      <main
-        id="app-main"
-        tabIndex={-1}
-        className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-5 py-12 outline-none sm:px-8"
-      >
-        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-accent">{eyebrow}</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">{description}</p>
-        <p className="mt-6">
-          <a className="font-semibold underline underline-offset-4" href="/">
-            Return to foundation status
-          </a>
-        </p>
-      </main>
-    </div>
-  );
-}
 
 function HealthPage() {
   return (
@@ -176,11 +148,7 @@ export default function App({ pathname }: AppProps = {}) {
   if (route.layout === "staff") {
     return (
       <ProtectedRoute returnTo={currentPathname} access="staff" allowedRoles={route.staffRoles}>
-        <PlaceholderPage
-          eyebrow="Staff route"
-          title="Staff application placeholder"
-          description="This route is reserved for the authorized staff application. Staff authentication and role-based workspace screens are not implemented yet; no customer data is rendered here."
-        />
+        <StaffApp pathname={currentPathname} />
       </ProtectedRoute>
     );
   }
