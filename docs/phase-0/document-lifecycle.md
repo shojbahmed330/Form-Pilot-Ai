@@ -3,7 +3,7 @@
 **Status:** Proposed; Gate 5A document contracts implemented locally
 **Version:** 1.1
 **Last updated:** 2026-12-13
-**Related:** ADR-006, `consent-and-privacy.md`, `threat-model.md`
+**Related:** ADR-006, `consent-and-privacy.md`, `threat-model.md`, [`../architecture/customer-document-vault-metadata.md`](../architecture/customer-document-vault-metadata.md)
 **Implementation state:** Domain contracts implemented locally; customer avatar bucket and signed-URL authorization service exist for the WIP portal. Customer Document Vault storage, scanning, retention jobs, and database persistence are not implemented.
 
 ---
