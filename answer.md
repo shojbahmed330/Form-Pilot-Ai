@@ -5389,3 +5389,75 @@ Web suite: **21 files / 159 tests**, all passing.
 - A follow-up documentation correction recording this push was then committed and pushed; final remote HEAD was re-verified.
 - Working tree clean; no secrets or `.env.local` were committed.
 - No Supabase migrations, RLS, Storage, API, or worker changes were made in Task 18.
+
+---
+
+# Phase 3 — Task 19 A5: Accessibility & Responsive Foundation Execution Report
+
+**Date/time:** 2026-12-15
+
+**Branch:** `main`
+
+**Status:** A5 implementation complete and validated. Not a full WCAG audit. No Supabase changes or credential handling.
+
+## 1. Preflight
+
+- Baseline: `ed772684b592caabc66e9503e71eaa4b12e03bd4`; branch `main`; local and remote synchronized; clean working tree.
+- `MASTER_ROADMAP.md` is not present in the repository; Task 18 architecture/report and Phase 3 docs were used.
+- `.env.local` and Supabase credentials were not inspected, modified, or printed.
+
+## 2. Implemented
+
+- Global CSS: `scroll-padding-top` for sticky header, `overflow-wrap: break-word`; existing focus-visible and `prefers-reduced-motion` retained.
+- Contrast: light-surface `text-slate-400` replaced with `text-slate-600`; dark hero secondary text uses `text-slate-300`; placeholders/arrow icons improved.
+- Touch targets: interactive buttons/links/controls raised to `min-h-11` (44px) where previously 36–40px; `Button` gains `touch-manipulation`, keeps default `type="button"` and `aria-busy`.
+- AuthShell: added skip link to `#app-main` and mobile accessible `h1`; desktop marketing `h1` remains at `lg+`.
+- `PortalCard`: titled sections now `aria-labelledby` their heading; untitled cards omit the label.
+- `TextField`/`SelectField`: added `aria-errormessage` for errors while retaining unique hint/error IDs and `aria-invalid` only on error.
+- Header/sidebar/drawer: 44px icon controls, viewport-constrained account dropdown; existing `<details>` menu and drawer focus trap/Escape/restore/inert behavior retained.
+- No duplicate system, no new unused primitives; missing Textarea/Checkbox/Radio/shared Dialog/Badge/FormField have no callers and are documented for future screens.
+- No tables currently exist; responsive table strategy documented (scroll container or stacked cards).
+
+## 3. Components/pages updated
+
+- `Button`, `TextField`, `SelectField`, `PortalCard`, `PortalHeader`, `PortalSidebar`, `PortalLayout`, `AuthShell`.
+- Contrast/target updates across Overview, Profile, Documents, Coming Soon, auth pages, Forbidden/NotFound/Session/Error states, ActivityFeed, ProfileForm/ProfileField/Completion, Document cards/empty/upload preview, QuickAction, StatCard.
+- Test setup: lazy-route async timeout and jsdom scrollTo stub.
+
+## 4. Tests added
+
+- `AuthShell.test.tsx` — skip link, main target, mobile h1, heading levels.
+- `PortalCard.test.tsx` — labelled titled section and untitled-card behavior.
+- Existing `TextField`/`SelectField` tests extended for `aria-errormessage`.
+- Web suite now **23 files / 162 tests**.
+
+## 5. Validation results
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web test:run` | Pass — 23 files, 162 tests |
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm build` (Node 26.13.0) | Pass |
+| `pnpm check:links` | Pass — 62 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+
+Responsive real-browser check (headless Chrome CDP): 320/375/430/768/1024/1440 px across 9 routes (54 samples) — no horizontal overflow, `main` present, one visible `h1` per route. The 320 batch was re-run after cold dev compile; all passed. No automated axe/Lighthouse/WCAG certification is claimed.
+
+## 6. Files changed
+
+- Modified: `apps/web/src/styles.css`, `test/setup.ts`, `App`/auth/routing/portal components and pages listed in the report, `README.md`, `answer.md`.
+- Added: `docs/architecture/web-accessibility-responsive.md`, `docs/audit/phase-3-task-19-a5-accessibility-responsive-report.md`, `apps/web/src/auth/AuthShell.test.tsx`, `apps/web/src/portal/components/PortalCard.test.tsx`.
+- No Supabase migrations, RLS, Storage, API, worker, `.env.local`, or credential changes.
+
+## 7. Known limitations
+
+- No full WCAG audit, axe/Pa11y scan, screen-reader manual pass, or Playwright visual regression.
+- Live Supabase auth remains blocked pending owner key rotation and `.env.local` configuration.
+- No staff/Platform Admin screens or tables exist yet.
+- Additional form/dialog/badge primitives intentionally not created until a caller exists.
+
+## 8. Final Git state
+
+Recorded after commit/push in the push-confirmation addendum below.
