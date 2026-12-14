@@ -2,9 +2,11 @@
 
 **Status:** Decision-support documentation. No decision is approved by this document.
 **Date:** 2026-12-14
-**Task:** Phase 3 — Task 12
-**Verified remote HEAD:** `0b8bfe0cf70a732c59ff250584839571e710c050`
-**Related:** [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md), [`../phase-0/document-lifecycle.md`](../phase-0/document-lifecycle.md), [`../phase-0/unresolved-decisions.md`](../phase-0/unresolved-decisions.md)
+**Task:** Phase 3 — Task 12; updated by Task 13
+**Verified remote HEAD at Task 13 start:** `892e8f0eabe94c61a77553004447e6bda418a248`
+**Related:** [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md), [`customer-document-vault-decision-proposals.md`](customer-document-vault-decision-proposals.md), [`customer-document-vault-security-model.md`](customer-document-vault-security-model.md), [`customer-document-vault-product-requirements.md`](customer-document-vault-product-requirements.md), [`../phase-0/document-lifecycle.md`](../phase-0/document-lifecycle.md), [`../phase-0/unresolved-decisions.md`](../phase-0/unresolved-decisions.md)
+
+> **Task 13 update:** detailed decision proposals, security model, and customer/staff product requirements have been prepared. The readiness status below is unchanged: no decision is approved and implementation remains blocked. See section 8.
 
 > Recommendations below are architectural input, not approvals. U-07, U-19, U-26, U-28, and U-29 remain Unresolved. Implementation must remain gated until the responsible humans record decisions.
 
@@ -192,3 +194,22 @@ The Task 11 report was accurate as a **point-in-time pre-commit working-tree rep
 ## 7. Recommendation
 
 Do not implement the Document Vault yet. First obtain explicit human decisions and complete Gates 0–3. The smallest safe next step is an ownership/status/category decision workshop followed by prerequisite tenant/staff/legal-hold/audit schema planning.
+
+---
+
+## 8. Task 13 resolution status
+
+Task 13 prepared decision-ready recommendations but did **not** approve any unresolved decision.
+
+| Decision | Task 13 recommendation | Status | Approval owner | Detailed proposal |
+|---|---|---|---|---|
+| Ownership | Customer-global vault + tenant/shop/application contexts | Proposed; not approved | Architecture + Product + Security | `customer-document-vault-decision-proposals.md` D-01 |
+| U-07 | Tiered retention/legal hold; no active auto-delete in MVP; 7-day customer deletion; backups documented | Unresolved | Legal + Product | D-02 |
+| U-19 | PDF/JPEG/PNG, 20 MB/file, 100 docs/customer, 50 pages, 25 MP | Unresolved | Security + Product | D-03 |
+| U-26 | Self-hosted ClamAV MVP; managed scanner upgrade | Unresolved | Security | D-04 |
+| U-28 | Own-customer self-upload with scan + review | Unresolved | Product | D-05 |
+| U-29 | Append-only audit + SHA-256 hash chain MVP; WORM later | Unresolved | Security + Legal | D-06 |
+| Staff authorization | Tenant + assignment + purpose grant + document context | Proposed; not approved | Security + Architecture | D-07 |
+| Storage | Private bucket; API-issued upload; API-mediated short-lived download | Proposed; not approved | Security + Architecture | D-08 |
+
+All implementation gates remain blocked. The decision proposal contains the exact owner approval questions.

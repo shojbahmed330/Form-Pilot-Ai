@@ -107,6 +107,20 @@
 | U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
 | U-33 | Service agreement template/versioning and document-storage legal basis | Contract vs consent; legal sufficiency | Contract for service; document storage contract or separate consent | Phase 2–5 | Legal |
 
+### 4.1 Task 13 decision proposals — status remains Unresolved
+
+The following recommendations were prepared in Task 13. They do **not** change any status to Approved.
+
+| ID | Task 13 recommendation | Approval owner | Proposal |
+|---|---|---|---|
+| U-07 | Tiered retention/legal hold; no automatic active-document deletion in MVP; seven-day customer-deletion target; backup limitations documented | Legal + product | `docs/architecture/customer-document-vault-decision-proposals.md` D-02 |
+| U-19 | PDF/JPEG/PNG; 20 MB/file; 100 docs/customer; 50 PDF pages; 25 MP image limit; magic-byte validation | Security + product | D-03 |
+| U-26 | Self-hosted ClamAV in isolated worker for MVP; managed-scanner upgrade path; quarantine on outage | Security | D-04 |
+| U-28 | Allow authenticated own-customer upload, always unverified until scan and staff review | Product | D-05 |
+| U-29 | Append-only audit + SHA-256 hash chain in MVP; WORM later; do not claim tamper-proof | Security + legal | D-06 |
+
+Exact approval questions are in the decision proposal. No recommendation is an approval.
+
 ## 5. Deferred
 
 | Item | Status |
