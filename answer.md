@@ -5184,3 +5184,119 @@ Unused-but-retained code: `ConfigNotice`, `Spinner`, `SelectField` (tested but u
 ## 10. Scope confirmation
 
 A2 and all later roadmap tasks were not started. This task is limited to A1 component defects, copy consistency, primitive contracts, and tests. Do not start Task 17.
+
+---
+
+# Phase 3 — Task 17: Supabase Connection, Database Audit & Migration Readiness Execution Report
+
+**Date/time:** 2026-12-14
+
+**Branch:** `main`
+
+**Status:** Hosted project linked; 8 existing migrations applied and verified; rollback-only RLS suites passed. Application env/connection validation remains blocked pending rotated publishable key configuration.
+
+## 1. Starting repository state
+
+- Working directory: `H:\Form-Pilot-Ai`.
+- Branch: `main`; HEAD and `origin/main`: `36d5c7bc656b109c61150ca42cf0a5286f070c8b`.
+- Working tree clean; no prior changes lost.
+- `MASTER_ROADMAP.md` does not exist in the repository; implementation/audit docs were used.
+- Supabase CLI `3.6.0`; Docker `29.10.1`; local stack available.
+
+## 2. Secure connection
+
+- Initial CLI account could not see `rpxyaemdmcxwszulzhuw`; logged out and relinked under the owning account.
+- First `supabase link` attempts returned 403 due to scoped-token permissions. After using a suitable token, link succeeded.
+- `supabase/.temp/project-ref` = `rpxyaemdmcxwszulzhuw`; `FormPilot` visible in linked project list.
+- `supabase/.temp/` remains git-ignored; no credentials were written to tracked files.
+
+### Security incident
+
+During API key inspection, the CLI displayed a legacy `service_role` key. It was treated as compromised, never used, and the owner was instructed to rotate the JWT secret/legacy keys immediately. No key value is recorded in this report or in any repository file. Rotation status was not independently verified because using the exposed key for verification is forbidden. `.env.local` remains absent, so no browser Supabase configuration exists yet.
+
+## 3. Read-only remote audit (before migration)
+
+- Public application tables: **none**.
+- Auth users: **0**.
+- Storage buckets: **none**.
+- Application RLS policies: **none**.
+- Public functions: only Supabase default `rls_auto_enable`.
+- Extensions: `pg_stat_statements`, `pgcrypto`, `plpgsql`, `supabase_vault`, `uuid-ossp`.
+- Remote migration history: **empty** — 0 of 8 repository migrations applied.
+- No data reconciliation or destructive baseline was required.
+
+## 4. Migration plan and safety classification
+
+The 8 repository migrations were already validated locally and ordered. They are additive schema/function/RLS/storage changes:
+
+- **A/C/D/E:** identity/profile tables, grants/links, deletion lifecycle objects, auth identity links, customer portal RPC/trigger, private avatar bucket and policies.
+- **B (function replacement only):** deletion claim-job fix and finalize guard (`create or replace function`).
+- **G (destructive):** none proposed or applied.
+- `delete from public...` statements found in migration files are inside deletion functions, not executed at migration time.
+- Deferred features (Document Vault, D-07/D-08/D-09/U-19R, legal basis, legal-hold conflict, audit anchoring) were not implemented.
+
+## 5. Applied migrations
+
+- **Created:** none — the 8 existing repository migrations were complete.
+- **Applied remotely:** all 8 via `supabase db push --remote --yes`, after a remote dry run listed exactly those 8.
+- **Not used:** `--include-all`, `db reset`, truncate, or destructive commands.
+
+## 6. Remote verification after migration
+
+- Migration history: all 8 local timestamps matched applied remote rows.
+- 13 public tables; RLS enabled on all.
+- 6 public policies; 4 storage policies on `storage.objects` for `customer-avatars`.
+- Private `customer-avatars` bucket (5 MiB limit).
+- 6 `app` functions, 22 `public` functions, 8 triggers (including auth user onboarding), 41 public indexes.
+- `customer_document_objects` remains metadata-only (`id`, `customer_id`, `bucket`, `object_path`, `created_at`).
+- Post-migration resource counts: 0 rows in application tables, 0 auth users.
+
+## 7. RLS and security validation
+
+| Suite | Result |
+|---|---|
+| `customer_portal_rls.sql` | Pass (exit 0), rollback |
+| `customer_identity_profile_rls.sql` | Pass (exit 0), rollback |
+| `customer_deletion_lifecycle_rls.sql` | Pass (exit 0), rollback |
+
+Post-test counts confirmed zero persisted rows. These tests cover the existing identity/profile/deletion slice only; they do not validate unapproved vault/staff-per-application flows.
+
+## 8. Application connection validation
+
+- `apps/web/src/lib/supabase.ts` uses only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; no service-role key is referenced client-side.
+- `.env.local` is absent; Vite env loading and real Auth connectivity were **not** runtime-validated.
+- Blocked pending owner rotation and local configuration of the new publishable/anon key.
+
+## 9. Tests and checks
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web test:run` | Pass — 18 files, 141 tests |
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm build` (Node 26.13.0) | Pass — Vite production build |
+| `pnpm check:links` | Pass — 58 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+| Remote migration history | 8/8 applied |
+| Remote RLS suites | 3/3 pass (rollback) |
+| App env/auth connectivity | Not performed — `.env.local` absent pending key rotation |
+
+No application code changed; web tests were rerun to confirm no regression.
+
+## 10. Files created/modified
+
+- Created: `docs/audit/phase-3-task-17-supabase-database-audit.md`.
+- Modified: `docs/phase-0/supabase-setup-notes.md`, `docs/phase-0/database-erd.md`, `README.md`, `answer.md`.
+- No migration SQL was changed; no application code was changed.
+- No Supabase migrations directory files added/removed.
+
+## 11. Blockers and next task
+
+- Rotate the exposed legacy JWT/API keys; configure `.env.local` with the new publishable key only.
+- D-07/D-08/D-09/U-19R/legal/audit-anchor decisions remain unresolved.
+- Next recommended task: owner completes rotation + env config; then run app connection/auth smoke validation and begin A2 (routing/guards/ErrorBoundary) or the next approved roadmap item. Do not start Document Vault.
+
+## 12. Final Git state
+
+(Recorded after commit/push below.)

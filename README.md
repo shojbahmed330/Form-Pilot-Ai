@@ -18,7 +18,7 @@ FormPilot AI is **not an AI form builder**. It does not create target forms or f
 - A worker foundation with separate AI/Browser entrypoints, explicit health-only runtime mode, mock identity/queue/claim boundaries, EdDSA job-token verification, authorization-version and authenticated-context binding, paired approval checks, revocation/replay interfaces, health, logging, and lifecycle handling.
 - A queue contract foundation with typed API producer and worker consumer boundaries, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, and a clearly identified test-only in-memory adapter.
 - Gate 5A customer-domain contracts for permanent Customer ID, versioned Master Profile, reusable Document Vault metadata, multi-shop access grants, application-scoped QR upload sessions, and document reuse/missing-requirement matching.
-- Local SQL migrations for the customer identity/profile slice and customer account deletion lifecycle, verified against a disposable local Supabase/PostgreSQL stack with RLS test plans and synthetic Storage/Auth data. Hosted Supabase is **not** used or verified.
+- SQL migrations for the customer identity/profile slice, customer account deletion lifecycle, and customer portal, verified locally and applied to the linked Supabase development project `rpxyaemdmcxwszulzhuw` on 2026-12-14 with RLS test plans and synthetic rollback tests. See `docs/audit/phase-3-task-17-supabase-database-audit.md`.
 - A local deletion runner with idempotent requests, lease-based durable jobs, a PostgREST-backed deletion store, Storage/Auth/database adapters, seven-day deadline tracking, restore replay, and per-customer key destruction. Managed backup deletion remains **not guaranteed**.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
@@ -135,7 +135,7 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 - The Gate 2 API requires `NODE_ENV`, `HOST`, `PORT`, and `LOG_LEVEL`; startup fails if any is missing, empty, or invalid.
 - Gate 3 workers use `WORKER_ID`, `WORKER_POOL`, `WORKER_INSTANCE_ID`, `WORKER_CONCURRENCY`, `WORKER_HEALTH_HOST`, `WORKER_HEALTH_PORT`, `WORKER_JOB_TIMEOUT_MS`, `WORKER_TEMP_ROOT`, and `LOG_LEVEL`.
 - Worker env parsing uses a strict allowlist of worker configuration and documented harmless runtime variables. It rejects unrecognized variables and common credential/connection patterns, and removes rejected values from the provided environment object before application modules are dynamically loaded. This is not operating-system-level process isolation; deployment must not inject credentials the worker does not need.
-- Local Supabase may be used for disposable testing; no hosted Supabase, production AI provider, production queue, or external-service connection is configured.
+- A hosted Supabase development project is linked for the applied identity/profile/deletion/portal migrations; no production AI provider, production queue, or external-service connection is configured.
 - Browser-safe Supabase configuration uses only `VITE_SUPABASE_URL` and the public `VITE_SUPABASE_ANON_KEY`; service-role keys must never be exposed.
 
 ## Safety principles
@@ -145,8 +145,8 @@ CI uses Node `26.13.0`, pnpm `12.27.0`, and the frozen lockfile.
 - Treat AI output and uploaded documents as untrusted input.
 - Require purpose-specific customer consent and final customer approval of the exact application snapshot before any external submission.
 - Keep privileged Supabase operations on a trusted server, never in the browser.
-- Do not run migrations against hosted Supabase until they have passed disposable runtime validation and the exact target is approved.
+- Do not run migrations against hosted Supabase until they have passed disposable runtime validation and the exact target/migration is approved. Task 17 applied the 8 existing validated migrations with owner authorization and verified them.
 
 ## Validation status
 
-Workspace verification, lint, typecheck, tests, production build, worker `dist` inspection, environment checks, secret/bundle checks, format check, dependency audit, and `git diff --check` are run locally with Node `26.13.0` and pnpm `12.27.0`. Local Supabase migrations, RLS tests, Auth/Storage integration, and the deletion lifecycle were also exercised on a disposable local stack. Hosted Supabase, production deployment, real external-site submission, AI runtime, and browser automation remain unverified or unimplemented. Durable shared replay/revocation providers, runtime job execution beyond the dedicated deletion runtime, multi-process/restart durability, and Docker image builds remain unverified. Playwright is deferred.
+Workspace verification, lint, typecheck, tests, production build, worker `dist` inspection, environment checks, secret/bundle checks, format check, dependency audit, and `git diff --check` are run locally with Node `26.13.0` and pnpm `12.27.0`. Local Supabase migrations, RLS tests, Auth/Storage integration, and the deletion lifecycle were also exercised on a disposable local stack. The hosted development project has the same 8 migrations applied and rollback-only RLS suites verified; hosted frontend env/auth connectivity is pending rotated-key configuration. Production deployment, real external-site submission, AI runtime, and browser automation remain unverified or unimplemented. Durable shared replay/revocation providers, runtime job execution beyond the dedicated deletion runtime, multi-process/restart durability, and Docker image builds remain unverified. Playwright is deferred.

@@ -1,6 +1,6 @@
 # Supabase Local Setup Notes — Local Boundary
 
-**Status:** Local disposable Supabase stack is operational. Five migrations applied successfully, both RLS test plans passed, and real Storage/Auth/deletion integration tests passed. No hosted Supabase project, cloud connection, production credential, or production data exists. Managed backup deletion and restore behavior are **not verified**.
+**Status:** Local disposable Supabase stack is operational. The hosted `FormPilot` project (`rpxyaemdmcxwszulzhuw`) is linked, and the same 8 migrations are applied/verified there with RLS tests passing; hosted application env validation is pending the rotated publishable key. No production customer data exists. Managed backup deletion and restore behavior are **not verified**.
 
 **Verified local environment (2026-12-13):**
 
@@ -30,10 +30,21 @@ The current stack excludes optional Studio/imgproxy/realtime/edge-runtime/logfla
 
 ## What is intentionally absent
 
-- No hosted project reference or cloud credentials.
-- No production customer data or credentials.
+- No production customer data or service-role credentials in the repository.
 - No managed backup deletion or restore verification.
 - No deployed worker runtime.
+- No Document Vault bucket/schema (blocked by D-07/D-08/D-09/U-19R/legal decisions).
+
+## Hosted project (2026-12-14)
+
+- Project ref: `rpxyaemdmcxwszulzhuw` (`FormPilot`, Northeast Asia/Tokyo).
+- Linked via Supabase CLI; `supabase/.temp/` is git-ignored.
+- All 8 repository migrations applied to the hosted project; migration history verified.
+- 13 public tables with RLS enabled, 6 public policies, 4 avatar-storage policies, private `customer-avatars` bucket, 8 triggers, and 41 indexes verified.
+- Rollback-only RLS suites passed on the hosted project; 0 persisted rows/auth users.
+- Frontend config must use only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in a local, ignored `.env.local`. Never put a service-role/secret key in `VITE_` or in Git.
+- Publishable/anon key configuration is pending owner rotation of the previously exposed legacy key.
+- Full audit: `docs/audit/phase-3-task-17-supabase-database-audit.md`.
 
 ## Local migrations (applied locally, not hosted)
 
@@ -55,7 +66,8 @@ Phase 2 will define the full schema, migrations, RLS, and storage policies. Afte
 
 ## Security boundary
 
-- Never connect this repository to a hosted Supabase project during Gate 1.
-- Never commit local Supabase keys or service-role credentials.
-- Do not create buckets or policies from the dashboard as a substitute for reviewed migrations.
-- Treat local Supabase as disposable and synthetic-only.
+- Never commit local or hosted Supabase keys, access tokens, or service-role credentials.
+- Only the publishable/anon key may be exposed to the browser (via `VITE_`); service-role operations stay server-side.
+- Do not create buckets or policies from the dashboard as a substitute for reviewed migrations unless explicitly approved as an incident fix.
+- Treat local Supabase as disposable and synthetic-only; hosted project is the shared development target until production approval.
+- Rotate any credential that has been displayed in logs, chat, or screenshots before using it.

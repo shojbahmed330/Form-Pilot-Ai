@@ -4,7 +4,7 @@
 **Version:** 1.4
 **Last updated:** 2026-12-14
 **Related:** `database-data-dictionary.md`, `rls-policy-matrix.md`, `tenant-model.md`, `customer-identity-profile-schema.md`, `customer-account-deletion.md`
-**Implementation state:** Local migrations for the Task 2.1 identity/profile slice and the customer deletion lifecycle (`customer_deletion_requests`, `customer_deletion_jobs`, `customer_deletion_steps`, `customer_deletion_storage_targets`, `customer_deletion_tombstones`, `customer_deletion_audit`, `customer_document_objects`, `customer_auth_identities`) applied successfully to local PostgreSQL 17.12. Hosted Supabase remains untouched. The rest of this ERD remains logical design only.
+**Implementation state:** The 8 local migrations for the Task 2.1 identity/profile slice, customer deletion lifecycle, and customer portal are applied and verified on both the disposable local PostgreSQL 17.12 stack and the hosted `FormPilot` project (`rpxyaemdmcxwszulzhuw`) as of 2026-12-14. Hosted project has 0 customer rows/auth users; rollback-only RLS suites passed. See `../audit/phase-3-task-17-supabase-database-audit.md`. The rest of this ERD remains logical design only.
 
 > **Permanent-identity overlay:** a global `customer_identities` row is shop-independent; `shop_customer_links` remains the tenant/shop-scoped relationship. A Customer ID is never authorization. See `customer-identity-profile-schema.md`.
 >
