@@ -15,12 +15,12 @@ export function ProfileField({ icon, label, value }: ProfileFieldProps) {
         <PortalIcon name={icon} className="h-4 w-4" />
       </span>
       <div className="min-w-0">
-        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600">
           {label}
         </dt>
         <dd
           className={`mt-0.5 break-words text-sm ${
-            isEmpty ? "text-slate-400" : "font-medium text-slate-800"
+            isEmpty ? "text-slate-600" : "font-medium text-slate-800"
           }`}
         >
           {isEmpty ? "Not provided" : value}

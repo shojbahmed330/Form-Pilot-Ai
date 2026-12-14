@@ -39,6 +39,7 @@ describe("SelectField", () => {
     expect(document.getElementById(`${second.id}-error`)).toHaveTextContent("Category is invalid.");
 
     expect(first).toHaveAttribute("aria-invalid", "true");
+    expect(first).toHaveAttribute("aria-errormessage", `${first.id}-error`);
   });
 
   it("does not mark the select invalid when no error exists", () => {

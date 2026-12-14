@@ -131,7 +131,7 @@ export function ProfileForm({
       ))}
 
       <div className="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex items-center gap-2 text-xs text-slate-400">
+        <p className="flex items-center gap-2 text-xs text-slate-600">
           <PortalIcon name="lock" className="h-3.5 w-3.5" />
           Cancel or Escape discards unsaved changes.
         </p>

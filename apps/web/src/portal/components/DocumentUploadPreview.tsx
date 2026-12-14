@@ -23,13 +23,13 @@ export function DocumentUploadPreview() {
           disabled
           aria-describedby="upload-preview-note"
           title="Uploads are not available yet"
-          className="mt-4 inline-flex min-h-10 cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500"
+          className="mt-4 inline-flex min-h-11 cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500"
         >
           <PortalIcon name="upload" className="h-4 w-4" />
           Upload documents
         </button>
 
-        <p id="upload-preview-note" className="mt-3 text-[11px] leading-5 text-slate-400">
+        <p id="upload-preview-note" className="mt-3 text-[11px] leading-5 text-slate-600">
           Document uploads, scanning, and storage are not connected yet. No upload is performed in
           this preview.
         </p>

@@ -23,7 +23,7 @@ export function SessionLoading({
           <div className="h-full w-1/2 animate-pulse rounded-full bg-blue-600" />
         </div>
 
-        <p className="mt-4 text-[11px] leading-5 text-slate-400">
+        <p className="mt-4 text-[11px] leading-5 text-slate-600">
           No portal data is shown until your session is confirmed.
         </p>
       </div>

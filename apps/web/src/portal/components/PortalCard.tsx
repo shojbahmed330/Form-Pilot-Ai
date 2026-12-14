@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 type PortalCardProps = {
   title?: string;
@@ -23,15 +23,20 @@ export function PortalCard({
   className,
   tone = "default",
 }: PortalCardProps) {
+  const titleId = useId();
+
   return (
     <section
+      aria-labelledby={title === undefined ? undefined : titleId}
       className={`rounded-2xl border p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_28px_-18px_rgba(15,23,42,0.25)] sm:p-6 ${tones[tone]} ${className ?? ""}`}
     >
       {title === undefined && description === undefined && action === undefined ? null : (
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             {title === undefined ? null : (
-              <h2 className="text-base font-semibold tracking-tight text-slate-900">{title}</h2>
+              <h2 id={titleId} className="text-base font-semibold tracking-tight text-slate-900">
+                {title}
+              </h2>
             )}
             {description === undefined ? null : (
               <p className="mt-1 text-sm leading-6 text-slate-500">{description}</p>

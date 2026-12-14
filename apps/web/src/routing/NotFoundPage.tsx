@@ -12,7 +12,7 @@ export function NotFoundPage() {
         <span className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-slate-200 bg-slate-50 text-slate-500">
           <PortalIcon name="overview" className="h-5 w-5" />
         </span>
-        <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+        <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-600">
           404
         </p>
         <h1 className="mt-2 text-lg font-semibold tracking-tight text-slate-950">Page not found</h1>
@@ -21,7 +21,7 @@ export function NotFoundPage() {
         </p>
         <Link
           href="/"
-          className="mt-6 inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+          className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
         >
           Return to home
         </Link>

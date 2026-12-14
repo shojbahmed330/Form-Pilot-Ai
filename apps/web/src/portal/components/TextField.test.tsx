@@ -34,6 +34,7 @@ describe("TextField", () => {
 
     expect(email).toHaveAttribute("aria-invalid", "true");
     expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(email).toHaveAttribute("aria-errormessage", `${email.id}-error`);
   });
 
   it("omits aria-invalid and the error description when there is no error", () => {
@@ -42,6 +43,7 @@ describe("TextField", () => {
     const country = screen.getByLabelText("Country");
 
     expect(country).not.toHaveAttribute("aria-invalid");
+    expect(country).not.toHaveAttribute("aria-errormessage");
     expect(country.getAttribute("aria-describedby")).toBe(`${country.id}-hint`);
     expect(document.getElementById(`${country.id}-hint`)).toHaveTextContent(
       "Country of residence.",

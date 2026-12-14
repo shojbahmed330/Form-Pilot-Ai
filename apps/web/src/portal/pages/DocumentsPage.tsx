@@ -169,7 +169,7 @@ export function DocumentsPage() {
                   ? "Document metadata is not configured in this environment. No records are simulated here."
                   : "These document records are loaded from your authenticated customer account."}
               </p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-slate-600">
                 {previewMode
                   ? "No document data is connected yet."
                   : `${total ?? 0} document record${total === 1 ? "" : "s"} associated with your account.`}
@@ -223,7 +223,7 @@ export function DocumentsPage() {
             </div>
           ))}
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-400">
+        <p className="mt-3 text-xs leading-5 text-slate-600">
           The current document index stores object references and creation dates. It does not store
           document names, categories, file types, or review statuses.
         </p>
@@ -240,7 +240,7 @@ export function DocumentsPage() {
             <DocumentCategoryCard key={category.id} category={category} />
           ))}
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-400">
+        <p className="mt-3 text-xs leading-5 text-slate-600">
           Category metadata is not stored in the current document index, so these categories are
           guidance only.
         </p>
@@ -285,7 +285,7 @@ export function DocumentsPage() {
                     <p className="mt-1 text-xs text-slate-500">
                       Added {formatPortalDate(document.createdAt)}
                     </p>
-                    <p className="mt-2 text-xs leading-5 text-slate-400">
+                    <p className="mt-2 text-xs leading-5 text-slate-600">
                       Name, category, file type, and review status are not stored in the current
                       document index. The private Storage path is not displayed.
                     </p>
@@ -314,7 +314,7 @@ export function DocumentsPage() {
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-[11px] leading-5 text-slate-400">
+          <p className="mt-4 text-[11px] leading-5 text-slate-600">
             This task is read-only. No document is uploaded, downloaded, scanned, or processed.
           </p>
         </PortalCard>
@@ -330,7 +330,7 @@ export function DocumentsPage() {
             Supabase row-level policies. This page does not display other customers&apos; documents,
             Storage paths, signed URLs, business documents, or internal reviewer notes.
           </p>
-          <p className="mt-3 text-[11px] leading-5 text-slate-400">
+          <p className="mt-3 text-[11px] leading-5 text-slate-600">
             Pending account deletion blocks customer document reads through the existing policies.
           </p>
         </PortalCard>

@@ -29,7 +29,7 @@ export function DocumentEmptyState({
         Only your own documents will appear here.
       </span>
 
-      <p className="mt-3 text-xs text-slate-400">{note}</p>
+      <p className="mt-3 text-xs text-slate-600">{note}</p>
     </div>
   );
 }

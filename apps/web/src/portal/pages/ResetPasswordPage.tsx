@@ -90,7 +90,7 @@ export function ResetPasswordPage() {
           </Alert>
           <Link
             href="/portal/forgot-password"
-            className="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
           >
             Request a reset link
           </Link>
@@ -120,14 +120,14 @@ export function ResetPasswordPage() {
           {session === null ? null : (
             <Link
               href="/portal"
-              className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
             >
               Continue to portal
             </Link>
           )}
           <Link
             href="/portal/login"
-            className="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
           >
             Return to sign in
           </Link>
@@ -155,7 +155,7 @@ export function ResetPasswordPage() {
           </Alert>
           <Link
             href="/portal/forgot-password"
-            className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
           >
             Request a new reset link
           </Link>

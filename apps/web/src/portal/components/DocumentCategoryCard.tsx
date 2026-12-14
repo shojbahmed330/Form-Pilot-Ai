@@ -32,7 +32,7 @@ export function DocumentCategoryCard({ category }: DocumentCategoryCardProps) {
         ))}
       </ul>
 
-      <p className="mt-auto pt-4 text-[11px] leading-5 text-slate-400">
+      <p className="mt-auto pt-4 text-[11px] leading-5 text-slate-600">
         Category metadata is not stored in the current document index.
       </p>
     </article>

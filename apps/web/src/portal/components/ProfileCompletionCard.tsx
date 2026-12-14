@@ -78,7 +78,7 @@ export function ProfileCompletionCard({
             </li>
           ))}
           {missing.length > 4 ? (
-            <li className="pl-5 text-xs text-slate-400">+{missing.length - 4} more</li>
+            <li className="pl-5 text-xs text-slate-600">+{missing.length - 4} more</li>
           ) : null}
         </ul>
       ) : null}
@@ -89,7 +89,7 @@ export function ProfileCompletionCard({
         </Button>
       )}
 
-      <p className="mt-3 text-[11px] leading-5 text-slate-400">
+      <p className="mt-3 text-[11px] leading-5 text-slate-600">
         This percentage is calculated from the fields shown and is not a verification result.
       </p>
     </PortalCard>

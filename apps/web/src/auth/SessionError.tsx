@@ -33,7 +33,7 @@ export function SessionError({ title, description, onRetry }: SessionErrorProps)
           Return to home
         </a>
 
-        <p className="mt-4 text-[11px] leading-5 text-slate-400">
+        <p className="mt-4 text-[11px] leading-5 text-slate-600">
           If this continues, return later or contact support through your service provider.
         </p>
       </div>

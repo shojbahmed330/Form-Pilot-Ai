@@ -114,7 +114,7 @@ const gettingStartedSteps = [
 ] as const;
 
 const actionLinkClass =
-  "inline-flex min-h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100";
+  "inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100";
 
 function DemoBadge() {
   return (
@@ -222,7 +222,7 @@ export function OverviewPage() {
               This is your personal workspace for keeping profile details, documents, and
               applications in one place.
             </p>
-            <p className="mt-2 text-xs leading-5 text-slate-400">
+            <p className="mt-2 text-xs leading-5 text-slate-300">
               {configured
                 ? "Profile and document data are shown from your authenticated account."
                 : "Account data will appear here once authentication is connected."}
@@ -230,14 +230,14 @@ export function OverviewPage() {
             <div className="mt-6 flex flex-wrap gap-2">
               <Link
                 href="/portal/profile"
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-navy-900 transition hover:bg-cyan-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200/60"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-navy-900 transition hover:bg-cyan-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200/60"
               >
                 Complete your profile
                 <PortalIcon name="arrowRight" className="h-4 w-4" />
               </Link>
               <Link
                 href="/portal/documents"
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
               >
                 View documents
               </Link>
@@ -249,7 +249,7 @@ export function OverviewPage() {
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-300">
                 Workspace status
               </p>
-              <PortalIcon name="lock" className="h-4 w-4 text-slate-400" />
+              <PortalIcon name="lock" className="h-4 w-4 text-slate-300" />
             </div>
             <dl className="mt-4 space-y-3">
               {workspaceStatus.map((row) => (
@@ -271,7 +271,7 @@ export function OverviewPage() {
                 </div>
               ))}
             </dl>
-            <p className="mt-4 text-[11px] leading-5 text-slate-400">
+            <p className="mt-4 text-[11px] leading-5 text-slate-300">
               {configured
                 ? "Customer profile and document reads are connected. Application data is not connected."
                 : "Preview only. No account data is connected."}
@@ -342,7 +342,7 @@ export function OverviewPage() {
             );
           })}
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-400">
+        <p className="mt-3 text-xs leading-5 text-slate-600">
           {configured
             ? "Application cards remain sample data. The document total is loaded from your customer account."
             : "Illustrative values only. Live counts appear after your account is connected."}
@@ -513,7 +513,7 @@ export function OverviewPage() {
                       {step.title}
                       <PortalIcon
                         name="arrowRight"
-                        className="h-3.5 w-3.5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600"
+                        className="h-3.5 w-3.5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-blue-600"
                       />
                     </span>
                     <span className="mt-0.5 block text-xs leading-5 text-slate-500">

@@ -52,7 +52,7 @@ export function PortalLayout({ pathname, children }: PortalLayoutProps) {
             {children}
           </main>
           <footer className="border-t border-slate-200/70 px-4 py-5 sm:px-6 lg:px-8">
-            <div className="mx-auto flex max-w-[1500px] flex-col gap-1 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mx-auto flex max-w-[1500px] flex-col gap-1 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
               <p>FormPilot AI · Customer portal</p>
               <p>Account data appears only in authenticated areas.</p>
             </div>

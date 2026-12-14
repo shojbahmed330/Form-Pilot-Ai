@@ -36,7 +36,8 @@ export function TextField({
         id={inputId}
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={describedBy}
-        className={`mt-2 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:ring-2 focus-visible:!outline-none ${focusClasses} ${
+        aria-errormessage={error === undefined ? undefined : `${inputId}-error`}
+        className={`mt-2 min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-500 focus:ring-2 focus-visible:!outline-none ${focusClasses} ${
           error === undefined ? "border-slate-300" : "border-rose-400"
         }`}
         {...props}

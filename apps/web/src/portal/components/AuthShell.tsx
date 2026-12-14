@@ -11,6 +11,12 @@ type AuthShellProps = {
 export function AuthShell({ title, subtitle, children, footer }: AuthShellProps) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
+      <a
+        href="#app-main"
+        className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-teal-800 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to account form
+      </a>
       <div className="mx-auto grid min-h-screen max-w-6xl lg:grid-cols-[1.05fr_1fr]">
         <section className="relative hidden overflow-hidden bg-teal-900 p-10 text-white lg:flex lg:flex-col lg:justify-between">
           <Link href="/" className="relative z-10 flex items-center gap-3 text-white">
@@ -59,11 +65,12 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         >
           <div className="w-full max-w-md">
             <div className="mb-8 flex items-center gap-3 lg:hidden">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-700 text-sm font-bold text-white">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-teal-700 text-sm font-bold text-white">
                 FP
               </span>
               <span className="text-sm font-semibold">FormPilot AI</span>
             </div>
+            <h1 className="sr-only lg:hidden">FormPilot AI customer portal</h1>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">{subtitle}</p>
             <div className="mt-7">{children}</div>

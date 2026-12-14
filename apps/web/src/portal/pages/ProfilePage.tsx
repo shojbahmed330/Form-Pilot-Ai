@@ -327,7 +327,7 @@ export function ProfilePage() {
           <button
             type="button"
             onClick={startEditing}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 focus-visible:!outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
           >
             <PortalIcon name="edit" className="h-4 w-4" />
             Edit profile
@@ -373,7 +373,7 @@ export function ProfilePage() {
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-500">Customer profile</p>
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-slate-600">
                   {previewMode
                     ? "Connect Supabase to load and save profile data."
                     : profileVersion === null
@@ -385,7 +385,7 @@ export function ProfilePage() {
 
             <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-600">
                   Completion
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-slate-800">{completion.percent}%</p>
@@ -461,7 +461,7 @@ export function ProfilePage() {
                 </li>
               ))}
             </ul>
-            <p className="mt-4 text-[11px] leading-5 text-slate-400">
+            <p className="mt-4 text-[11px] leading-5 text-slate-600">
               This profile does not request national ID, passport, or financial details.
             </p>
           </PortalCard>
@@ -477,7 +477,7 @@ export function ProfilePage() {
               does not display other customers, business analytics, staff notes, or organization
               administration.
             </p>
-            <p className="mt-3 text-[11px] leading-5 text-slate-400">
+            <p className="mt-3 text-[11px] leading-5 text-slate-600">
               Access is enforced by Supabase row-level policies. No verification badges or external
               checks are shown because none are connected.
             </p>

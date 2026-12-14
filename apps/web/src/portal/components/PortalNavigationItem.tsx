@@ -40,7 +40,7 @@ export function PortalNavigationItem({
       <PortalIcon
         name={item.icon}
         className={`h-5 w-5 shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-          active ? "text-blue-700" : "text-slate-400 group-hover:text-slate-600"
+          active ? "text-blue-700" : "text-slate-600 group-hover:text-slate-600"
         }`}
       />
       {collapsed ? (

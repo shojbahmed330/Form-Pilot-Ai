@@ -103,7 +103,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
         <button
           type="button"
           onClick={onOpenNavigation}
-          className="grid h-10 w-10 place-items-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 lg:hidden"
+          className="grid h-11 w-11 touch-manipulation place-items-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 lg:hidden"
           aria-label="Open navigation"
         >
           <PortalIcon name="menu" className="h-5 w-5" />
@@ -118,7 +118,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
         </Link>
 
         <div className="min-w-0 flex-1">
-          <p className="hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 sm:block">
+          <p className="hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600 sm:block">
             Customer portal
           </p>
           <div className="flex items-center gap-2">
@@ -137,7 +137,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
           <button
             type="button"
             disabled
-            className="grid h-10 w-10 place-items-center rounded-xl text-slate-400 transition disabled:cursor-not-allowed"
+            className="grid h-11 w-11 place-items-center rounded-xl text-slate-600 transition disabled:cursor-not-allowed"
             aria-label="Notifications are not available in this UI shell"
             title="Notifications will be available in a later task"
           >
@@ -147,7 +147,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
           <details ref={detailsRef} className="group relative">
             <summary
               ref={summaryRef}
-              className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl px-1.5 py-1.5 transition hover:bg-slate-100 [&::-webkit-details-marker]:hidden"
+              className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-1.5 py-1.5 transition hover:bg-slate-100 [&::-webkit-details-marker]:hidden"
               aria-label="Open account menu"
             >
               <span className="grid h-8 w-8 place-items-center rounded-full border border-slate-200 bg-slate-50 text-slate-500">
@@ -158,11 +158,11 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
               </span>
               <PortalIcon
                 name="chevronDown"
-                className="hidden h-4 w-4 text-slate-400 transition group-open:rotate-180 sm:block"
+                className="hidden h-4 w-4 text-slate-600 transition group-open:rotate-180 sm:block"
               />
             </summary>
 
-            <div className="absolute right-0 top-full z-40 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="absolute right-0 top-full z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
               <div className="border-b border-slate-100 px-4 py-3">
                 {user === null ? (
                   <>
@@ -181,7 +181,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                     {user.email === undefined ? null : (
                       <p className="mt-0.5 truncate text-xs text-slate-500">{user.email}</p>
                     )}
-                    <p className="mt-0.5 text-[11px] text-slate-400">Customer account</p>
+                    <p className="mt-0.5 text-[11px] text-slate-600">Customer account</p>
                   </>
                 )}
               </div>
@@ -201,7 +201,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                   onClick={() => closeMenu(false)}
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
                 >
-                  <PortalIcon name="settings" className="h-4 w-4 text-slate-400" />
+                  <PortalIcon name="settings" className="h-4 w-4 text-slate-600" />
                   Account settings
                 </Link>
 
@@ -211,7 +211,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                     onClick={() => closeMenu(false)}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                   >
-                    <PortalIcon name="lock" className="h-4 w-4 text-slate-400" />
+                    <PortalIcon name="lock" className="h-4 w-4 text-slate-600" />
                     Sign in
                   </Link>
                 ) : (
@@ -224,7 +224,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                     aria-busy={signingOut}
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <PortalIcon name="logout" className="h-4 w-4 text-slate-400" />
+                    <PortalIcon name="logout" className="h-4 w-4 text-slate-600" />
                     {signingOut ? "Signing out…" : "Sign out"}
                   </button>
                 )}
@@ -232,7 +232,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                 <button
                   type="button"
                   disabled
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-400 disabled:cursor-not-allowed"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-600 disabled:cursor-not-allowed"
                   title="Help and support will be added later"
                 >
                   <PortalIcon name="sparkles" className="h-4 w-4" />

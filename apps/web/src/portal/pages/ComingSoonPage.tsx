@@ -31,7 +31,7 @@ export function ComingSoonPage({ title, description, icon }: ComingSoonPageProps
           action={
             <Link
               href="/portal"
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy-800"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-navy-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-navy-800"
             >
               Return to overview
               <PortalIcon name="arrowRight" className="h-4 w-4" />
@@ -50,7 +50,7 @@ export function ComingSoonPage({ title, description, icon }: ComingSoonPageProps
             key={item.label}
             className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"
           >
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-600">
               {item.label}
             </p>
             <p className="mt-2 text-sm font-semibold text-slate-800">{item.value}</p>
