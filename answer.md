@@ -4749,3 +4749,181 @@ Both commits are documentation-only: three new architecture documents, readiness
 ## 13. Next recommended task
 
 Obtain explicit owner/legal/product/security decisions using the approval questions in `customer-document-vault-decision-proposals.md`. Then complete prerequisite tenant/staff/legal-hold/audit schema planning before any vault implementation. Do not start Task 14.
+
+## Task 13 Git Status Addendum
+
+Task 13 documentation was later committed and pushed under owner authorization:
+
+1. `99e232b` — `docs: add document vault decision and security proposals` (5 files, parent `892e8f0`).
+2. `ffb6414` — `docs: update vault readiness and append task 13 report` (`answer.md`, parent `99e232b`).
+
+Verified `origin/main` at Task 14 start: `ffb6414123834d4c7edaf58b7793c3fa39b0ba9c`. The Task 13 report is historical for its pre-commit state; this addendum records the actual final state.
+
+---
+
+# Phase 3 — Task 14: Decision Resolution, Architecture Reconciliation & Implementation Impact Assessment Execution Report
+
+**Date/time:** 2026-12-14
+
+**Branch:** `main`
+
+**Status:** Architecture and documentation reconciliation only. No implementation, migration, RLS, Storage, scanner, API, upload/download, or AI/OCR change was made. No commit or push was authorized or performed.
+
+## 1. Repository and baseline
+
+- Branch: `main`.
+- Local HEAD at Task 14 start: `ffb6414123834d4c7edaf58b7793c3fa39b0ba9c`.
+- Verified `origin/main` at Task 14 start: `ffb6414123834d4c7edaf58b7793c3fa39b0ba9c`.
+- Working tree at start: clean; local and remote matched.
+- Evidence used: actual repository files, local migrations, shared contracts, tests, and Git history; prior task reports were not treated as proof.
+
+## 2. What was inspected
+
+- `answer.md` through Task 13.
+- All five Task 11–13 vault architecture documents.
+- `docs/phase-0/database-erd.md`, `database-data-dictionary.md`, `document-lifecycle.md`, `rls-policy-matrix.md`, `threat-model.md`, `customer-account-deletion.md`, `customer-identity-profile-schema.md`, `tenant-model.md`, `backup-deletion-architecture.md`, `unresolved-decisions.md`.
+- `packages/shared/src/document-vault.ts`, `shop-authorization.ts`, `customer-identity.ts`.
+- All local migrations and RLS/deletion tests under `supabase/`.
+- `apps/web/src/portal/api.ts` and portal document UI behavior.
+
+Verified facts:
+
+- Implemented global identity: `customer_identities`, `customer_auth_identities`, `shop_customer_links`, `shop_access_grants`, `customer_profile_versions`, `customer_profile_fields`.
+- Implemented deletion lifecycle: requests/jobs/steps/storage targets/tombstones/audit and `customer_document_objects`.
+- No `documents`, `document_versions`, `document_scans`, `legal_holds`, `organizations`, `organization_members`, or `customer_assignments` tables exist locally.
+- Only the unrelated `customer-avatars` bucket exists; no vault bucket.
+- Customer document-index RLS exists and is tested; staff document RLS is logical only.
+- Deletion already enforces `deadline_at <= requested_at + 7 days`, blocks access while pending, retries, and guards finalization.
+
+## 3. Approved decisions reconciled
+
+| ID | Status | Reconciled scope |
+|---|---|---|
+| A-27 | **Approved** | One persistent global Customer ID; customer-owned profile and vault; tenant/shop/application contexts; per-application, expiring, revocable authorization; Customer ID alone never authorizes |
+| U-07 | **Approved** (deletion requirement) | Maximum 7 days, earlier when possible; immediate access revocation; retries/monitoring; verified completion; honest backup wording; no silent legal-hold override |
+| U-19 | **Partially approved** | PDF ≤ 50 MB; images ≤ 30 MB; MIME/magic-byte validation; filename normalization; secure PDF structure/image dimension checks; dangerous formats blocked |
+| U-26 | **Approved** | Self-hosted ClamAV; isolated worker; private quarantine; updated signatures; bounded resources; retries; fail closed |
+| U-28 | **Approved** | Self-registration; shop-assisted registration with verification/consent; customer and consented staff upload; customer ownership; actor provenance; audit; no blanket vault access; per-application authorization |
+| U-29 | **Approved** | Append-only audit; SHA-256 hash chain; preceding-event reference; regular verification; separate-boundary anchors; no ordinary update/delete; WORM later |
+
+No approval was invented for any other item. U-19's format list, quotas, PDF page limit, and image pixel limit remain unresolved.
+
+## 4. Architecture conflicts identified
+
+1. Logical `documents`/`document_versions` are tenant-owned (`tenant_id`), conflicting with the approved customer-owned global vault.
+2. Logical `customers` is tenant-owned, while `customer_identities` is the global identity; `shop_customer_links` must remain the tenant/shop relationship.
+3. `shop_access_grants` is a shop-level purpose grant without application, selected-document, or per-application expiry scope; it is necessary but not sufficient.
+4. The logical RLS matrix permits tenant-wide Owner/Admin access, which cannot apply to customer-owned documents.
+5. The proposed storage path `tenants/{tenant}/...` contradicts customer ownership; storage path remains D-08-unapproved.
+6. Logical `audit_events.tenant_id NOT NULL` cannot represent customer-only events; audit schema needs revision.
+7. `legal_holds` could be read as overriding deletion; the owner did not approve an override, so the conflict is documented for legal review.
+8. Category/type/status vocabularies remain inconsistent (`passport/id_card` vs broad categories vs `doc_type`), covered by unapproved D-09.
+9. `customer_profile_fields.source_document_id` has no FK to a vault table.
+
+## 5. Canonical identity and ownership reconciliation
+
+Created `docs/architecture/customer-identity-vault-reconciliation.md`:
+
+- One global Customer ID; customer-owned profile and vault.
+- Tenant/shop/application are contexts, never ownership.
+- Applications are tenant-owned; each application requires a separate customer authorization.
+- Full staff authorization chain: membership → shop link → shop grant → assignment → per-application authorization → document state checks.
+- Deletion is customer-centric; organization deletion must not delete customer-owned vault data.
+- Since the tenant-owned document schema is logical only, no data migration is required today; new vault tables should use the customer-owned model from the start.
+
+## 6. Impact assessment
+
+Created `docs/architecture/customer-document-vault-implementation-impact.md` with classification for database tables, keys/indexes, RLS, API authorization, Storage, registration/onboarding, upload/scanning, audit, deletion/backups, Customer Portal UI, Business Dashboard UI, contracts, and migration dependencies.
+
+Key impacts:
+
+- New customer-owned vault, version, scan, context, and per-application authorization tables are required.
+- Staff RLS cannot be implemented until D-07 and organization/member/assignment tables exist.
+- Storage cannot be implemented until D-08 is approved; no vault bucket exists.
+- ClamAV worker/quarantine is approved architecturally but not built.
+- Audit needs nullable tenant, customer/context fields, and separate-boundary anchoring.
+- Deletion must add vault metadata/versions to existing verified targets.
+- Customer upload/paths/quota remain blocked by U-19R and D-08.
+- No AI/OCR work is authorized.
+
+## 7. Files created
+
+- `docs/architecture/customer-document-vault-owner-decisions.md`
+- `docs/architecture/customer-document-vault-implementation-impact.md`
+- `docs/architecture/customer-identity-vault-reconciliation.md`
+
+## 8. Files modified
+
+- `docs/phase-0/unresolved-decisions.md` — U-07/U-26/U-28/U-29 approved, U-19 partially approved, A-27 added, U-19R added.
+- `docs/phase-0/database-erd.md` — ownership overlay; document entities marked superseded.
+- `docs/phase-0/database-data-dictionary.md` — ownership and audit overlays.
+- `docs/phase-0/document-lifecycle.md` — approved size/deletion rules, conflict rule, unresolved list.
+- `docs/phase-0/rls-policy-matrix.md` — customer-owned authorization overlay; path warning.
+- `docs/phase-0/customer-identity-profile-schema.md` — U-07 status corrected.
+- `docs/phase-0/tenant-model.md` — global identity, customer-owned vault, approved deletion, legal-hold conflict, open items.
+- `docs/phase-0/consent-and-privacy.md` — U-07 deletion status and open retention.
+- `docs/phase-0/architecture-decisions.md` — U-07 deletion status.
+- `docs/architecture/customer-document-vault-decision-proposals.md` — owner decision record; statuses annotated.
+- `docs/architecture/customer-document-vault-metadata.md` — approved statuses, size/scan/ownership/deletion notes.
+- `docs/architecture/customer-document-vault-readiness.md` — Task 14 approval matrix, blockers, sequence.
+- `docs/architecture/customer-document-vault-security-model.md` — ownership/size/scan status.
+- `docs/architecture/customer-document-vault-product-requirements.md` — U-28/U-19/U-07 status.
+- `answer.md` — Task 13 addendum and this report.
+
+No code, migration, RLS policy, Storage bucket, scanner, API, or dependency file was modified.
+
+## 9. Remaining unresolved decisions
+
+- **D-07** staff authorization: roles, assignment, application context, purpose/document scope, expiry/revocation; organization/member/assignment tables are not implemented.
+- **D-08** storage: private bucket, path convention, API-mediated signing, quarantine.
+- **U-19R**: exact image formats, documents-per-customer quota, PDF page limit, image pixel limit, other quotas.
+- **D-09**: category/type/status vocabulary.
+- **D-10/D-11**: versioning/checksum/concurrency and storage/database consistency are engineering prerequisites requiring design review.
+- **D-12**: AI/OCR remains future and requires U-02/consent approval.
+- **Legal basis**: U-33/U-08 for document storage/processing.
+- **Legal hold**: no override of the seven-day deletion was approved; any conflict requires legal/owner review.
+- **Organization deletion**: interaction with customer-owned vault retention remains unapproved.
+
+## 10. Implementation blockers
+
+1. D-07 approval and organization/shop/member/assignment prerequisites.
+2. D-08 approval and storage design.
+3. U-19R remaining limits.
+4. D-09 vocabulary.
+5. Legal basis/DPA.
+6. Legal-hold conflict review.
+7. Audit schema revision and separate-boundary anchoring design.
+
+## 11. Verification performed
+
+| Check | Result |
+|---|---|
+| `pnpm check:links` | Pass — 53 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass — all matched files use Prettier |
+| `git diff --check` | Pass — no whitespace errors |
+| Restricted implementation files | None modified; only documentation and `answer.md` |
+| Consistency review | Approved statuses checked across architecture/phase-0 docs; stale unresolved statements corrected |
+
+No implementation tests were executed because Task 14 changed no code, migration, RLS, Storage, or API files. Existing test results were not reinterpreted as Task 14 verification.
+
+## 12. Implementation restrictions respected
+
+- No database migration or schema change.
+- No table, RLS policy, Storage bucket, scanner, upload/download API, signed URL, OCR, or AI extraction.
+- No authentication/identity code change.
+- No unresolved decision silently marked approved.
+- No Task 15 work started.
+
+## 13. Actual final Git state
+
+- Branch: `main`.
+- HEAD: `ffb6414123834d4c7edaf58b7793c3fa39b0ba9c` (unchanged; Task 14 changes are uncommitted).
+- `origin/main`: `ffb6414123834d4c7edaf58b7793c3fa39b0ba9c`.
+- Modified: 14 documentation files plus `answer.md`.
+- Untracked: three new architecture documents listed above.
+- No commit or push was performed for Task 14; commit/push requires separate authorization.
+- No secrets or credentials were added.
+
+## 14. Next recommended task
+
+Obtain approval for D-07, D-08, D-09, U-19R, and the legal basis. Then plan and implement organization/shop/member/assignment prerequisites and the per-application customer authorization schema. Do not start vault migrations, Storage, upload/download, or Task 15 before those approvals.
