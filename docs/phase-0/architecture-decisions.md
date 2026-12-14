@@ -257,5 +257,5 @@ Billing, QR workflows, open-web automation, Playwright `1.66.0`, multiple AI pro
 - Customer identity verification (U-04) affects consent/approval assurance.
 - AI provider (U-02) affects data residency and cost.
 - External sites (U-01) affect form mapping and worker design.
-- Retention (U-07) affects storage, audit, and deletion.
+- Retention (U-07): the seven-day account-deletion requirement is approved; broader retention and legal-hold policy affect storage, audit, and deletion.
 - Solo-operator policy (U-16) affects small-business usability.

@@ -58,7 +58,7 @@ The Task 10 read-only API deliberately reads only `id` and `created_at` from thi
 5. **Document name/label** exists as logical `documents.label` but not in the shared contract or implemented index.
 6. **Tenant ID** is absent from the customer-global contract and deletion index but present in the older logical tenant-owned model.
 
-The proposed model below resolves these by making the vault customer-global and treating tenant/shop/application associations as contexts, not ownership. This is a proposal requiring explicit architecture approval.
+The proposed model below resolves these by making the vault customer-global and treating tenant/shop/application associations as contexts, not ownership. The customer-owned global vault was **approved as A-27 on 2026-12-14**; staff-authorization and storage mechanics remain unapproved.
 
 ---
 
@@ -313,11 +313,11 @@ Direct client upload can use a pre-authorized short-lived upload URL, but object
 
 ### Validation and malware controls
 
-- Size and MIME allowlists remain unresolved (U-19); proposed defaults must not be treated as approved.
+- Size limits are approved: PDF ≤ 50 MB, images ≤ 30 MB (2026-12-14). Exact image format allowlist, quotas, PDF page limit, and image pixel limit remain unresolved (U-19R).
 - Validate magic bytes/signature, not just extension or declared Content-Type.
 - Reject executable/HTML/SVG/archive/active-content formats unless separately approved.
 - Bound PDF page counts and image dimensions to reduce parser/decompression bombs.
-- Scan before `available`; scanner vendor unresolved (U-26).
+- Scan before `available`; self-hosted ClamAV in an isolated worker is approved for MVP (U-26).
 - Quarantine failed objects in a service-only location; never serve quarantined objects.
 - No overwrite: each upload gets a new version and random object key.
 - No public URLs, no bucket listing, no storage-path disclosure.
@@ -371,7 +371,7 @@ Key vocabulary reconciliation:
 | Shared contract categories (`passport`, `id_card`, `proof_of_address`, `other`) | Treat as `doc_type`; add broad `category` for UI organization |
 | UI categories (`identity`, `education`, etc.) | Broad `category`; not proof of review or validity |
 
-This requires an explicit architecture decision before migration; it is not approved by this document.
+This requires an explicit architecture decision before migration; only customer-owned ownership is approved (A-27). Category/type/status vocabulary (D-09) is not approved by this document.
 
 ---
 
@@ -383,7 +383,7 @@ This requires an explicit architecture decision before migration; it is not appr
 2. Existing `customer_document_objects` deletion index and deletion worker.
 3. Staff/organization/member/assignment tables must exist before staff RLS contexts/reviews can be enforced.
 4. `legal_holds` and `audit_events` logical tables must be implemented before retention/audit claims.
-5. Scanner vendor (U-26), file limits (U-19), retention (U-07), customer upload permission (U-28), and audit integrity (U-29) must be decided before production execution.
+5. U-26 scanner, U-19 size limits, U-07 deletion, U-28 registration/upload, and U-29 audit integrity are approved; their exact implementation mechanics still depend on D-07/D-08, U-19R, and the prerequisites above.
 
 ### Proposed additive migration order (not created)
 
@@ -414,17 +414,18 @@ This requires an explicit architecture decision before migration; it is not appr
 
 ---
 
-## 10. Unresolved decisions (not approved)
+## 10. Decision status after 2026-12-14 owner approvals
 
-| ID | Decision | Options | Advantages / disadvantages | Security and operational implications | Recommendation | Owner |
-|---|---|---|---|---|---|---|
-| U-07 | Retention, legal hold, deletion, backup windows | Per-document/per-customer; 30/90/365 days; legal hold | Per-document is precise but complex; per-customer is simpler but may over-retain; legal hold is necessary but operationally heavy | Longer retention increases exposure/cost; shorter retention risks legal/dispute needs; backup deletion is provider-limited | Tiered configurable policy with legal hold, explicit periods, and documented backup limits (recommendation only) | Legal + product |
-| U-19 | Allowed file types and max sizes | PDF/JPEG/PNG; 10/20/50 MB; WebP? | Narrow allowlist reduces parser attack surface; larger files improve UX but cost/scan time; WebP support adds decoder risk | MIME/signature validation, decompression bombs, storage cost, signed URL abuse | PDF/JPEG/PNG, conservative per-file limit, per-customer quota, magic-byte checks; exact values need approval | Security + product |
-| U-26 | Malware scanner vendor | Cloud scanner vs self-hosted | Cloud reduces operations but adds data transfer/DPA; self-hosted controls data but adds patching/availability burden | Scan-before-available is mandatory; scanner outage must quarantine, not publish | Prefer a reviewed scanner with private processing, quarantine, retry, and no document retention by vendor (recommendation only) | Security |
-| U-28 | Customer self-upload permission | Allowed vs staff-only | Self-upload improves UX but expands attack surface and consent/completeness risk; staff-only is safer but operationally slower | Requires auth, consent, scanning, quotas, rate limits, and customer-visible status | Allow only authenticated own-customer uploads with scan/review gates if approved; default deny until approved | Product |
-| U-29 | Audit hash chain/WORM | Hash chain, WORM, neither | Hash chain detects tampering; WORM adds cost/complexity; neither is weaker | Audit integrity evidence, retention, legal discovery | Append-only DB plus optional hash chain first; WORM only after legal/security review | Security + legal |
+| ID | Decision | Status | Approved scope / remaining work |
+|---|---|---|---|
+| A-27 | Customer-global identity and customer-owned vault | **Approved** | Global Customer ID; customer-owned profile/vault; tenant/shop/application are contexts; per-application, expiring, revocable authorization |
+| U-07 | Retention, deletion, backup | **Approved** (deletion requirement) | Maximum 7 days; immediate access revocation; retries; verified completion; honest backup wording; no silent legal-hold override |
+| U-19 | File sizes/MIME | **Partially approved** | PDF ≤ 50 MB; images ≤ 30 MB; MIME/magic bytes; filename normalization; structure/dimension checks. Formats, quotas, page/pixel limits remain U-19R |
+| U-26 | Malware scanner | **Approved** | Self-hosted ClamAV; isolated worker; private quarantine; bounded resources; retries; fail closed |
+| U-28 | Registration/upload | **Approved** | Self-registration; assisted registration with verification/consent; customer/staff-consented upload; ownership; provenance; audit; no blanket access |
+| U-29 | Audit integrity | **Approved** | Append-only; SHA-256 chain; anchors; verification; no ordinary update/delete; WORM later |
 
-No row in this table changes the status of any unresolved decision.
+Authoritative record: [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md). D-07, D-08, D-09, D-10, D-11, D-12, and U-19R remain open as documented in the readiness assessment.
 
 ---
 
@@ -435,7 +436,7 @@ No row in this table changes the status of any unresolved decision.
 - **Path disclosure:** storage keys never returned; random opaque paths; no bucket listing/public URLs.
 - **Signed URL leakage:** short TTL, no logging of full URLs, rate limits, audit, session binding where possible.
 - **Overwrite/tampering:** immutable versions, unique paths, no client update/delete.
-- **Deletion:** existing seven-day customer deletion lifecycle and storage cleanup must include new metadata/version objects; legal hold blocks purge.
+- **Deletion:** existing seven-day customer deletion lifecycle and storage cleanup must include new metadata/version objects. The approved seven-day requirement has no legal-hold override; any legal conflict must be escalated, not silently applied.
 - **SSRF/import:** no URL ingestion is authorized in this task; future import requires allowlists and egress controls.
 - **Staff access:** tenant + shop + assignment + purpose-specific grant; no Customer ID-only authorization.
 - **Audit:** every upload, scan, review, download, denial, retention, and deletion event is append-only.
@@ -455,4 +456,4 @@ No row in this table changes the status of any unresolved decision.
 
 ## 13. Recommended next task
 
-Before Task 12 implementation, obtain human decisions for U-07, U-19, U-26, U-28, and U-29, approve or reject the customer-global vs tenant-owned document model, and implement the missing staff/tenant/legal-hold/audit prerequisites. Then create the additive metadata migration and its RLS/storage tests. Do not implement uploads/downloads before those approvals.
+Before implementation, resolve the remaining open decisions (D-07, D-08, D-09, U-19R, legal basis) and implement the missing staff/tenant/audit prerequisites. The 2026-12-14 owner approvals for U-07/U-19 limits/U-26/U-28/U-29 and customer-owned ownership are recorded in `customer-document-vault-owner-decisions.md` and must not be reopened without a genuine conflict. Do not implement uploads/downloads before the remaining approvals.

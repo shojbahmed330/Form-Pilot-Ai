@@ -6,7 +6,7 @@
 
 **Scope:** Permanent customer identity, tenant/shop customer links, reusable profile versions/fields, and supporting shop-access grants.
 
-> This schema is local-only. It has not been applied to hosted Supabase and does not approve U-07, U-08, U-25, or U-33.
+> This schema is local-only. It has not been applied to hosted Supabase. The 2026-12-14 owner record approves the seven-day account deletion requirement but does not approve U-08, U-25, U-33, or a legal-hold override; see `../architecture/customer-document-vault-owner-decisions.md`.
 
 ## 1. Migration files
 
@@ -87,7 +87,7 @@ Planned test coverage:
 
 ## 5. Unresolved dependencies
 
-- **U-07:** retention/deletion/legal hold fields and policies are not decided.
+- **U-07:** the seven-day account deletion requirement is approved (2026-12-14); legal-hold override and backup-erasure guarantees remain unresolved.
 - **U-08:** legal-role fields and DPA/jurisdiction constraints are not decided.
 - **U-25:** residency/region fields are not decided.
 - **U-33:** service agreement/document-storage basis is not decided.

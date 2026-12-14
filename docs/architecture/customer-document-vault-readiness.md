@@ -1,14 +1,14 @@
 # Customer Document Vault — Decision Readiness Assessment
 
-**Status:** Decision-support documentation. No decision is approved by this document.
+**Status:** Decision-support documentation. No decision is approved by this document itself; owner approvals are recorded in [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md).
 **Date:** 2026-12-14
-**Task:** Phase 3 — Task 12; updated by Task 13
-**Verified remote HEAD at Task 13 start:** `892e8f0eabe94c61a77553004447e6bda418a248`
-**Related:** [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md), [`customer-document-vault-decision-proposals.md`](customer-document-vault-decision-proposals.md), [`customer-document-vault-security-model.md`](customer-document-vault-security-model.md), [`customer-document-vault-product-requirements.md`](customer-document-vault-product-requirements.md), [`../phase-0/document-lifecycle.md`](../phase-0/document-lifecycle.md), [`../phase-0/unresolved-decisions.md`](../phase-0/unresolved-decisions.md)
+**Task:** Phase 3 — Task 12; updated by Task 13 and Task 14
+**Verified remote HEAD at Task 14 start:** `ffb6414123834d4c7edaf58b7793c3fa39b0ba9c`
+**Related:** [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md), [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md), [`customer-document-vault-decision-proposals.md`](customer-document-vault-decision-proposals.md), [`customer-document-vault-security-model.md`](customer-document-vault-security-model.md), [`customer-document-vault-product-requirements.md`](customer-document-vault-product-requirements.md), [`customer-document-vault-implementation-impact.md`](customer-document-vault-implementation-impact.md), [`customer-identity-vault-reconciliation.md`](customer-identity-vault-reconciliation.md), [`../phase-0/document-lifecycle.md`](../phase-0/document-lifecycle.md), [`../phase-0/unresolved-decisions.md`](../phase-0/unresolved-decisions.md)
 
-> **Task 13 update:** detailed decision proposals, security model, and customer/staff product requirements have been prepared. The readiness status below is unchanged: no decision is approved and implementation remains blocked. See section 8.
+> **Task 14 update:** the owner approved global customer-owned vault ownership, U-07 deletion, U-19 size limits (PDF ≤ 50 MB, images ≤ 30 MB), U-26, U-28, and U-29. D-07/D-08 and the remaining U-19 details are still open. See section 9.
 
-> Recommendations below are architectural input, not approvals. U-07, U-19, U-26, U-28, and U-29 remain Unresolved. Implementation must remain gated until the responsible humans record decisions.
+> Recommendations below are architectural input. As of 2026-12-14, U-07 (deletion requirement), U-19 (size limits only), U-26, U-28, U-29, and customer-owned vault ownership are approved; D-07/D-08 and remaining U-19 details are not. Implementation remains gated until all open decisions and prerequisites are complete.
 
 ---
 
@@ -87,7 +87,7 @@ This assessment determines whether the Customer Document Vault is ready for impl
 ### 3.6 Legal holds and audit
 
 - `legal_holds` and `audit_events` are logical, not implemented locally.
-- U-07 (retention/legal hold) and U-29 (audit integrity) remain unresolved.
+- U-07 deletion is approved; legal-hold override remains unresolved. U-29 is approved; anchor/WORM implementation remains future work.
 - **Consequence:** no deletion/purge or tamper-evidence claim can be made until these are approved and implemented.
 - Requires legal/security approval.
 
@@ -95,14 +95,16 @@ This assessment determines whether the Customer Document Vault is ready for impl
 
 ## 4. Decision-readiness matrix
 
+> This matrix preserves the Task 12 readiness assessment. The 2026-12-14 owner decisions in section 9 supersede the status column for U-07, U-26, U-28, U-29, U-19 (size limits only), and ownership. D-07/D-08 remain unapproved.
+
 | Decision | Current status | Options | Security implications | Dependencies | Owner | Human approval required | Blocked until approval |
 |---|---|---|---|---|---|---|---|
 | **Ownership model** | Conflicting: customer-global contract/index vs tenant-owned logical ERD | A. Customer-global with tenant/shop/application contexts; B. Tenant-owned documents; C. Hybrid with separate vault/temporary scopes | Global reuse requires strict contexts/grants; tenant-owned simplifies isolation but risks duplication and cross-shop reuse ambiguity | Shared contract, deletion index, staff/tenant tables, grant model | Architecture + Product + Security | Yes | Schema, RLS, storage paths, migration, UI categories |
-| **U-07** retention, legal hold, deletion, backup | Unresolved | Per-document/per-customer; 30/90/365 days; legal hold; backup windows | Longer retention increases exposure/cost; shorter risks legal/dispute needs; backup deletion provider-limited | Legal hold model, deletion worker, audit | Legal + Product | Yes | Retention fields, legal-hold RLS, purge jobs, backup claims |
-| **U-19** file types/MIME/size | Unresolved | PDF/JPEG/PNG; 10/20/50 MB; WebP/other | Narrow allowlist reduces parser risk; larger files increase scan/storage cost; weak MIME validation enables malicious content | Validation pipeline, scanner, quota, storage policy | Security + Product | Yes | Upload validation, bucket limits, UI guidance |
-| **U-26** scanner/quarantine | Unresolved | Reviewed cloud scanner; self-hosted scanner | Scanner sees sensitive documents; outage must quarantine, not publish; vendor retention/DPA matters | Quarantine storage, worker, audit | Security | Yes | Scan-before-available, quarantine, upload pipeline |
-| **U-28** customer self-upload | Unresolved | Allow own-customer upload; staff-only upload | Self-upload improves UX but expands attack surface, consent/accuracy risk, rate-limit needs | Customer auth, scan, review, quotas | Product | Yes | Customer upload API/UI, storage policy, audit |
-| **U-29** audit integrity/WORM | Unresolved | Hash chain; WORM; append-only only | Hash chain detects tampering; WORM adds cost/complexity; append-only alone is weaker | Audit schema, key management, retention | Security + Legal | Yes | Audit event schema, download/upload audit, retention claims |
+| **U-07** retention, legal hold, deletion, backup | Approved (deletion requirement) | Per-document/per-customer retention still open; 7-day account deletion approved; no silent legal-hold override | Longer retention raises exposure/cost; shorter risks legal/dispute needs; backup deletion provider-limited | Legal-hold model, deletion worker, audit | Legal + Product | Legal-hold/backup limits still require review | Retention fields, legal-hold RLS, purge jobs, backup claims |
+| **U-19** file types/MIME/size | Partially approved | PDF ≤ 50 MB; images ≤ 30 MB; formats/quotas/page/pixel limits unresolved | Narrow allowlist reduces parser risk; larger files increase scan/storage cost; weak MIME validation enables malicious content | Validation pipeline, scanner, quota, storage policy | Security + Product | Formats/quotas still require approval | Upload validation, bucket limits, UI guidance |
+| **U-26** scanner/quarantine | Approved | Self-hosted ClamAV; managed scanner future | Scanner sees sensitive documents; outage must quarantine, not publish | Quarantine storage, worker, audit | Security | No (MVP choice approved) | Scan-before-available implementation |
+| **U-28** customer self-upload | Approved | Self-registration, assisted registration, customer/staff upload with consent | Self-upload expands attack surface; consent and review required | Customer auth, scan, consent, quotas | Product | Consent evidence (U-05/U-31) still open | Upload API/UI, storage policy, audit |
+| **U-29** audit integrity/WORM | Approved | Append-only + SHA-256 chain + separate anchors; WORM later | Hash chain detects tampering; WORM adds cost/complexity | Audit schema, anchor component | Security + Legal | No (MVP approved) | Audit schema, download/upload audit, anchoring |
 | **Staff authorization** | Logical only; prerequisite tables absent | Tenant role + assignment + purpose grant; broader tenant access | A Customer ID alone or tenant-only predicate risks cross-customer/cross-shop exposure | organizations, members, assignments, shop links/grants, document contexts | Security + Architecture | Yes | Staff document RLS, storage authorization, review RPCs |
 | **Storage model** | Index exists; no vault bucket; no signed URL route | API-mediated signed URLs; direct Storage RLS; hybrid upload URL | Public bucket/path leakage is critical; API signing centralizes authorization but needs rate limits/audit | Bucket policy, path convention, deletion indexing, session/auth | Security + Architecture | Yes | Bucket creation, storage policies, upload/download/signed URLs |
 
@@ -117,7 +119,7 @@ This assessment determines whether the Customer Document Vault is ready for impl
 Required before any implementation:
 
 - Ownership model (customer-global vs tenant-owned vs hybrid).
-- U-07, U-19, U-26, U-28, U-29.
+- Ownership and U-07/U-19 limits/U-26/U-28/U-29 (owner-approved 2026-12-14); D-07 and D-08 still require approval.
 - Staff document authorization model.
 - Storage access model.
 
@@ -169,7 +171,7 @@ Exit: named decision, owner, date, rationale, affected documents.
 
 ### Gate 7 — Retention, deletion, and production verification
 
-- Retention jobs and legal holds per U-07.
+- Retention jobs and deletion per approved seven-day requirement; any legal-hold policy must be approved without silently overriding it.
 - Customer deletion includes new metadata/version/object cleanup.
 - Restore/backup behavior documented.
 - Pen test/RLS test/monitoring/production approval per project gates.
@@ -197,11 +199,11 @@ Do not implement the Document Vault yet. First obtain explicit human decisions a
 
 ---
 
-## 8. Task 13 resolution status
+## 8. Task 13 resolution status (historical)
 
-Task 13 prepared decision-ready recommendations but did **not** approve any unresolved decision.
+Task 13 prepared decision-ready recommendations but did **not** approve any unresolved decision. This table is retained for history; section 9 records the 2026-12-14 approvals.
 
-| Decision | Task 13 recommendation | Status | Approval owner | Detailed proposal |
+| Decision | Task 13 recommendation | Status then | Approval owner | Detailed proposal |
 |---|---|---|---|---|
 | Ownership | Customer-global vault + tenant/shop/application contexts | Proposed; not approved | Architecture + Product + Security | `customer-document-vault-decision-proposals.md` D-01 |
 | U-07 | Tiered retention/legal hold; no active auto-delete in MVP; 7-day customer deletion; backups documented | Unresolved | Legal + Product | D-02 |
@@ -212,4 +214,43 @@ Task 13 prepared decision-ready recommendations but did **not** approve any unre
 | Staff authorization | Tenant + assignment + purpose grant + document context | Proposed; not approved | Security + Architecture | D-07 |
 | Storage | Private bucket; API-issued upload; API-mediated short-lived download | Proposed; not approved | Security + Architecture | D-08 |
 
-All implementation gates remain blocked. The decision proposal contains the exact owner approval questions.
+---
+
+## 9. Task 14 owner approvals and readiness status
+
+Authoritative record: [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md). Impact assessment: [`customer-document-vault-implementation-impact.md`](customer-document-vault-implementation-impact.md). Identity reconciliation: [`customer-identity-vault-reconciliation.md`](customer-identity-vault-reconciliation.md).
+
+| Decision | 2026-12-14 status | Approved scope | Remaining limitation | Gate effect |
+|---|---|---|---|---|
+| A-27 ownership / global identity | **Approved** | One persistent global Customer ID; customer-owned profile and vault; tenant/shop/application contexts; per-application, expiring, revocable authorization; Customer ID alone never authorizes | Schema/RLS still depend on D-07/D-08 | Gate 1 ownership question resolved; schema work still blocked by D-07/D-08 |
+| U-07 | **Approved** (deletion requirement) | ≤ 7 days maximum, earlier when possible; immediate access revocation; retries/monitoring; verified completion; honest backup wording; no silent legal-hold override | Legal-hold exception, backup erasure guarantee, organization deletion policy | Gate 7 deletion requirement resolved; legal-hold conflict still requires escalation |
+| U-19 | **Partially approved** | PDF ≤ 50 MB; images ≤ 30 MB; MIME/magic bytes; filename normalization; structure/dimension checks; dangerous formats blocked | Exact image formats, quota, PDF page limit, pixel limit (U-19R) | Gate 5 size/validation partially unblocked; upload still blocked by U-19R and D-08 |
+| U-26 | **Approved** | Self-hosted ClamAV; isolated worker; private quarantine; updated signatures; bounded resources; retries; fail closed | Managed scanner future; operational sizing | Gate 5 scanner design unblocked; implementation not authorized |
+| U-28 | **Approved** | Self-registration; assisted registration with verification/consent; customer/staff-consented upload; customer ownership; provenance; audit; no blanket access; per-application authorization | Consent evidence (U-05/U-31), D-07 staff design | Gate 5/6 customer capability unblocked; assisted onboarding still blocked by consent/D-07 |
+| U-29 | **Approved** | Append-only; SHA-256 chain; separate-boundary anchors; regular verification; no ordinary update/delete; WORM later | Anchor infrastructure, WORM, schema change for nullable tenant | Gate 7 audit requirement unblocked; implementation not authorized |
+| D-07 staff authorization | **Proposed — not approved** | Tenant/assignment/application grant model | Approval + organization/member/assignment tables | Gate 2/4 remain blocked |
+| D-08 storage | **Proposed — not approved** | Private bucket/API-mediated upload/download/quarantine | Approval + bucket/path/signing design | Gate 3/4/5 remain blocked |
+| D-09 vocabulary | **Proposed** | Separate category/type/status dimensions | Approval | UI/status work blocked |
+| D-10/D-11 | **Engineering prerequisites** | Immutable versions, hashes, concurrency, reconciliation | Review/acceptance | Implementation design required |
+| D-12 AI/OCR | **Unresolved / future** | Excluded from vault MVP | U-02/consent approval | No AI work authorized |
+| Legal-hold override | **Unresolved — legal review** | No override approved | Owner/legal decision | Deletion implementation must not add one |
+
+### Current implementation blockers
+
+1. D-07 staff authorization and organization/member/assignment schema.
+2. D-08 storage architecture (bucket, paths, signing, quarantine).
+3. U-19R remaining format/quota/page/pixel decisions.
+4. D-09 category/type/status vocabulary.
+5. U-33/U-08 legal basis and DPA for document storage.
+6. Legal-hold conflict review.
+7. Audit schema revision for customer-only events and separate-boundary anchors.
+
+### Safe next sequence
+
+1. Approve D-07, D-08, D-09, U-19R, and legal basis.
+2. Implement organization/shop/member/assignment prerequisites and per-application authorization schema.
+3. Reconcile logical docs/contracts to customer-owned documents.
+4. Add vault tables, RLS, storage, scan pipeline, audit chain, and deletion integration.
+5. Build customer/staff UI and run RLS/security/integration verification.
+
+No gate is started by Task 14. All implementation remains blocked until the remaining approvals and prerequisites are complete.

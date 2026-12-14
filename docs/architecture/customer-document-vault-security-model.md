@@ -5,7 +5,7 @@
 **Baseline:** `892e8f0eabe94c61a77553004447e6bda418a248`
 **Related:** [`customer-document-vault-decision-proposals.md`](customer-document-vault-decision-proposals.md), [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md), [`../phase-0/threat-model.md`](../phase-0/threat-model.md)
 
-> This model assumes the recommended customer-global ownership model **only as a proposal**. If the owner selects a different ownership model, the RLS/Storage sections must be re-reviewed.
+> Customer-global ownership was **approved as A-27 on 2026-12-14**; the tenant/shop/application context and per-application authorization rules in this model follow that approval. Staff-authorization (D-07) and storage (D-08) mechanics remain proposed and unapproved.
 
 ---
 
@@ -145,9 +145,9 @@ No client-selected bucket, path, MIME, scan status, or actor identity is trusted
 All validation happens server-side before availability:
 
 1. **Policy gate:** owner/staff context, quota, allowed scope, rate limit.
-2. **Size gate:** 20 MB/file proposal (U-19 unresolved).
+2. **Size gate:** PDF ≤ 50 MB and images ≤ 30 MB (approved 2026-12-14); enforce server-side.
 3. **Filename normalization:** remove path separators/control characters; limit 255 chars; display-safe; never use as storage key.
-4. **MIME/extension gate:** allowlist PDF/JPEG/PNG proposal; declared MIME/extension must be consistent.
+4. **MIME/extension gate:** exact format allowlist remains unresolved (U-19R); declared MIME/extension must be consistent and verified by magic bytes.
 5. **Magic-byte gate:** detect actual file signature; reject mismatch.
 6. **Parser gate:** isolated worker with time/memory limits; PDF page count; active-content rejection; image dimensions; decompression-bomb limits.
 7. **Archive/executable rejection:** ZIP/RAR/HTML/SVG/executables rejected in MVP.
@@ -167,7 +167,7 @@ Failures are audited with safe reasons. Customers see status, not scanner detail
 - Scanner outage blocks availability; never fail open.
 - Quarantine access is service/security-only; evidence retention per U-07/U-26.
 - False-positive handling requires an authorized review path; no customer self-release.
-- Vendor/self-hosted choice is U-26 and remains Unresolved.
+- Vendor choice is approved: self-hosted ClamAV for MVP with a managed-scanner upgrade path requiring separate approval.
 
 ---
 

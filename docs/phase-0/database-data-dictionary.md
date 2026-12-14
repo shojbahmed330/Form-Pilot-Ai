@@ -1,12 +1,14 @@
 # FormPilot AI — Database Data Dictionary
 
 **Status:** Proposed logical dictionary; Phase 2 Task 2.1 and deletion slices applied locally
-**Version:** 1.3
-**Last updated:** 2026-12-13
+**Version:** 1.4
+**Last updated:** 2026-12-14
 **Related:** `database-erd.md`, `rls-policy-matrix.md`, `customer-identity-profile-schema.md`, `customer-account-deletion.md`
 **Implementation state:** The Phase 2 Task 2.1 customer identity/profile slice and the customer deletion lifecycle applied successfully to a disposable local PostgreSQL 17.12 stack. Hosted Supabase is untouched. The rest of this dictionary remains a design target.
 
 > **Task 2.1 slice:** authoritative SQL for `customer_identities`, `shop_customer_links`, `shop_access_grants`, `customer_profile_versions`, and `customer_profile_fields` is in `supabase/migrations/`. See `customer-identity-profile-schema.md` for the current columns/constraints.
+>
+> **Approved ownership overlay (2026-12-14):** A-27 confirms one global customer identity that owns the profile and the global document vault. In this dictionary, the tenant-owned `documents` model in section 4.1 (and tenant-scoped document keys) is the pre-approval logical design and is superseded for vault ownership by customer-owned `customer_documents`/versions plus tenant/shop/application contexts. `legal_holds` (4.4) is not an approved override of the seven-day deletion requirement. U-07/U-19 (size limits)/U-26/U-28/U-29 are approved; D-07/D-08/D-09 remain open. See `../architecture/customer-document-vault-owner-decisions.md` and `../architecture/customer-identity-vault-reconciliation.md`.
 >
 > **Deletion slice:** `supabase/migrations/20261213130000_customer_deletion_lifecycle.sql` defines the request/job/step/target/tombstone/audit tables and trusted RPCs. Tombstones store a keyed customer hash, not the raw Customer ID. See `customer-account-deletion.md`.
 
@@ -178,6 +180,8 @@ Constraints: unique `(tenant_id, customer_id, agreement_version)`; check portal 
 ## 4. Documents
 
 ### 4.1 `documents`
+
+> **Superseded ownership (2026-12-14):** `documents.tenant_id` is the pre-approval tenant-owned model. Approved A-27 makes vault documents customer-owned; tenant/shop/application belong on contexts. This table is retained as historical logical design, not the target vault schema.
 
 | Column | Type | Null | Constraints / notes |
 |---|---|---|---|
@@ -666,6 +670,8 @@ Constraints: unique `(tenant_id, idempotency_key)`; unique `(tenant_id, id)` (fo
 | `created_at` | timestamptz | no | |
 
 Insert-only; no update/delete grants.
+
+> **Audit impact (U-29 approved 2026-12-14):** the hash chain and append-only rule are approved. `tenant_id` must become nullable (or customer events need a separate chained stream) because customer registration/profile/vault events may have no tenant. Independent checkpoints/anchors, verification jobs, and customer-safe read views are required.
 
 ## 10. Enums
 

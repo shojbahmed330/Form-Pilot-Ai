@@ -46,6 +46,7 @@
 | A-24 | U-34 approved: EdDSA/Ed25519 job-token contract v1 with 300-second TTL, 30-second skew, claim-time issuance, `jti`/worker/lease binding, and per-job-type claims; submission approvals only for `submit` | Approved |
 | A-25 | U-35 approved: job-token contract v2 with `token_version=2`, `authorization_version`, `instance_id`, paired approval records, v1 rejection, and runtime-issued authenticated context | Approved |
 | A-26 | U-03C approved: queue producer/consumer contract, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, tenant isolation, and a test-only in-memory foundation; production queue backend not selected | Approved |
+| A-27 | Global customer identity and customer-owned document vault approved (2026-12-14): one persistent Customer ID across shops; customer-owned profile and global vault; tenant/shop/application are contexts; per-application, expiring, revocable authorization; Customer ID alone never authorizes. See `docs/architecture/customer-document-vault-owner-decisions.md`. | Approved |
 
 ## 3. Proposed (awaiting approval)
 
@@ -79,7 +80,6 @@
 | U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
 | U-05 | Assisted consent evidence/witness standard | Prevents forged consent; supports low-digital customers | Single staff + signed form; two staff; OTP; none | Phase 5 | Legal + product |
 | U-06 | Guardian/minor consent | Minors may be customers | Guardian verification; age gate; exclude minors | Phase 5 | Legal |
-| U-07 | Retention, legal hold, deletion, backup windows | Storage/audit/compliance | Per-doc/per-customer; 30/90/365 days; legal hold | Phase 2/5/6 | Legal + product |
 | U-08 | Controller/processor, DPA, jurisdictions, transfers | Legal basis and vendor terms | Org controller/platform processor; joint control | Phase 0–2 | Legal |
 | U-09 | Billing in MVP | Scope/compliance | Defer; manual invoicing; provider | Phase 11 | Product |
 | U-10 | Export formats for completed forms | Module A deliverable | PDF, CSV, JSON, signed PDF | Phase 7–9 | Product |
@@ -91,35 +91,32 @@
 | U-16 | Solo-operator internal review | Small-business adoption vs separation | Second Reviewer; self-review flag; customer-only approval | Phase 9 | Product + security |
 | U-17 | Approval expiry duration | Security vs convenience | 24h/72h/7d | Phase 9 | Product + security |
 | U-18 | Customer self-service profile fields | Accuracy vs risk | Contact only; contact+address; all | Phase 3–4 | Product |
-| U-19 | File types/size limits | Security/cost | PDF/JPEG/PNG; 10/20/50 MB | Phase 6 | Security + product |
+| U-19R | Remaining U-19 details after size approval: exact allowed image formats, maximum documents per customer, PDF page limit, image pixel/dimension limit, other quotas | Wrong assumptions would silently expand the approved allowlist | JPEG/PNG; WebP; broader formats; quota/page/pixel values | Phase 6 | Security + product |
 | U-20 | MFA mandatory vs optional for staff | Account takeover risk | Mandatory staff; optional customer | Phase 3 | Security |
 | U-21 | Audit retention/access | Accountability vs privacy | 1/3/7 years; role-based read | Phase 5 | Legal + security |
 | U-22 | AI cost caps/quotas | Cost control | Per tenant/job/day | Phase 8 | Product + finance |
 | U-23 | Submission evidence retention | Dispute/audit vs PII | 90/365 days; hash only after | Phase 10 | Legal + security |
 | U-24 | Organization deletion grace period | Recovery vs deletion rights | 7/30/90 days | Phase 4/6 | Product + legal |
 | U-25 | Data residency region | Compliance/latency | Local, EU, US | Phase 2/12 | Legal + engineering |
-| U-26 | Malware scanner vendor | Upload security | Cloud scanner; self-hosted | Phase 6 | Security |
 | U-27 | Email provider | Deliverability/DPA | Resend/Postmark/SES | Phase 3/11 | Engineering |
-| U-28 | Whether customer can upload documents directly in MVP | UX/consent | Yes/No | Phase 6 | Product |
-| U-29 | Audit hash-chain/WORM requirement | Tamper evidence | Hash chain; WORM; neither | Phase 5 | Security + legal |
 | U-30 | High-risk site dual internal approval | Fraud/quality | One Reviewer; two Reviewers | Phase 9 | Product + risk |
 | U-31 | Consent validity periods per purpose | Stale consent vs friction | Per-purpose duration; re-consent triggers | Phase 5 | Legal + product |
 | U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
 | U-33 | Service agreement template/versioning and document-storage legal basis | Contract vs consent; legal sufficiency | Contract for service; document storage contract or separate consent | Phase 2–5 | Legal |
 
-### 4.1 Task 13 decision proposals — status remains Unresolved
+### 4.1 Decisions approved 2026-12-14 (vault)
 
-The following recommendations were prepared in Task 13. They do **not** change any status to Approved.
+The product owner approved the following. The authoritative record, exact requirements, technical implications, dependencies, and limitations is `docs/architecture/customer-document-vault-owner-decisions.md`.
 
-| ID | Task 13 recommendation | Approval owner | Proposal |
+| ID | Approved scope | Status | Remaining limitation |
 |---|---|---|---|
-| U-07 | Tiered retention/legal hold; no automatic active-document deletion in MVP; seven-day customer-deletion target; backup limitations documented | Legal + product | `docs/architecture/customer-document-vault-decision-proposals.md` D-02 |
-| U-19 | PDF/JPEG/PNG; 20 MB/file; 100 docs/customer; 50 PDF pages; 25 MP image limit; magic-byte validation | Security + product | D-03 |
-| U-26 | Self-hosted ClamAV in isolated worker for MVP; managed-scanner upgrade path; quarantine on outage | Security | D-04 |
-| U-28 | Allow authenticated own-customer upload, always unverified until scan and staff review | Product | D-05 |
-| U-29 | Append-only audit + SHA-256 hash chain in MVP; WORM later; do not claim tamper-proof | Security + legal | D-06 |
+| U-07 | Account deletion starts on request; all personal data, profile, document metadata, versions, and objects deleted within a maximum of 7 days (earlier when possible); immediate access revocation; retries/monitoring; verified completion; honest backup wording; no silent legal-hold override | **Approved** (deletion requirement) | Legal-hold exception and backup-erasure guarantee are not approved |
+| U-19 | PDF ≤ 50 MB; images ≤ 30 MB; server-side MIME/magic-byte validation; filename normalization; secure PDF structure and image dimension checks; dangerous formats blocked | **Partially approved** | Image formats, quotas, PDF page limit, image pixel limit remain U-19R |
+| U-26 | Self-hosted ClamAV; isolated worker; private quarantine; updated signatures; bounded resources; retries; fail closed; no availability before clean scan | **Approved** | Managed scanner is future/separate approval |
+| U-28 | Self-registration; shop-assisted registration with verification/consent; customer and consented staff upload; customer ownership; actor provenance; audit; no blanket vault access; per-application authorization | **Approved** | Consent evidence standard and staff authorization design remain unresolved |
+| U-29 | Append-only audit; SHA-256 hash chain with preceding-event reference; regular verification; separate-boundary anchors; no update/delete via ordinary permissions; WORM later | **Approved** | Anchor infrastructure and WORM are future implementation; not tamper-proof by chain alone |
 
-Exact approval questions are in the decision proposal. No recommendation is an approval.
+Engineering prerequisites still open after these approvals: D-07 staff authorization, D-08 storage architecture, D-09 vocabulary, D-10 versioning/concurrency, D-11 storage/database consistency, and D-12 AI/OCR (future). See `docs/architecture/customer-document-vault-readiness.md`.
 
 ## 5. Deferred
 

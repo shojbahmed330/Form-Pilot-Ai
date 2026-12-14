@@ -1,12 +1,14 @@
 # FormPilot AI — Database ERD
 
 **Status:** Proposed logical model; Phase 2 Task 2.1 and deletion lifecycle applied to a disposable local Supabase/PostgreSQL stack
-**Version:** 1.3
-**Last updated:** 2026-12-13
+**Version:** 1.4
+**Last updated:** 2026-12-14
 **Related:** `database-data-dictionary.md`, `rls-policy-matrix.md`, `tenant-model.md`, `customer-identity-profile-schema.md`, `customer-account-deletion.md`
 **Implementation state:** Local migrations for the Task 2.1 identity/profile slice and the customer deletion lifecycle (`customer_deletion_requests`, `customer_deletion_jobs`, `customer_deletion_steps`, `customer_deletion_storage_targets`, `customer_deletion_tombstones`, `customer_deletion_audit`, `customer_document_objects`, `customer_auth_identities`) applied successfully to local PostgreSQL 17.12. Hosted Supabase remains untouched. The rest of this ERD remains logical design only.
 
 > **Permanent-identity overlay:** a global `customer_identities` row is shop-independent; `shop_customer_links` remains the tenant/shop-scoped relationship. A Customer ID is never authorization. See `customer-identity-profile-schema.md`.
+>
+> **Approved ownership overlay (2026-12-14):** the owner approved one global customer identity that owns the personal profile and the global document vault (A-27). Tenant/shop/application associations are **contexts**, not document ownership. The rows below for tenant-owned `documents` (and the `customers` ownership model) are the pre-approval logical design and are superseded for vault documents by customer-owned `customer_documents`/versions plus contexts. See `../architecture/customer-identity-vault-reconciliation.md` and `../architecture/customer-document-vault-owner-decisions.md`. Staff authorization (D-07) and storage (D-08) remain unapproved.
 >
 > **Deletion overlay:** a deletion request immediately blocks all authenticated customer/profile access through RLS. Finalization clears the raw Customer ID from the request, removes job/step/target rows, and stores only a keyed hash in the tombstone. See `customer-account-deletion.md`.
 >
@@ -150,9 +152,9 @@ erDiagram
 | `customer_profile_fields` | Structured profile values with provenance |
 | `customer_assignments` | Operator/Reviewer scope |
 | `service_agreements` | Contract/service-delivery acceptance evidence (not consent) |
-| `documents` | Logical document |
-| `document_versions` | Immutable file version |
-| `document_scans` | Malware/scan result |
+| `documents` | Legacy tenant-owned logical document; superseded for vault ownership by customer-owned `customer_documents` + contexts (A-27) |
+| `document_versions` | Immutable file version; ownership follows customer-owned document under A-27 |
+| `document_scans` | Malware/scan result (self-hosted ClamAV approved for MVP) |
 | `legal_holds` | Retention override |
 | `consent_policies` | Immutable purpose/policy versions |
 | `consents` | Customer consent grants/revocations |

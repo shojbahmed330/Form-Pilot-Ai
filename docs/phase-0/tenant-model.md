@@ -102,7 +102,7 @@ These are mandatory and testable:
 
 ### 6.1 Intake
 
-1. Owner/Admin/assigned Operator creates a customer record under the tenant.
+1. Owner/Admin/assigned Operator creates a customer record under the tenant; the permanent global Customer ID is created or linked, not duplicated.
 2. The system records `identity_verification_status` and method (method unresolved, U-04).
 3. The customer is assigned to an Operator and optionally a Reviewer.
 4. The customer may be invited to the portal (magic link + OTP proposed).
@@ -111,15 +111,18 @@ These are mandatory and testable:
 
 - One primary portal user per customer in MVP.
 - Invitation token is single-use, expiring, and bound to the customer, tenant, and email.
-- The portal user can view only their own customer record, documents, applications, consent, and approvals.
-- A customer may be linked to different organizations with the same email; records do not merge.
+- The portal user can view only their own global profile, vault documents, applications they are authorized for, consent, and approvals.
+- A customer may be linked to different organizations with the same email through `shop_customer_links`; the permanent identity is shared, not duplicated.
+- A Customer ID alone never authorizes staff access; tenant/shop/assignment and customer authorization are required.
 
 ### 6.3 Offboarding and deletion
 
-- Customer deletion is a request/soft-delete flow: `deleted_at`, retention period, then hard delete.
-- Legal hold blocks hard deletion and is audited.
-- Documents, applications, AI runs, and audit follow separate retention rules (U-07).
-- Backup copies expire according to backup retention; deletion propagation must be documented.
+- Customer account deletion begins on request; access is revoked immediately.
+- All account-associated personal data, profile, document metadata, versions, and objects are deleted within a maximum of 7 days, earlier when possible (approved 2026-12-14).
+- A legal hold must not silently override the seven-day requirement; any conflict requires legal/owner review.
+- Documents, applications, AI runs, and audit follow separate retention rules; exact retention beyond the approved deletion requirement remains open.
+- Backup copies expire according to provider backup retention; physical deletion is provider-controlled and must not be claimed as guaranteed.
+- Organization deletion removes tenant contexts/grants/applications, not customer-owned vault data unless the customer requests deletion or a verified legal requirement exists.
 - Customer export includes profile, documents metadata, applications, consents, and approvals.
 
 ## 7. Organization lifecycle
@@ -177,15 +180,19 @@ A former staff member must not retain access through an old invite, portal link,
 | Customer revokes consent mid-job | Cancel/block job; quarantine output |
 | Staff belongs to two agencies | Separate tenant contexts; no data copy |
 | Organization deleted while jobs run | Cancel jobs, revoke tokens, retain audit per policy |
-| Customer requests deletion during legal hold | Explain hold; delete after release |
+| Customer requests deletion during legal hold | Escalate for legal/owner review; do not silently delay the approved seven-day deletion |
 
 ## 13. Open items
 
 - U-04 customer identity verification level.
-- U-07 retention, legal hold authority, deletion grace period.
+- U-07 deletion requirement is approved (maximum 7 days); legal-hold override and backup-erasure guarantee remain open.
 - U-12 customer portability between organizations.
 - U-16 solo-operator review policy.
 - U-24 organization deletion grace period.
+- D-07 staff authorization and D-08 storage architecture (vault).
+- U-19R remaining format/quota/page/pixel limits.
+
+See `../architecture/customer-document-vault-owner-decisions.md` for the authoritative 2026-12-14 approvals.
 
 ## 14. No implementation claim
 

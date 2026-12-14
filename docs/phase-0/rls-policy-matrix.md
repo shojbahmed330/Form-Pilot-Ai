@@ -89,6 +89,8 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 
 ### 3.3 Documents
 
+> **Approved ownership overlay (2026-12-14, A-27):** vault documents are customer-owned. Tenant-wide predicates below (`is_owner_or_admin(tenant_id)`) are **not sufficient** for customer-owned documents. Staff access must require tenant/shop context + assignment + active shop grant + an active per-application customer authorization. Customer access is by authenticated ownership; a Customer ID never authorizes staff. This matrix is retained as historical design pending D-07/D-08.
+
 | Table | Operation | Policy predicate |
 |---|---|---|
 | `documents` | S | `is_owner_or_admin(tenant_id)` OR `is_assigned(tenant_id, customer_id, ARRAY['operator','reviewer'])` OR `is_customer_user(tenant_id, customer_id)` |
@@ -204,11 +206,13 @@ Legend: **S** select, **I** insert, **U** update, **D** delete; `—` no client 
 
 ## 5. Storage policies
 
-Bucket: `documents` (private). Path convention:
+Bucket: `documents` (private). Path convention (pre-approval design; D-08 not approved):
 
 ```text
 tenants/{tenant_id}/customers/{customer_id}/documents/{document_id}/v{version_no}/{random}.{ext}
 ```
+
+> The tenant prefix contradicts approved customer ownership (A-27). A customer-scoped path is recommended in `../architecture/customer-identity-vault-reconciliation.md`; the final path requires D-08 approval. No bucket or path is created by documentation tasks.
 
 | Operation | Policy |
 |---|---|

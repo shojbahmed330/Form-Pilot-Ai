@@ -219,7 +219,7 @@ Consent revocation is a state transition, not a UI toggle.
 - Redact unrelated PII where feasible.
 - Store AI outputs only as long as needed for review/audit.
 - Audit events store references/hashes, not document contents.
-- Retention periods for documents, AI runs, approvals, submissions, audit, and consent evidence are unresolved (U-07).
+- Retention periods for documents, AI runs, approvals, submissions, audit, and consent evidence beyond the approved seven-day account-deletion requirement remain open; legal-hold override is not approved.
 
 ## 13. Audit events
 
@@ -229,7 +229,7 @@ Every consent grant, revocation, expiry, denial, re-consent, assisted capture, a
 
 - U-05 assisted consent evidence/witness standard.
 - U-06 guardian/minor process.
-- U-07 retention, legal hold, deletion.
+- U-07 seven-day account deletion is approved (2026-12-14); broader retention, legal-hold override, and backup erasure remain open.
 - U-08 controller/processor/DPA/jurisdictions.
 - U-31 consent validity periods.
 - U-33 service agreement template/versioning and whether document storage is contract- or consent-based.

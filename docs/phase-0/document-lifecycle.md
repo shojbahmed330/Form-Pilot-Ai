@@ -76,14 +76,14 @@ A document cannot be used by AI or submission unless its selected version is `av
 | Malware detected | `quarantined` | Preserve evidence; notify security; delete per policy |
 | Scan clean but metadata inconsistent | `quarantined` | Correct metadata or re-upload |
 | Duplicate hash | Version still recorded; flagged | Do not silently deduplicate |
-| Legal hold during deletion | Stays `deletion_requested` | Release hold only with authorization |
+| Legal hold during deletion | Stays `deletion_requested` pending decision | A legal hold must not override the approved seven-day deletion without explicit legal review and owner approval |
 
 Every transition is audited with actor, before/after state, and reason.
 
 ## 3. Upload pipeline
 
-1. **Authorize request:** API checks tenant, role, assignment, customer, and storage quota.
-2. **Create document/version:** `documents.retention_status='active'`, `document_versions.processing_status='pending_upload'`; generate path `tenants/{tenant}/customers/{customer}/documents/{document}/v{n}/{random}.{ext}`; short TTL.
+1. **Authorize request:** API checks authenticated owner, tenant/shop context, role/assignment, customer grant, and storage quota. Vault documents are customer-owned (A-27).
+2. **Create document/version:** `customer_documents.retention_status='active'`, `customer_document_versions.processing_status='pending_upload'`; generate a customer-scoped path (final path requires D-08 approval; the old tenant-prefixed path reflects pre-approval tenant ownership); short TTL.
 3. **Receive object:** client uploads directly to the private bucket; API is notified and sets `uploaded`.
 4. **Validate metadata:** set `validating`; check size, MIME allowlist, extension, magic bytes; reject mismatches → `quarantined`.
 5. **Scan:** set `scanning`; malware/AV; PDFs checked for active content where feasible; parsing in a sandbox; failure → `quarantined`.
@@ -93,19 +93,23 @@ Every transition is audited with actor, before/after state, and reason.
 
 No document is used by AI or submission while `pending_upload`, `uploaded`, `validating`, `scanning`, or `quarantined`.
 
-## 4. Validation rules (values unresolved)
+## 4. Validation rules (approved limits and remaining details)
 
-| Rule | Proposed default | Status |
+| Rule | Value | Status |
 |---|---|---|
-| Allowed MIME | PDF, JPEG, PNG, WEBP; others denied | Proposed |
-| Max size per file | 20 MB | Proposed |
-| Max files per customer | 100 | Proposed |
-| PDF active content | Reject or strip JavaScript/embedded files | Proposed |
-| Archive files | Reject ZIP/RAR in MVP | Proposed |
-| Magic-byte check | Required | Approved architecture |
-| Malware scan | Required before availability | Approved architecture |
-| Image dimensions | Bound to prevent decompression bombs | Proposed |
-| OCR | Only after `ai_extraction` consent | Proposed |
+| Max PDF size | 50 MB | **Approved 2026-12-14** |
+| Max image size | 30 MB | **Approved 2026-12-14** |
+| Allowed image formats | JPEG/PNG/WebP/other | Unresolved (U-19R) |
+| Max files per customer | 100 (proposal) | Unresolved (U-19R) |
+| PDF page limit | 50 pages (proposal) | Unresolved (U-19R) |
+| Image pixel limit | 25 MP (proposal) | Unresolved (U-19R) |
+| PDF active content | Reject or strip JavaScript/embedded files | Approved requirement; mechanics pending |
+| Archive files | Reject ZIP/RAR in MVP | Approved direction; exact allowlist unresolved |
+| Magic-byte check | Required; never trust browser MIME/extension | **Approved 2026-12-14** |
+| Filename normalization | Required; never use as storage key | **Approved 2026-12-14** |
+| Malware scan | Required before availability; fail closed | **Approved 2026-12-14** |
+| Image dimensions / PDF structure | Server-side secure processing | **Approved 2026-12-14** |
+| OCR | Only after `ai_extraction` consent | Proposed/future (D-12) |
 
 ## 5. Immutable versions
 
@@ -135,32 +139,34 @@ Access rules:
 
 ## 7. Retention
 
-- Organization default retention and per-document overrides (U-07).
+- Customer account deletion: all account-associated personal data, profile, document metadata, versions, and stored objects deleted within a **maximum of 7 days**, earlier when possible (approved 2026-12-14). Access is revoked immediately.
+- Active-document retention beyond deletion is not automatically approved; organization default/per-document retention remains a policy decision.
 - Retention countdown begins at upload or customer closure, depending on policy.
 - Archived documents remain readable only to authorized roles.
-- Retention jobs are idempotent and audited.
-- Legal hold overrides deletion until released by an authorized Owner/Admin.
-- Backup retention may outlive primary deletion; this must be disclosed.
+- Retention jobs are idempotent and audited; failed jobs retry and never report completion.
+- A legal hold must not silently override the approved seven-day deletion; any conflict requires legal review and owner approval.
+- Backup retention may outlive primary deletion; this must be disclosed honestly. Physical backup erasure is provider-controlled and not guaranteed.
 
 ## 8. Legal hold
 
-- Owner/Admin can place a hold with a reason.
+- Owner/Admin can place a hold with a reason once a legal-hold policy is approved.
 - Hold applies to a customer or a specific document.
-- While active: no hard delete, no purge, no retention job deletion.
+- While active, normal retention jobs must not purge content.
+- **Conflict rule:** the owner-approved seven-day account deletion requirement has no legal-hold override. A hold that would prevent required deletion must be escalated for legal/owner review; it must not be applied silently.
 - Release requires Owner/Admin, reason, and audit.
 - Hold status is visible to authorized staff; customer disclosure rules unresolved.
 
 ## 9. Deletion and purge
 
-1. Request deletion (Owner/Admin for staff; customer request via portal) → `deletion_requested`.
-2. Check legal hold and retention obligations; hold blocks progress.
-3. Soft delete: `retention_status='deleted'`, `deleted_at`, hide from normal lists, block downloads.
-4. Retain metadata/audit for the required period.
-5. Hard delete: remove storage object, purge sensitive metadata, set `purged`, retain minimal tombstone/audit.
-6. Verify deletion; record evidence.
-7. Backup copies expire per backup policy.
+1. Request deletion (customer via portal; organization executes under policy) → access blocked immediately.
+2. Begin deletion processing immediately; seven days is a maximum, not a waiting period.
+3. Check for a verified legal conflict; a legal hold cannot silently override the approved deletion deadline.
+4. Delete document objects, metadata, and versions; hide from normal lists and block downloads.
+5. Retry failed steps and monitor; never mark complete while any target is pending.
+6. Verify database and storage deletion; retain only minimal tombstone/audit evidence.
+7. Backup copies expire per the provider's actual policy; do not claim immediate backup erasure.
 
-Operators cannot delete documents. Customers can request deletion; the organization executes it under policy.
+Operators cannot delete documents. Customers can request deletion; the organization executes it under the approved seven-day requirement.
 
 ## 10. Export
 
@@ -171,10 +177,10 @@ Operators cannot delete documents. Customers can request deletion; the organizat
 
 ## 11. Backup and recovery
 
-- Document objects and metadata must be recoverable per RPO/RTO (U-07).
+- Document objects and metadata must be recoverable per an approved RPO/RTO; restore behavior is not yet approved.
 - Restore tests must verify object/metadata consistency and access policies.
-- Restored data must not bypass retention or legal hold.
-- Deletion propagation to backups must be documented.
+- Restored data must not bypass the approved deletion requirement or a properly approved legal-hold policy.
+- Deletion propagation to backups must be documented honestly and is provider-controlled.
 
 ## 12. Incidents
 
@@ -188,12 +194,17 @@ Operators cannot delete documents. Customers can request deletion; the organizat
 
 ## 13. Unresolved
 
-- U-07 retention, legal hold authority, deletion/backup windows.
 - U-10 export formats.
-- U-19 file types/size limits.
-- Malware scanner vendor.
-- OCR and document classification scope.
+- U-19R remaining details: exact image formats, quota, PDF page limit, image pixel limit.
+- D-07 staff authorization (roles, assignment, per-application grant).
+- D-08 storage architecture (bucket, path, signed URLs, quarantine).
+- D-09 category/type/status vocabulary.
+- Legal-hold policy and its interaction with the approved seven-day deletion.
+- Organization deletion versus customer-owned vault retention.
+- OCR and document classification scope (D-12/U-02).
 - Customer visibility of legal holds.
+
+Approved decisions are recorded in `../architecture/customer-document-vault-owner-decisions.md`; this list must not be read as reopening them.
 
 ## 14. No implementation claim
 

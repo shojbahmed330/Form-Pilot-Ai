@@ -32,7 +32,7 @@ The customer owns their vault documents. A business may access a document only t
 - View own document metadata and safe status.
 - See which documents are pending scan, available, under review, approved, rejected, changes requested, expired, or unavailable.
 - See which application uses a document, where the customer is authorized to see it.
-- Upload own documents **only if U-28 is approved**.
+- Upload own documents (approved 2026-12-14).
 - Replace expired or rejected documents by uploading a new version; old versions remain immutable per retention.
 - See safe reviewer feedback and requests for replacement.
 - Request document/account deletion where policy permits.
@@ -55,7 +55,7 @@ The customer owns their vault documents. A business may access a document only t
 
 Scan status is security, not business approval. “Available” does not mean “verified” or “approved.”
 
-### Customer self-upload rules (if U-28 approved)
+### Customer self-upload rules (approved 2026-12-14)
 
 - Only authenticated own-customer context.
 - No customer/tenant/shop/application ID supplied by browser.
@@ -126,7 +126,7 @@ The UI must not overload one status or use category as authorization.
 
 ### Upload (if approved)
 
-- Explain accepted formats/limits before selection (values pending U-19).
+- Explain accepted size limits (PDF ≤ 50 MB, images ≤ 30 MB); exact image formats remain pending U-19R.
 - Show upload progress and scan/review states.
 - Never claim “verified” or “approved” after scan.
 - Provide a safe failure/quarantine message and support path.
@@ -155,7 +155,7 @@ The UI must not overload one status or use category as authorization.
 - Staff access must not rely on consent alone; assignment/grant/context required.
 - Collect only fields needed for the vault; do not expose internal notes or scan details.
 - Customer deletion must be honored through the existing lifecycle; legal hold exceptions must be disclosed where required.
-- Legal holds/backup behavior cannot be promised as complete until U-07 is approved.
+- Backup behavior must be described honestly: the seven-day active-deletion requirement is approved; physical backup erasure is provider-controlled and not guaranteed. Legal-hold exceptions remain unresolved and must not override deletion silently.
 
 ---
 
@@ -164,7 +164,7 @@ The UI must not overload one status or use category as authorization.
 ### Included only after gates
 
 - Read/download of own available documents.
-- Optional customer self-upload if U-28 approved.
+- Customer self-upload (approved 2026-12-14).
 - Scan/review status and replacement requests.
 - Metadata, immutable versions, and safe audit.
 - Authorized staff review/upload within tenant/assignment/grant.
@@ -186,7 +186,7 @@ The UI must not overload one status or use category as authorization.
 ## 8. Acceptance criteria for future implementation
 
 1. Ownership model approved and documented.
-2. U-07/U-19/U-26/U-28/U-29 decisions recorded.
+2. U-07 deletion, U-19 size limits, U-26, U-28, U-29 recorded (2026-12-14); remaining U-19 details and D-07/D-08 recorded as open.
 3. Tenant/member/assignment/grant/legal-hold/audit prerequisites implemented.
 4. Additive metadata migration approved; deletion index compatibility verified.
 5. Private storage and API-mediated signed URL authorization tested.

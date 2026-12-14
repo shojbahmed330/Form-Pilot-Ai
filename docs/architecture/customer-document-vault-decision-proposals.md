@@ -1,13 +1,32 @@
 # Customer Document Vault — Decision Proposals
 
-**Status:** Decision-preparation document. No decision is approved here.
+**Status:** Decision-preparation document. The original Task 13 recommendations are retained for history; approved items are superseded by [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md).
 **Date:** 2026-12-14
 **Task:** Phase 3 — Task 13
 **Baseline:** `892e8f0eabe94c61a77553004447e6bda418a248`
 
-> Every recommendation below is input for the responsible human owner. U-07, U-19, U-26, U-28, and U-29 remain Unresolved. No implementation may begin until the approval questions at the end are answered and recorded.
+> Every recommendation below is input for the responsible human owner. **As of 2026-12-14**, U-07 (deletion requirement), U-19 (size limits only), U-26, U-28, U-29, and customer-owned vault ownership are approved; D-07/D-08 and remaining U-19 details are not. The original Task 13 text is retained for history; see section 0 and the owner decision record.
 
-**Related:** [`customer-document-vault-readiness.md`](customer-document-vault-readiness.md), [`customer-document-vault-security-model.md`](customer-document-vault-security-model.md), [`customer-document-vault-product-requirements.md`](customer-document-vault-product-requirements.md), [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md)
+**Related:** [`customer-document-vault-readiness.md`](customer-document-vault-readiness.md), [`customer-document-vault-security-model.md`](customer-document-vault-security-model.md), [`customer-document-vault-product-requirements.md`](customer-document-vault-product-requirements.md), [`customer-document-vault-metadata.md`](customer-document-vault-metadata.md), [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md)
+
+> **Owner decision record (2026-12-14):** U-07 (deletion requirement), U-26, U-28, U-29, and global customer-owned vault ownership were approved. U-19 is approved only for PDF ≤ 50 MB and images ≤ 30 MB plus validation requirements; formats, quotas, page/pixel limits remain unresolved. D-07 and D-08 remain unapproved. See [`customer-document-vault-owner-decisions.md`](customer-document-vault-owner-decisions.md). The original recommendations below are retained for history; where they differ from the owner record, the owner record governs.
+
+---
+
+## 0. Owner decisions as of 2026-12-14
+
+| Item | Status | Authoritative scope |
+|---|---|---|
+| D-01 / A-27 | **Approved** | Customer-global identity and customer-owned vault; tenant/shop/application are contexts; per-application, expiring, revocable customer authorization |
+| D-02 / U-07 | **Approved** (deletion requirement) | Maximum 7 days; earlier when possible; immediate access revocation; retries; verified completion; honest backup wording; no silent legal-hold override |
+| D-03 / U-19 | **Partially approved** | PDF ≤ 50 MB; images ≤ 30 MB; MIME/magic-byte validation; filename normalization; secure structure/dimension checks |
+| D-04 / U-26 | **Approved** | Self-hosted ClamAV; isolated worker; private quarantine; updated signatures; bounded resources; retries; fail closed |
+| D-05 / U-28 | **Approved** | Self-registration; shop-assisted registration with verification/consent; customer/staff-consented upload; customer ownership; provenance; audit; no blanket access |
+| D-06 / U-29 | **Approved** | Append-only; SHA-256 chain; separate-boundary anchors; regular verification; no ordinary update/delete; WORM later |
+| D-07 | **Proposed — not approved** | Staff authorization model |
+| D-08 | **Proposed — not approved** | Storage architecture |
+| D-09–D-11 | **Proposed / engineering prerequisites** | Vocabulary, versioning, consistency |
+| D-12 | **Unresolved / future** | AI/OCR boundary |
 
 ---
 
@@ -34,6 +53,8 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 ## 2. Decision matrix
 
+> The Status column below preserves the Task 13 assessment. Section 0 records the 2026-12-14 owner decisions that supersede it. In particular, U-07/U-26/U-28/U-29 and customer-owned vault ownership are now Approved; only the U-19 size limits are approved, not the format/quota/page/pixel recommendations.
+
 | Decision ID | Current problem | Recommended solution | Alternatives | Security impact | Cost/complexity | Dependencies | Approval owner | Status |
 |---|---|---|---|---|---|---|---|---|
 | D-01 ownership | Shared contract/deletion index are customer-global; logical ERD is tenant-owned | Customer-global `customer_documents`; contexts for tenant/shop/application; grants for staff | Tenant-owned docs; hybrid vault/temporary ownership | Global reuse needs strict contexts/grants; tenant-owned risks duplicate uploads and inconsistent isolation | Global requires context/grant queries; tenant-owned duplicates storage and deletion | Shared contract, deletion index, tenant/staff tables | Architecture + Product + Security | Proposed |
@@ -53,7 +74,7 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 ## 3. Detailed decisions
 
-### D-01 — Document ownership
+### D-01 — Document ownership — **Approved 2026-12-14 as A-27**
 
 **Current contradiction:** `packages/shared/src/document-vault.ts` and `customer_document_objects` are customer-global. `docs/phase-0/database-erd.md` models `documents` with `tenant_id`. The customer identity is permanent and shop-independent.
 
@@ -75,7 +96,7 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 **Approval question:** Do you approve customer-global vault ownership with tenant/shop/application contexts and grant-based staff access, or require tenant-owned documents?
 
-### D-02 / U-07 — Retention, legal hold, deletion, and backups
+### D-02 / U-07 — Retention, legal hold, deletion, and backups — **Approved (deletion requirement) 2026-12-14**
 
 **Recommendation (not approved):**
 
@@ -95,7 +116,7 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 **Approval question:** Approve the proposed tiered retention/legal-hold/purge defaults (including 180-day superseded-version and seven-day customer-deletion targets), or specify different periods and backup expectations.
 
-### D-03 / U-19 — File types, MIME, and size limits
+### D-03 / U-19 — File types, MIME, and size limits — **Partially approved 2026-12-14**
 
 **Recommendation (not approved):**
 
@@ -110,7 +131,7 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 **Approval question:** Approve PDF/JPEG/PNG with the proposed size/page/dimension/quota defaults, or specify different formats and limits.
 
-### D-04 / U-26 — Malware scanning and quarantine
+### D-04 / U-26 — Malware scanning and quarantine — **Approved 2026-12-14**
 
 **Recommendation (not approved):**
 
@@ -124,7 +145,7 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 **Approval question:** Approve self-hosted ClamAV for MVP with a managed-scanner upgrade path, or select a specific approved vendor.
 
-### D-05 / U-28 — Customer self-upload
+### D-05 / U-28 — Customer self-upload — **Approved 2026-12-14 (expanded to registration/assisted upload)**
 
 **Recommendation (not approved):**
 
@@ -136,7 +157,7 @@ Rows marked “No” are engineering prerequisites, not waivers of unresolved le
 
 **Approval question:** Approve authenticated own-customer self-upload with mandatory scan + staff review, or require staff-only upload in MVP.
 
-### D-06 / U-29 — Audit integrity
+### D-06 / U-29 — Audit integrity — **Approved 2026-12-14**
 
 **Recommendation (not approved):**
 
