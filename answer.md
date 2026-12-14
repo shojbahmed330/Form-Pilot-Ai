@@ -4598,3 +4598,154 @@ Task 13 was not started.
 ## 15. Final HEAD after Task 12
 
 - Still `0b8bfe0cf70a732c59ff250584839571e710c050`; Task 12 changes are uncommitted.
+
+## Task 12 Git Status Correction Addendum
+
+The Task 12 report was accurate as a point-in-time pre-commit report. It was later committed and pushed:
+
+1. `00ec54cb9cbeb83b369958a153dfec7e809cd0dc`
+   - Subject: `docs: add document vault readiness assessment`
+   - Parent: `0b8bfe0cf70a732c59ff250584839571e710c050`
+   - Date: `2026-12-14T14:09:24+06:00`
+2. `892e8f0eabe94c61a77553004447e6bda418a248`
+   - Subject: `docs: correct task 11 git status and append task 12 report`
+   - Parent: `00ec54cb9cbeb83b369958a153dfec7e809cd0dc`
+   - Date: `2026-12-14T14:09:24+06:00`
+
+Verified `origin/main` at Task 13 start: `892e8f0eabe94c61a77553004447e6bda418a248`. The historical Task 12 statements are retained; this addendum supersedes only the stale uncommitted/unpushed status.
+
+---
+
+# Phase 3 — Task 13: Document Vault Architecture Resolution, Security Decisions & Approval Preparation Execution Report
+
+**Date/time:** 2026-12-14T14:20:00+06:00
+
+**Branch:** `main`
+
+**Status:** Decision-preparation and architecture documentation only. No implementation, migration, RLS, Storage, API, upload, download, scanner, OCR, or AI change was made.
+
+## 1. Repository baseline
+
+- Branch: `main`
+- Local HEAD at Task 13 start: `892e8f0eabe94c61a77553004447e6bda418a248`
+- Verified `origin/main` at Task 13 start: `892e8f0eabe94c61a77553004447e6bda418a248`
+- Working tree at start: clean; local and remote matched.
+- Remote history was fetched and inspected; prior reports were not used as proof.
+
+## 2. What was investigated
+
+- Complete `answer.md` through Task 12.
+- Document vault metadata/readiness architecture documents.
+- Phase 0 ERD, data dictionary, lifecycle, threat model, RLS matrix, deletion lifecycle, tenant model, and unresolved-decision register.
+- Shared `document-vault.ts` contract and customer/shop authorization contracts.
+- All local migrations and customer portal/deletion RLS tests.
+- Current document API/UI and its read-only metadata behavior.
+- Local prerequisite tables and Storage bucket configuration.
+
+Verified implementation facts:
+
+- Only `customer_document_objects` exists as a document index (`id`, `customer_id`, `bucket`, `object_path`, `created_at`).
+- No `documents`, `document_versions`, `document_scans`, `legal_holds`, `organizations`, `organization_members`, or `customer_assignments` tables exist in the current local migration set.
+- No customer document Vault Storage bucket exists; only the unrelated `customer-avatars` bucket exists.
+- Customer document-index RLS exists and is tested; staff document RLS remains logical only.
+- Task 10 document API is read-only and exposes no Storage paths.
+
+## 3. Contradictions and architectural resolutions
+
+The detailed reasoning is in `docs/architecture/customer-document-vault-decision-proposals.md`; the following are recommendations, not approvals.
+
+1. **Ownership:** recommend a customer-global vault with tenant/shop/application contexts and purpose-specific staff grants. Compare tenant-owned and hybrid alternatives; no final model is approved.
+2. **Category/type/status:** separate broad category, specific document type, processing status, scan status, review status, verification status, retention status, and expiry.
+3. **Staff authorization:** tenant membership + assignment + purpose grant + document context; Customer ID alone never authorizes.
+4. **Storage:** private bucket, API-issued upload URL, API-mediated short-lived download URL, service-only quarantine, no client paths/listings.
+5. **Deletion consistency:** deletion outbox, Storage API cleanup, reconciliation, pending-upload TTL, orphan detection.
+6. **Audit:** append-only events plus SHA-256 hash chain for MVP; WORM later; no tamper-proof claim.
+7. **Integrity/concurrency:** immutable versions, SHA-256 duplicate flagging, unique version numbers, advisory lock/idempotency.
+8. **AI/OCR:** excluded from vault MVP; future consent/provider/review approval required.
+
+## 4. Recommended decision resolutions
+
+| Decision | Recommendation | Human approval |
+|---|---|---|
+| Ownership | Customer-global vault + tenant/shop/application contexts | Yes |
+| U-07 | Tiered retention/legal hold; no active auto-delete in MVP; seven-day customer deletion; backups documented as provider-limited | Yes |
+| U-19 | PDF/JPEG/PNG; 20 MB/file; 100 docs/customer; 50 PDF pages; 25 MP; magic-byte validation | Yes |
+| U-26 | Self-hosted ClamAV MVP; managed-scanner upgrade; quarantine on outage | Yes |
+| U-28 | Allow own-customer self-upload, unverified until scan + staff review | Yes |
+| U-29 | Append-only audit + SHA-256 hash chain MVP; WORM later | Yes |
+| Staff authorization | Tenant + assignment + purpose grant + context | Yes |
+| Storage | Private API-mediated upload/download + service-only quarantine | Yes |
+
+All unresolved decisions remain **Unresolved**. No recommendation was converted to Approved.
+
+## 5. Security implications
+
+- Customer-global documents require strict context/grant checks; otherwise cross-shop exposure is possible.
+- Staff access cannot rely on tenant membership alone or a Customer ID.
+- Uploads must never become available before validation and clean scanning.
+- Storage paths/URLs must not be exposed; signed URLs must be short-lived, audited, and rate-limited.
+- Deletion must include new metadata, versions, and objects; orphan handling is mandatory.
+- Audit hash chains detect but do not prevent administrator tampering; WORM is deferred.
+- AI/OCR remains out of scope until consent and provider decisions are approved.
+- Legal-hold/backup claims must remain honest until U-07 is approved and verified.
+
+## 6. Customer and staff product requirements
+
+**Customer:** view own documents/status, see which application uses a document where authorized, optionally upload own documents (if U-28), replace expired/rejected documents, see safe review feedback, manage consent/grants, request deletion where permitted; never see staff notes, scan internals, other customers, or raw paths.
+
+**Staff:** access only assigned/authorized customer documents; upload on behalf where permitted; review metadata/scan/review status; request replacement; record outcomes; never bypass consent/authorization or cross tenant boundaries.
+
+**MVP exclusions:** public URLs, unrestricted staff access, automatic AI verification, automatic external submission, unapproved cross-organization sharing, unrestricted bulk downloads, and CAPTCHA/OTP/identity/payment bypass.
+
+## 7. Files created
+
+- `docs/architecture/customer-document-vault-decision-proposals.md`
+- `docs/architecture/customer-document-vault-security-model.md`
+- `docs/architecture/customer-document-vault-product-requirements.md`
+
+## 8. Files modified
+
+- `docs/architecture/customer-document-vault-readiness.md` — Task 13 status/references and resolution matrix.
+- `docs/phase-0/unresolved-decisions.md` — Task 13 proposals; all statuses remain Unresolved.
+- `answer.md` — Task 12 correction addendum and this report.
+- No code, migration, RLS, Storage, or API file was modified.
+
+## 9. Verification performed
+
+| Check | Result |
+|---|---|
+| `pnpm check:links` | Pass; 50 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+| Restricted implementation files | None modified; only documentation and `answer.md` |
+
+No implementation tests were executed because Task 13 changed no code, migration, RLS, Storage, or API files. Existing test results were not reinterpreted as Task 13 verification.
+
+## 10. Implementation restrictions respected
+
+- No database migration or schema change.
+- No table, RLS, Storage bucket, upload/download, signed URL, scanner, OCR, AI extraction, or application processing.
+- No authentication/authorization change.
+- No unresolved decision marked Approved.
+- No Task 14 work started.
+
+## 11. Final Git state after Task 13 finalization
+
+- Branch: `main`
+- Baseline before Task 13 commit: `892e8f0eabe94c61a77553004447e6bda418a248`
+- Task 13 documentation was committed and pushed to `origin/main` under the existing documentation workflow.
+- After the final push, `git fetch origin` was re-run and local HEAD was verified equal to `origin/main`; the working tree was verified clean.
+- No force-push, rebase, reset, or history rewrite was performed.
+- Exact final commit SHA and remote HEAD are recorded in the Task 13 session report to avoid embedding a stale hash in this document.
+- No secrets or credentials were added.
+
+## 12. Commits created
+
+1. `docs: add document vault decision and security proposals`
+2. `docs: update vault readiness and append task 13 report`
+
+Both commits are documentation-only: three new architecture documents, readiness/unresolved-decision updates, and the `answer.md` reports.
+
+## 13. Next recommended task
+
+Obtain explicit owner/legal/product/security decisions using the approval questions in `customer-document-vault-decision-proposals.md`. Then complete prerequisite tenant/staff/legal-hold/audit schema planning before any vault implementation. Do not start Task 14.
