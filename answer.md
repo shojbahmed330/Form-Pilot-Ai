@@ -4209,6 +4209,211 @@ The Task 09 report recorded `7d2d760` as the then-current HEAD and said it was u
 - No commit, push, reset, branch switch, or history rewrite was performed.
 - No secrets or credentials were added.
 
+---
+
+# Phase 3 — Task 11: Customer Document Metadata Architecture & Security Design Execution Report
+
+**Date/time:** 2026-12-14T07:05:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `e4d503f58d480e38186d95434c96b58637745a93`
+
+**Status:** Architecture review and documentation only. No code, migration, RLS, Storage, API, upload, download, or scanner change was made.
+
+## 1. Repository baseline
+
+- Branch: `main`
+- HEAD: `e4d503f58d480e38186d95434c96b58637745a93`
+- `origin/main`: `e4d503f58d480e38186d95434c96b58637745a93`
+- `git status`: clean before the documentation work.
+- No local/remote divergence.
+
+## 2. Files inspected
+
+- Complete `answer.md` through Task 10.
+- `docs/phase-0/database-erd.md`
+- `docs/phase-0/database-data-dictionary.md`
+- `docs/phase-0/threat-model.md`
+- `docs/phase-0/rls-policy-matrix.md`
+- `docs/phase-0/document-lifecycle.md`
+- `docs/phase-0/customer-account-deletion.md`
+- `docs/phase-0/unresolved-decisions.md`
+- `docs/phase-0/tenant-model.md`
+- `docs/phase-0/customer-identity-profile-schema.md`
+- `docs/phase-0/phase-2-implementation-plan.md`
+- `packages/shared/src/document-vault.ts`
+- `supabase/migrations/20261213130000_customer_deletion_lifecycle.sql`
+- `supabase/migrations/20261214090000_customer_portal.sql`
+- `supabase/tests/customer_portal_rls.sql`
+- `supabase/tests/customer_identity_profile_rls.sql`
+- Existing Task 10 document API and UI.
+
+## 3. Existing architecture findings
+
+### Implemented
+
+`public.customer_document_objects` is a deletion-only index with:
+
+- `id`
+- `customer_id`
+- `bucket`
+- `object_path`
+- `created_at`
+
+It has no document name, category, MIME type, size, version, review/verification status, tenant ID, or uploaded-by identity. The Task 10 UI reads only `id` and `created_at`; it does not expose Storage paths.
+
+Existing RLS permits authenticated customers to select only their own document-index rows and hides them during pending deletion. No direct customer writes exist.
+
+### Design sources
+
+- The shared `document-vault.ts` contract is customer-global and includes categories, scope, reusable flag, status, hash, MIME, size, storage key, scan status, source, and timestamps.
+- The logical ERD/data dictionary model `documents` as tenant-owned with `label`, `doc_type`, retention status, versions, and scans.
+- The lifecycle document separates processing and retention states and requires malware scanning before availability.
+- The threat model covers malicious uploads, public bucket/path exposure, signed URL leakage, SSRF, and cross-tenant access.
+- The deletion lifecycle requires Storage cleanup and a per-customer index.
+
+### Incompatibilities identified
+
+1. Customer-global shared contract/deletion index vs tenant-owned logical `documents`.
+2. Shared contract categories vs the broader Task 04 UI categories.
+3. Shared contract statuses vs processing/retention lifecycle states.
+4. No business review or verification model.
+5. No document name in the shared contract; logical `label` exists.
+6. Tenant ID is present in the logical ERD but absent from the implemented customer-owned index.
+
+## 4. Files created
+
+- `docs/architecture/customer-document-vault-metadata.md`
+
+The document contains the full proposed metadata model, ERD, lifecycle, storage design, RLS/Storage matrices, data dictionary changes, migration dependency map, risks, and unresolved decisions.
+
+## 5. Files modified
+
+- `docs/phase-0/document-lifecycle.md` — added a related-link to the new architecture document.
+- `answer.md` — this report.
+
+No application, database, migration, RLS, Storage, or API file was modified.
+
+## 6. Proposed metadata schema
+
+The proposal defines:
+
+- `customer_documents` — customer-global logical container with category, doc type, label, scope, reusable flag, current version, retention, expiry, revocation, and timestamps.
+- `customer_document_versions` — immutable content versions with MIME, size, hash, opaque private storage key, processing/scan/review/verification caches, upload actor/source, and timestamps.
+- `customer_document_scans` — append-only malware scan history and verdict.
+- `customer_document_reviews` — append-only business verification/review history, separate from malware scanning, with customer-safe feedback and staff-only notes.
+- `customer_document_contexts` — tenant/shop/application provenance and use, without transferring document ownership.
+- Existing `legal_holds`, `audit_events`, and `customer_document_objects` remain the retention/audit/deletion foundations.
+
+The document explains the purpose, type, required/optional state, sensitivity, placement, and immutability of each field. It explicitly avoids separate extension, duplicate scan/review history, and duplicate tenant ownership.
+
+## 7. ERD and lifecycle
+
+The proposed ERD makes documents customer-global and links versions, scans, reviews, and tenant/shop/application contexts through composite relationships.
+
+Lifecycle dimensions:
+
+- Security processing: `pending_upload → uploaded → validating → scanning → available | quarantined`.
+- Business review: `not_reviewed → under_review → approved | rejected | changes_requested`.
+- Retention: `active → archived → deletion_requested → deleted → purged`.
+- Download rule: available + clean scan + allowed retention + authorization/context/grant + no blocking hold.
+
+All trusted transitions are server/RPC/worker-only. Malware scanning is explicitly distinct from business verification/approval.
+
+## 8. Security analysis and recommendations
+
+- Customer documents remain customer-owned; tenant/shop/application context is not ownership.
+- Staff access requires tenant/shop context, assignment, and active purpose-specific grant; a Customer ID alone is insufficient.
+- Private bucket only; no public URLs or bucket listing.
+- Recommended API-mediated short-lived signed URLs; Storage paths never returned to the browser.
+- Magic-byte/MIME/size validation, parser sandboxing, malware scan before availability, quarantine, immutable versions, and no overwrite.
+- No URL import is authorized; future import requires SSRF allowlists/egress controls.
+- Deletion must clean both existing index rows and new metadata/version objects under the seven-day lifecycle.
+- No RLS policy was changed or weakened.
+
+## 9. Proposed RLS and Storage matrices
+
+The document includes table-by-table SELECT/write recommendations:
+
+- Customer selects only own document/version metadata.
+- Staff selects require tenant/shop context, assignment, and active grant.
+- Scan details and internal review notes are staff/security-only.
+- No direct client writes to documents, versions, scans, reviews, or contexts.
+- Storage vault objects have no direct client SELECT; downloads use API-authorized short-lived URLs.
+- Upload uses a server-issued upload path; client update/delete/list is denied.
+
+## 10. Unresolved decisions
+
+The following remain **Unresolved** and are not approved by this document:
+
+| ID | Decision | Recommendation (not approval) | Owner |
+|---|---|---|---|
+| U-07 | Retention, legal hold, deletion, backup windows | Tiered configurable policy + legal hold | Legal + product |
+| U-19 | Allowed file types and maximum sizes | PDF/JPEG/PNG, conservative limits, magic-byte checks | Security + product |
+| U-26 | Malware scanner vendor | Reviewed private scanner with quarantine/retry | Security |
+| U-28 | Customer self-upload permission | Allow authenticated own-customer upload only if approved | Product |
+| U-29 | Audit hash-chain/WORM | Append-only DB plus optional hash chain, WORM later | Security + legal |
+
+No unresolved decision was changed to Approved. No human approval was invented.
+
+## 11. Migration dependency map and compatibility
+
+- Proposed tables are additive and customer-global.
+- Dependencies: customer identity/Auth mapping, shop links/grants, staff/organization/member/assignment tables, legal holds, audit events, scanner, file limits, retention.
+- Existing `customer_document_objects` must remain until a replacement is reviewed; new metadata must synchronize with deletion cleanup.
+- Backfill only provable fields: customer ID, bucket, storage key, creation date. Names, categories, MIME, statuses, and review states must remain unknown rather than fabricated.
+- The tenant-owned logical `documents` model must be explicitly reconciled with the customer-global contract before any migration.
+- No migration was created or applied; hosted Supabase was not touched.
+
+## 12. Risks and limitations
+
+- The design is not approved; it cannot be implemented until the ownership model and U-07/U-19/U-26/U-28/U-29 are decided.
+- Staff/tenant/organization/assignment/legal-hold/audit tables are not all implemented locally, so a complete staff RLS matrix cannot yet be applied.
+- Existing index rows cannot populate document names, categories, statuses, or review/verification data.
+- Storage path conventions in the current index may not match the proposed private path; reconciliation is required.
+- No live Storage, malware scanner, signed URL, retention job, or upload/download was tested.
+- Existing document UI remains read-only and does not display proposed fields.
+
+## 13. Verification performed
+
+| Check | Result |
+|---|---|
+| Existing `customer_portal_rls.sql` | Pass (exit 0) |
+| Existing `customer_identity_profile_rls.sql` | Pass (exit 0) |
+| `pnpm test` | 59 passed, 4 skipped files; 516 passed, 7 skipped tests |
+| `pnpm lint` | Pass |
+| `pnpm check:links` | 46 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+
+No new implementation tests were added because this task is documentation-only. Existing RLS tests verify the current schema, not the proposed tables.
+
+## 14. Recommended Task 12
+
+Before implementation, obtain explicit human decisions on the customer-global vs tenant-owned document model and U-07, U-19, U-26, U-28, and U-29; implement missing staff/tenant/legal-hold/audit prerequisites; then create the additive metadata migration and RLS/Storage tests. Do not implement uploads/downloads/signed URLs before those approvals.
+
+## 15. Task 12 confirmation
+
+Task 12 was not started. No database migration, table, RLS policy, Storage resource, upload/download, scanner, AI/OCR, or application-processing feature was implemented.
+
+## 16. Final branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `e4d503f58d480e38186d95434c96b58637745a93`
+- `origin/main`: `e4d503f58d480e38186d95434c96b58637745a93`
+- Modified: `docs/phase-0/document-lifecycle.md` and `answer.md`.
+- Untracked: `docs/architecture/customer-document-vault-metadata.md`.
+- No code, migration, RLS, Storage, or API file was changed.
+- No commit, push, reset, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 17. Commit and push status
+
+- No commit was created for Task 11.
+- No push was performed.
+- The remote `main` remains at `e4d503f58d480e38186d95434c96b58637745a93`.
+
 ## 17. Commit and push status
 
 - No commit was created for Task 10.
