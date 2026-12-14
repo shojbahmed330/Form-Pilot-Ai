@@ -1,35 +1,37 @@
+import { useCallback, useEffect, useState } from "react";
+import { useOptionalAuth } from "../../auth/context";
+import { loadCustomerDocuments, PortalDataError } from "../api";
 import { DOCUMENT_CATEGORIES } from "../documents";
+import { Alert } from "../components/Alert";
+import { Button } from "../components/Button";
 import { DocumentCategoryCard } from "../components/DocumentCategoryCard";
 import { DocumentEmptyState } from "../components/DocumentEmptyState";
 import { DocumentUploadPreview } from "../components/DocumentUploadPreview";
+import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
 import { PortalIcon } from "../components/PortalIcon";
 import { PortalPageContainer } from "../components/PortalPageContainer";
 import { PortalSectionHeader } from "../components/PortalSectionHeader";
 import { StatCard } from "../components/StatCard";
+import type { CustomerDocumentRecord } from "../types";
+import { formatPortalDate } from "../validation";
 
-const overviewCards = [
-  {
-    label: "Total documents",
-    hint: "All documents in your workspace.",
-    icon: "documents",
-    accent: "blue",
-  },
+const statusCards = [
   {
     label: "Under review",
-    hint: "Documents currently being checked.",
+    hint: "Status metadata is not stored in the current document index.",
     icon: "clock",
     accent: "cyan",
   },
   {
     label: "Action required",
-    hint: "Documents that need your attention.",
+    hint: "Status metadata is not stored in the current document index.",
     icon: "alertCircle",
     accent: "amber",
   },
   {
     label: "Approved documents",
-    hint: "Documents accepted for your applications.",
+    hint: "Status metadata is not stored in the current document index.",
     icon: "checkCircle",
     accent: "emerald",
   },
@@ -38,12 +40,102 @@ const overviewCards = [
 const guidanceItems = [
   "Keep important supporting documents organized by category.",
   "Provide clear and readable document files.",
-  "Check document status when document data is connected.",
+  "Document statuses will appear when the metadata schema supports them.",
   "Follow any additional document requests for an application.",
-  "Upload only documents relevant to the requested service.",
+  "Uploads will be connected in a later task; this page is read-only.",
 ] as const;
 
+function documentError(error: unknown): string {
+  if (error instanceof PortalDataError) return error.message;
+
+  return "We couldn't load your documents. Please try again.";
+}
+
 export function DocumentsPage() {
+  const auth = useOptionalAuth();
+  const configured = auth?.configured ?? false;
+  const authenticated = auth?.status === "authenticated";
+  const previewMode = !configured;
+  const canLoad = configured && authenticated;
+  const [documents, setDocuments] = useState<CustomerDocumentRecord[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loading, setLoading] = useState(canLoad);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadDocuments = useCallback(async () => {
+    if (!canLoad) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await loadCustomerDocuments();
+      setDocuments(result.documents);
+      setTotal(result.total);
+    } catch (loadError) {
+      setError(documentError(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, [canLoad]);
+
+  useEffect(() => {
+    void loadDocuments();
+  }, [loadDocuments]);
+
+  if (loading) {
+    return (
+      <PortalPageContainer
+        eyebrow="Customer account"
+        title="My Documents"
+        description="Loading the document metadata associated with your customer account."
+      >
+        <div className="portal-page-enter space-y-5">
+          <LoadingSkeletonCard label="Loading your documents" />
+          <div className="grid gap-5 md:grid-cols-2">
+            <LoadingSkeletonCard label="Loading document overview" />
+            <LoadingSkeletonCard label="Loading document metadata" />
+          </div>
+        </div>
+      </PortalPageContainer>
+    );
+  }
+
+  if (error !== null) {
+    return (
+      <PortalPageContainer
+        eyebrow="Customer account"
+        title="My Documents"
+        description="Your document metadata could not be loaded."
+      >
+        <div className="space-y-4">
+          <Alert variant="error" title="We couldn't load your documents">
+            {error}
+          </Alert>
+          <Button
+            type="button"
+            variant="portal"
+            onClick={() => {
+              void loadDocuments();
+            }}
+            className="w-full sm:w-auto"
+          >
+            Try again
+          </Button>
+        </div>
+      </PortalPageContainer>
+    );
+  }
+
+  const totalValue = previewMode ? "—" : total === null ? "—" : String(total);
+  const connectionLabel = previewMode ? "Not connected" : "Live";
+  const totalHint = previewMode
+    ? "Document metadata is not connected in this environment."
+    : "Document records associated with your customer account.";
+
   return (
     <PortalPageContainer
       eyebrow="Customer account"
@@ -73,15 +165,20 @@ export function DocumentsPage() {
             <div>
               <h2 className="text-lg font-semibold tracking-tight">Your document workspace</h2>
               <p className="mt-1 max-w-xl text-sm leading-6 text-slate-300">
-                Keep identity, education, employment, and supporting documents organized for your
-                applications.
+                {previewMode
+                  ? "Document metadata is not configured in this environment. No records are simulated here."
+                  : "These document records are loaded from your authenticated customer account."}
               </p>
-              <p className="mt-1 text-xs text-slate-400">No document data is connected yet.</p>
+              <p className="mt-1 text-xs text-slate-400">
+                {previewMode
+                  ? "No document data is connected yet."
+                  : `${total ?? 0} document record${total === 1 ? "" : "s"} associated with your account.`}
+              </p>
             </div>
           </div>
           <span className="inline-flex w-fit items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-cyan-100">
             <PortalIcon name="shield" className="h-3.5 w-3.5" />
-            Preview only
+            {previewMode ? "Preview only" : "Read-only"}
           </span>
         </div>
       </section>
@@ -90,20 +187,30 @@ export function DocumentsPage() {
         <PortalSectionHeader
           id="document-overview-heading"
           title="Document overview"
-          description="A summary of your document activity will appear here once documents are connected."
+          description="A summary of the document metadata available for your customer account."
           action={
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-              No live data
+              {previewMode ? "No live data" : "Read-only"}
             </span>
           }
         />
         <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          {overviewCards.map((card, index) => (
+          <div className="portal-card-enter h-full">
+            <StatCard
+              label="Total documents"
+              value={totalValue}
+              hint={totalHint}
+              icon="documents"
+              accent="blue"
+              badge={connectionLabel}
+            />
+          </div>
+          {statusCards.map((card, index) => (
             <div
               key={card.label}
               className="portal-card-enter h-full"
-              style={{ animationDelay: `${index * 40}ms` }}
+              style={{ animationDelay: `${(index + 1) * 40}ms` }}
             >
               <StatCard
                 label={card.label}
@@ -111,13 +218,14 @@ export function DocumentsPage() {
                 hint={card.hint}
                 icon={card.icon}
                 accent={card.accent}
-                badge="Not connected"
+                badge="Not stored"
               />
             </div>
           ))}
         </div>
         <p className="mt-3 text-xs leading-5 text-slate-400">
-          No document counts, statuses, or records are simulated in this preview.
+          The current document index stores object references and creation dates. It does not store
+          document names, categories, file types, or review statuses.
         </p>
       </section>
 
@@ -132,6 +240,10 @@ export function DocumentsPage() {
             <DocumentCategoryCard key={category.id} category={category} />
           ))}
         </div>
+        <p className="mt-3 text-xs leading-5 text-slate-400">
+          Category metadata is not stored in the current document index, so these categories are
+          guidance only.
+        </p>
       </section>
 
       <div className="grid gap-5 xl:grid-cols-[1.4fr_0.8fr]">
@@ -140,7 +252,48 @@ export function DocumentsPage() {
           description="View documents associated with your personal service and application workflows."
           className="portal-card-enter h-full"
         >
-          <DocumentEmptyState />
+          {documents.length === 0 ? (
+            <DocumentEmptyState
+              {...(previewMode
+                ? {
+                    title: "Document metadata is not connected",
+                    description:
+                      "Connect Supabase to load the document records associated with your authenticated customer account.",
+                    note: "No document records are simulated in this preview.",
+                  }
+                : {
+                    note: "Uploads are not connected in this read-only task.",
+                  })}
+            />
+          ) : (
+            <ul className="space-y-3" aria-label="Your document records">
+              {documents.map((document) => (
+                <li
+                  key={document.id}
+                  className="flex items-start gap-3 rounded-xl border border-slate-200/70 bg-slate-50/60 p-4"
+                >
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500">
+                    <PortalIcon name="documents" className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-slate-900">Document</p>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                        Metadata only
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Added {formatPortalDate(document.createdAt)}
+                    </p>
+                    <p className="mt-2 text-xs leading-5 text-slate-400">
+                      Name, category, file type, and review status are not stored in the current
+                      document index. The private Storage path is not displayed.
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </PortalCard>
 
         <DocumentUploadPreview />
@@ -149,7 +302,7 @@ export function DocumentsPage() {
       <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
         <PortalCard
           title="Document guidance"
-          description="A few practical reminders for when uploads are connected."
+          description="A few practical reminders for when document uploads are connected."
           tone="muted"
           className="portal-card-enter h-full"
         >
@@ -162,8 +315,7 @@ export function DocumentsPage() {
             ))}
           </ul>
           <p className="mt-4 text-[11px] leading-5 text-slate-400">
-            Guidance is informational only. No document is uploaded, scanned, or processed in this
-            preview.
+            This task is read-only. No document is uploaded, downloaded, scanned, or processed.
           </p>
         </PortalCard>
 
@@ -174,13 +326,12 @@ export function DocumentsPage() {
           className="portal-card-enter h-full"
         >
           <p className="text-xs leading-5 text-slate-600">
-            This page represents your own customer document workspace. It does not display other
-            customers&apos; documents or personal information, business documents, staff-only
-            attachments, or internal reviewer notes.
+            Document metadata is loaded only for your authenticated customer account through
+            Supabase row-level policies. This page does not display other customers&apos; documents,
+            Storage paths, signed URLs, business documents, or internal reviewer notes.
           </p>
           <p className="mt-3 text-[11px] leading-5 text-slate-400">
-            Document storage, access policies, and staff permissions are not connected or verified
-            in this preview.
+            Pending account deletion blocks customer document reads through the existing policies.
           </p>
         </PortalCard>
       </div>

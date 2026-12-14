@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { useOptionalAuth } from "../../auth/context";
+import { loadCustomerDocumentCount } from "../api";
 import { ActivityFeed, type ActivityFeedItem } from "../components/ActivityFeed";
 import { EmptyState } from "../components/EmptyState";
 import { Link } from "../components/Link";
@@ -66,12 +69,6 @@ const quickActions = [
     description: "Review account and application events.",
     icon: "activity",
   },
-] as const;
-
-const workspaceStatus = [
-  { label: "Profile", value: "Not started", tone: "amber" },
-  { label: "Documents", value: "Not connected", tone: "slate" },
-  { label: "Applications", value: "Not connected", tone: "slate" },
 ] as const;
 
 const activityItems: readonly ActivityFeedItem[] = [
@@ -151,6 +148,52 @@ export function OverviewSkeleton() {
 }
 
 export function OverviewPage() {
+  const auth = useOptionalAuth();
+  const configured = auth?.configured ?? false;
+  const authenticated = auth?.status === "authenticated";
+  const [documentCount, setDocumentCount] = useState<number | null>(null);
+  const [documentCountLoading, setDocumentCountLoading] = useState(configured && authenticated);
+  const [documentCountError, setDocumentCountError] = useState(false);
+
+  useEffect(() => {
+    if (!configured || !authenticated) return;
+
+    let active = true;
+    setDocumentCountLoading(true);
+    setDocumentCountError(false);
+
+    loadCustomerDocumentCount()
+      .then((count) => {
+        if (active) setDocumentCount(count);
+      })
+      .catch(() => {
+        if (active) setDocumentCountError(true);
+      })
+      .finally(() => {
+        if (active) setDocumentCountLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authenticated, configured]);
+
+  const workspaceStatus = [
+    { label: "Profile", value: "Not started", tone: "amber" },
+    {
+      label: "Documents",
+      value: configured
+        ? documentCountLoading
+          ? "Loading"
+          : documentCountError
+            ? "Unavailable"
+            : "Connected"
+        : "Not connected",
+      tone: configured ? "emerald" : "slate",
+    },
+    { label: "Applications", value: "Not connected", tone: "slate" },
+  ] as const;
+
   return (
     <PortalPageContainer
       eyebrow="Customer workspace"
@@ -214,7 +257,11 @@ export function OverviewPage() {
                     <span
                       aria-hidden="true"
                       className={`h-1.5 w-1.5 rounded-full ${
-                        row.tone === "amber" ? "bg-amber-400" : "bg-slate-400"
+                        row.tone === "amber"
+                          ? "bg-amber-400"
+                          : row.tone === "emerald"
+                            ? "bg-emerald-400"
+                            : "bg-slate-400"
                       }`}
                     />
                     {row.value}
@@ -223,7 +270,9 @@ export function OverviewPage() {
               ))}
             </dl>
             <p className="mt-4 text-[11px] leading-5 text-slate-400">
-              Preview only. No account data is connected.
+              {configured
+                ? "Customer profile and document reads are connected. Application data is not connected."
+                : "Preview only. No account data is connected."}
             </p>
           </div>
         </div>
@@ -233,29 +282,68 @@ export function OverviewPage() {
         <PortalSectionHeader
           id="workspace-stats-heading"
           title="Workspace at a glance"
-          description="A preview of the summary cards your connected account will use."
-          action={<DemoBadge />}
+          description={
+            configured
+              ? "Application cards are sample data; the document total comes from your customer account."
+              : "A preview of the summary cards your connected account will use."
+          }
+          action={
+            configured ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                Documents live
+              </span>
+            ) : (
+              <DemoBadge />
+            )
+          }
         />
         <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          {stats.map((stat, index) => (
-            <div
-              key={stat.label}
-              className="portal-card-enter h-full"
-              style={{ animationDelay: `${index * 40}ms` }}
-            >
-              <StatCard
-                label={stat.label}
-                value={stat.value}
-                hint={stat.hint}
-                icon={stat.icon}
-                accent={stat.accent}
-                badge="Sample"
-              />
-            </div>
-          ))}
+          {stats.map((stat, index) => {
+            const isDocumentStat = stat.label === "Total documents";
+            const value =
+              isDocumentStat && configured
+                ? documentCountError
+                  ? "—"
+                  : documentCountLoading || documentCount === null
+                    ? "—"
+                    : String(documentCount)
+                : stat.value;
+            const badge =
+              isDocumentStat && configured
+                ? documentCountError
+                  ? "Unavailable"
+                  : documentCountLoading || documentCount === null
+                    ? "Loading"
+                    : "Live"
+                : "Sample";
+            const hint =
+              isDocumentStat && configured
+                ? "Document records associated with your account."
+                : stat.hint;
+
+            return (
+              <div
+                key={stat.label}
+                className="portal-card-enter h-full"
+                style={{ animationDelay: `${index * 40}ms` }}
+              >
+                <StatCard
+                  label={stat.label}
+                  value={value}
+                  hint={hint}
+                  icon={stat.icon}
+                  accent={stat.accent}
+                  badge={badge}
+                />
+              </div>
+            );
+          })}
         </div>
         <p className="mt-3 text-xs leading-5 text-slate-400">
-          Illustrative values only. Live counts appear after your account is connected.
+          {configured
+            ? "Application cards remain sample data. The document total is loaded from your customer account."
+            : "Illustrative values only. Live counts appear after your account is connected."}
         </p>
       </section>
 

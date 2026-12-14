@@ -116,7 +116,9 @@ describe("PortalApp", () => {
     expect(
       await screen.findByRole("heading", { name: "My Documents", level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByText("No documents yet")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /document metadata is not connected/i }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /upload documents/i })).toBeDisabled();
   });
 

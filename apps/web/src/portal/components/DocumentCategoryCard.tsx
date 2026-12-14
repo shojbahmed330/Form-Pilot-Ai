@@ -13,7 +13,7 @@ export function DocumentCategoryCard({ category }: DocumentCategoryCardProps) {
           <PortalIcon name={category.icon} className="h-5 w-5" />
         </span>
         <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-          Not connected
+          Guidance
         </span>
       </div>
 
@@ -33,7 +33,7 @@ export function DocumentCategoryCard({ category }: DocumentCategoryCardProps) {
       </ul>
 
       <p className="mt-auto pt-4 text-[11px] leading-5 text-slate-400">
-        Document availability is not connected yet.
+        Category metadata is not stored in the current document index.
       </p>
     </article>
   );

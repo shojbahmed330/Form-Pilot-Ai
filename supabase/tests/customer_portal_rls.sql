@@ -228,6 +228,10 @@ begin
     raise exception 'Pending deletion must block portal identity reads';
   end if;
 
+  if (select count(*) from public.customer_document_objects) <> 0 then
+    raise exception 'Pending deletion must block customer document metadata reads';
+  end if;
+
   begin
     perform public.customer_portal_save_profile(
       '[{"field":"phone","value":"+65 5555 0202"}]'::jsonb

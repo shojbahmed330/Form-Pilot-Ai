@@ -1,6 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import type { CustomerProfileRecord, PortalProfile, ProfileSaveResult } from "./types";
+import type {
+  CustomerDocumentRecord,
+  CustomerDocumentsResult,
+  CustomerProfileRecord,
+  PortalProfile,
+  ProfileSaveResult,
+} from "./types";
 import { toProfilePayload } from "./validation";
 
 const AVATAR_BUCKET = "customer-avatars";
@@ -130,6 +136,55 @@ export async function loadCustomerProfile(): Promise<CustomerProfileRecord> {
           profileStatus: latestVersion.status,
         }),
   };
+}
+
+export async function loadCustomerDocuments(): Promise<CustomerDocumentsResult> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error, count } = await client
+    .from("customer_document_objects")
+    .select("id,created_at", { count: "exact" })
+    .order("created_at", { ascending: false });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your documents. Please try again."),
+    );
+  }
+
+  const documents: CustomerDocumentRecord[] = (data ?? []).map((record) => ({
+    id: record.id,
+    createdAt: record.created_at,
+  }));
+
+  return {
+    documents,
+    total: count ?? documents.length,
+  };
+}
+
+export async function loadCustomerDocumentCount(): Promise<number> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { count, error } = await client
+    .from("customer_document_objects")
+    .select("id", { count: "exact", head: true });
+
+  if (error !== null) {
+    throw new PortalDataError(mapDataError(error, "We could not load your document count."));
+  }
+
+  return count ?? 0;
 }
 
 export async function loadPortalProfile(): Promise<PortalProfile> {

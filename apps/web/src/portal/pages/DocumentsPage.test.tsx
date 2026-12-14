@@ -1,14 +1,84 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Session } from "@supabase/supabase-js";
+import { AuthContext, type AuthContextValue } from "../../auth/context";
+import { PortalDataError } from "../api";
 import { DocumentsPage } from "./DocumentsPage";
 
-describe("DocumentsPage", () => {
-  it("renders an honest document overview and empty state", () => {
-    render(<DocumentsPage />);
+const apiMocks = vi.hoisted(() => ({
+  loadCustomerDocuments: vi.fn(),
+}));
 
-    expect(screen.getByRole("heading", { name: "My Documents", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("Customer-only workspace")).toBeInTheDocument();
-    expect(screen.getByText("No documents yet")).toBeInTheDocument();
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>();
+  return {
+    ...actual,
+    loadCustomerDocuments: apiMocks.loadCustomerDocuments,
+  };
+});
+
+const baseAuth: AuthContextValue = {
+  configured: true,
+  loading: false,
+  status: "authenticated",
+  error: null,
+  session: null,
+  user: null,
+  signIn: async () => ({}),
+  signUp: async () => ({}),
+  signOut: async () => ({}),
+  resetPassword: async () => ({}),
+  updateEmail: async () => ({}),
+  updatePassword: async () => ({}),
+  refreshSession: async () => ({}),
+  retryInitialization: async () => {},
+};
+
+function sessionFor(email: string): Session {
+  return {
+    access_token: "test-access-token",
+    refresh_token: "test-refresh-token",
+    expires_in: 3600,
+    token_type: "bearer",
+    user: { id: "customer-1", email },
+  } as unknown as Session;
+}
+
+function renderDocuments(overrides: Partial<AuthContextValue> = {}) {
+  const session = sessionFor("ada@example.test");
+
+  return render(
+    <AuthContext.Provider
+      value={{
+        ...baseAuth,
+        session,
+        user: session.user,
+        ...overrides,
+      }}
+    >
+      <DocumentsPage />
+    </AuthContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  apiMocks.loadCustomerDocuments.mockResolvedValue({ documents: [], total: 0 });
+});
+
+describe("DocumentsPage", () => {
+  it("shows a loading state while documents are retrieved", () => {
+    apiMocks.loadCustomerDocuments.mockReturnValue(new Promise(() => {}));
+
+    renderDocuments();
+
+    expect(screen.getByText("Loading your documents")).toBeInTheDocument();
+  });
+
+  it("shows an empty state and an honest zero count", async () => {
+    renderDocuments();
+
+    expect(await screen.findByText("No documents yet")).toBeInTheDocument();
     expect(screen.getByText(/your uploaded documents will appear here/i)).toBeInTheDocument();
 
     const overview = screen.getByRole("region", { name: "Document overview" });
@@ -22,18 +92,74 @@ describe("DocumentsPage", () => {
       expect(within(overview).getByText(label)).toBeInTheDocument();
     }
 
-    expect(within(overview).getAllByText("—")).toHaveLength(4);
-    expect(within(overview).getAllByText("Not connected")).toHaveLength(4);
+    expect(within(overview).getByText("0")).toBeInTheDocument();
+    expect(within(overview).getByText("Live")).toBeInTheDocument();
+    expect(within(overview).getAllByText("Not stored")).toHaveLength(3);
     expect(
-      screen.getByText(/no document counts, statuses, or records are simulated/i),
+      screen.getByText(/the current document index stores object references and creation dates/i),
     ).toBeInTheDocument();
-
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(document.querySelectorAll("time")).toHaveLength(0);
+    expect(apiMocks.loadCustomerDocuments).toHaveBeenCalledTimes(1);
   });
 
-  it("renders every category with an unavailable state", () => {
-    render(<DocumentsPage />);
+  it("renders multiple real document metadata records without Storage paths", async () => {
+    apiMocks.loadCustomerDocuments.mockResolvedValue({
+      documents: [
+        { id: "d1", createdAt: "2026-12-01T10:00:00.000Z" },
+        { id: "d2", createdAt: "2026-12-03T10:00:00.000Z" },
+      ],
+      total: 2,
+    });
+
+    renderDocuments();
+
+    expect(await screen.findByRole("list", { name: "Your document records" })).toBeInTheDocument();
+    expect(screen.getAllByText("Document")).toHaveLength(2);
+    expect(screen.getAllByText("Metadata only")).toHaveLength(2);
+    expect(screen.getByText(/added dec 1, 2026/i)).toBeInTheDocument();
+    expect(screen.getByText(/added dec 3, 2026/i)).toBeInTheDocument();
+    expect(screen.queryByText(/customer-documents|customers\//i)).not.toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+  });
+
+  it("shows a safe load error and retries", async () => {
+    apiMocks.loadCustomerDocuments
+      .mockRejectedValueOnce(new PortalDataError("We could not load your documents."))
+      .mockResolvedValueOnce({ documents: [], total: 0 });
+
+    renderDocuments();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load your documents/i);
+    expect(screen.queryByRole("list", { name: "Your document records" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText("No documents yet")).toBeInTheDocument();
+    expect(apiMocks.loadCustomerDocuments).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not render document data when the session is rejected", async () => {
+    apiMocks.loadCustomerDocuments.mockRejectedValue(
+      new PortalDataError("Your session has expired. Please sign in again."),
+    );
+
+    renderDocuments();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/session has expired/i);
+    expect(screen.queryByRole("list", { name: "Your document records" })).not.toBeInTheDocument();
+  });
+
+  it("handles unexpected exceptions safely", async () => {
+    apiMocks.loadCustomerDocuments.mockRejectedValue(new Error("network down"));
+
+    renderDocuments();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load your documents/i);
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it("shows guidance-only category cards", async () => {
+    renderDocuments();
+    await screen.findByText("No documents yet");
 
     for (const title of [
       "Identity & Personal Documents",
@@ -45,43 +171,39 @@ describe("DocumentsPage", () => {
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
     }
 
-    expect(screen.getAllByText("Not connected")).toHaveLength(9);
-    expect(screen.getAllByText(/document availability is not connected yet/i)).toHaveLength(5);
+    expect(screen.getAllByText("Guidance")).toHaveLength(5);
+    expect(screen.getAllByText(/category metadata is not stored/i).length).toBeGreaterThan(0);
   });
 
-  it("shows a clearly disabled upload preview without fake progress", () => {
-    render(<DocumentsPage />);
+  it("keeps the upload control disabled and read-only", async () => {
+    renderDocuments();
+    await screen.findByText("No documents yet");
 
     expect(screen.getByText("Upload area coming soon")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /upload documents/i })).toBeDisabled();
-    expect(screen.getByText(/planned formats include pdf, jpeg, and png/i)).toBeInTheDocument();
-    expect(screen.getByText(/file size limits are not finalized/i)).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByText(/upload complete|upload successful/i)).not.toBeInTheDocument();
   });
 
-  it("keeps the workspace customer-scoped and free of business data", () => {
-    render(<DocumentsPage />);
+  it("keeps the workspace customer-scoped and free of business data", async () => {
+    renderDocuments();
+    await screen.findByText("No documents yet");
 
     expect(screen.getByText(/does not display other customers/i)).toBeInTheDocument();
-    expect(screen.getByText(/not connected or verified in this preview/i)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/revenue|staff management|organization administration/i),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/reviewer feedback|approved by|uploaded on/i),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText(/storage paths, signed urls/i)).toBeInTheDocument();
+    expect(screen.queryByText("Revenue")).not.toBeInTheDocument();
+    expect(screen.queryByText("Staff management")).not.toBeInTheDocument();
   });
 
-  it("shows concise document guidance", () => {
-    render(<DocumentsPage />);
+  it("shows a non-simulated preview when Supabase is not configured", () => {
+    renderDocuments({ configured: false, status: "unauthenticated", session: null, user: null });
 
+    expect(screen.getByText(/document metadata is not configured/i)).toBeInTheDocument();
     expect(
-      screen.getByText("Keep important supporting documents organized by category."),
+      screen.getByRole("heading", { name: /document metadata is not connected/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Provide clear and readable document files.")).toBeInTheDocument();
-    expect(
-      screen.getByText("Upload only documents relevant to the requested service."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Preview only")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Your document records" })).not.toBeInTheDocument();
+    expect(apiMocks.loadCustomerDocuments).not.toHaveBeenCalled();
   });
 });

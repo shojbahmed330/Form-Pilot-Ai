@@ -32,3 +32,13 @@ export type CustomerProfileRecord = {
   profileVersionId?: string;
   profileStatus?: string;
 };
+
+export type CustomerDocumentRecord = {
+  id: string;
+  createdAt: string;
+};
+
+export type CustomerDocumentsResult = {
+  documents: CustomerDocumentRecord[];
+  total: number;
+};
