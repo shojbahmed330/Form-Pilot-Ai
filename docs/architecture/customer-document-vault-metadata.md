@@ -9,6 +9,7 @@
 
 **Related documents**
 
+- [`customer-document-vault-readiness.md`](customer-document-vault-readiness.md)
 - [`../phase-0/database-erd.md`](../phase-0/database-erd.md)
 - [`../phase-0/database-data-dictionary.md`](../phase-0/database-data-dictionary.md)
 - [`../phase-0/document-lifecycle.md`](../phase-0/document-lifecycle.md)
