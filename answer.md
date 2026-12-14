@@ -5383,4 +5383,9 @@ Web suite: **21 files / 159 tests**, all passing.
 
 ## 9. Final Git state
 
-- Will be recorded after commit/push in the push-confirmation addendum below.
+- Implementation commit: `8bb092a` — `feat: add centralized routing, role guards and error boundary`.
+- Documentation commit: `168a5bce3d1d229c2c531d5ddf58d7c96fd30d6c` — `docs: record task 18 routing auth guards report`.
+- Both commits pushed to `origin/main` (`56b9998..168a5bc`); verified remote HEAD = `168a5bce3d1d229c2c531d5ddf58d7c96fd30d6c`.
+- A follow-up documentation correction recording this push was then committed and pushed; final remote HEAD was re-verified.
+- Working tree clean; no secrets or `.env.local` were committed.
+- No Supabase migrations, RLS, Storage, API, or worker changes were made in Task 18.
