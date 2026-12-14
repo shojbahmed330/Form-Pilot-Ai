@@ -4946,3 +4946,127 @@ The Task 14 report's original Git-state section described the state before the s
 - Remote GitHub state is verified. The local working-tree cleanliness is not established by this remote-only check and must be verified in the active H: workspace before further local changes.
 
 No source implementation, migration, RLS, Storage, API, scanner, or AI/OCR work was added by this correction. This addendum corrects the final Git-state record only.
+
+---
+
+# Phase 3 — Task 15: Complete UI Audit & Implementation Gap Analysis Execution Report
+
+**Date/time:** 2026-12-14
+
+**Branch:** `main`
+
+**Status:** Audit and documentation only. No UI, route, auth, RLS, Storage, API, AI, or migration change was made. Changes remain uncommitted pending authorization.
+
+## 1. Repository baseline and synchronization
+
+- Working directory: `H:\Form-Pilot-Ai` (authoritative; not a Temp workspace).
+- Local HEAD at Task 15 start: `a9bee19d5053a4f308474765f98cdbdf28e26cbf`.
+- `git fetch origin` found `origin/main` at `00e092cf444a8aa3bec5b17700f962730da0c6b6`, one commit ahead: `docs: correct task 14 final git state` (adds a `answer.md` Task 14 Git-state addendum).
+- The remote commit is a direct descendant of local HEAD; no divergence or history rewrite. Local `main` was fast-forwarded with `git merge --ff-only origin/main` to `00e092c`.
+- Verified Task 14 addendum exists in `answer.md`.
+- Working tree was clean before the audit.
+
+## 2. Files inspected
+
+- `apps/web/src/App.tsx`, `main.tsx`, `styles.css`, `lib/navigate.ts`, `lib/supabase.ts`.
+- All 8 portal pages, 29 portal components, `navigation.ts`, `documents.ts`, `profile.ts`, `types.ts`, `validation.ts`, `api.ts`.
+- Auth: `AuthProvider.tsx`, `ProtectedRoute.tsx`, `context.ts`, `SessionError.tsx`, `SessionLoading.tsx`, `PreviewModeBanner.tsx`.
+- All 14 web test files (125 tests) and test setup.
+- `apps/web/index.html`, Tailwind config, web/root `package.json` scripts.
+- `apps/api/src/app.ts` and route/auth/health modules (to confirm the UI does not use the API).
+- `docs/phase-0/role-permission-matrix.md`, `mvp-scope.md`, `database-erd.md`, `database-data-dictionary.md`, `rls-policy-matrix.md`, `unresolved-decisions.md`.
+- `docs/architecture/customer-document-vault-owner-decisions.md`, `customer-document-vault-implementation-impact.md`, `customer-identity-vault-reconciliation.md`.
+- `docs/audit/` existing reports, `README.md`, `docs/roadmap/implementation-plan.md`.
+- `answer.md` through Task 14.
+
+## 3. Runtime spot-check performed
+
+Started the Vite web app locally and inspected with the in-app browser:
+
+- `/portal`, `/portal/documents`, `/portal/profile`, `/portal/applications`, `/portal/activity`, `/portal/settings`, `/portal/login`, `/portal/register`, `/portal/forgot-password`, `/portal/unknown`, `/app`.
+- At 1000 px viewport: no console errors, no horizontal overflow (`scrollWidth 985` vs `innerWidth 1000`).
+- No viewport emulation was available, so 390/768/1440 mobile/tablet/desktop results were assessed from CSS and are labeled as static in the audit.
+- Lighthouse returned no scores in this environment; no automated accessibility pass is claimed.
+
+## 4. Documents created
+
+- `docs/audit/phase-3-complete-ui-audit.md`
+- `docs/audit/phase-3-ui-screen-matrix.md`
+- `docs/audit/phase-3-ui-implementation-roadmap.md`
+
+No other file was created or modified except this `answer.md` report.
+
+## 5. Important findings
+
+1. **Only the Customer Portal has UI.** Owner, Admin, Operator, Reviewer, and Platform Admin workspaces are absent. `/app` is an unauthenticated placeholder.
+2. **Functional slices:** registration, login, forgot/reset password, logout/session expiry, profile load/save, read-only document metadata, overview document count.
+3. **Placeholders:** Applications, Activity, Settings, unknown-route fallback, `/app`, `/health`.
+4. **Missing customer workflows:** application details/progress, customer approval, consent/access grants, notifications, support, account-deletion request, document upload/download/status, avatar UI.
+5. **Documents are metadata-only:** `customer_document_objects` exposes only `id`/`created_at`; no name/category/MIME/status/version/uploader. The UI is honest but cannot satisfy the approved vault.
+6. **No role separation UI:** no Owner/Admin/Operator/Reviewer navigation or permission-differentiated actions; the approved role matrix is not represented.
+7. **Direct Supabase access:** the web app never calls the Fastify API; `/api` has only health/ready. Security depends on RLS and client queries, with no API authorization/audit layer.
+8. **Stale/misleading copy:** shell footer says no live data while profile/documents can be live; overview says documents are not connected while showing a live count; sidebar says data will be connected later.
+9. **Real defects:** `TextField`/`SelectField` error text uses a space-separated `id`; drawer lacks focus trap/return; no ErrorBoundary; all routes share one title/meta; no route-change focus/scroll; account menu does not close on navigation; dead API/components; README says the portal is not wired into routes.
+10. **Strengths:** honest demo/preview labels, consistent design language, loading/empty/error states for working slices, safe auth errors, sanitized `returnTo`, duplicate-submit prevention, and 125 passing web tests.
+
+## 6. Role-wise completion assessment
+
+| Role experience | Assessment |
+|---|---|
+| Customer Portal | Foundation only. Auth/profile/document-read slices work; applications/activity/settings are placeholders; approvals, consent, notifications, support, deletion are missing. |
+| Owner Workspace | 0% — no screens, routes, or guarded staff shell. |
+| Admin Workspace | 0% — no screens; Owner/Admin differences unrepresented. |
+| Operator Workspace | 0% — no assigned-customer, document, application, AI, or queue UI. |
+| Reviewer Workspace | 0% — no review queue, field verification, corrections, or internal approval UI. |
+| Platform Admin | Not in approved MVP scope; no UI. |
+
+Screen matrix totals: 6 COMPLETE, 6 PARTIAL, 5 PLACEHOLDER, 53 MISSING, 4 BLOCKED, 13 NOT_REQUIRED (87 rows).
+
+## 7. Major blockers
+
+- D-07 staff authorization and missing organization/member/assignment tables.
+- D-08 storage architecture (bucket/path/signing/quarantine).
+- D-09 category/type/status vocabulary.
+- U-19R formats/quotas/page/pixel limits.
+- Legal basis (U-33/U-08) and legal-hold conflict review.
+- Document Vault schema/version/scan/context implementation.
+- Applications/approvals/consent persistence and APIs.
+- Platform Admin product scope decision.
+- WCAG/localization target (U-14) and Playwright/visual-regression approval.
+
+## 8. Verification performed
+
+| Check | Result |
+|---|---|
+| Web tests (`pnpm --filter @formpilot/web test:run`) | Pass — 14 files, 125 tests |
+| Web typecheck | Pass |
+| Workspace lint | Pass |
+| `pnpm check:links` | Pass — 56 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass — all matched files use Prettier |
+| `git diff --check` | Pass — no whitespace errors |
+| Runtime browser spot-check | 11 routes at 1000 px; 0 console errors; no horizontal overflow |
+| Automated accessibility/Lighthouse | Not available/returned no scores; not claimed |
+
+No implementation tests were added because no UI code changed.
+
+## 9. Implementation restrictions respected
+
+- No UI screen, React component, route, auth guard, or styling change.
+- No dependency, Supabase migration, RLS policy, Storage bucket, or API endpoint.
+- No AI/OCR/browser automation UI; no Document Vault implementation.
+- No unresolved decision marked approved.
+- No Task 16 work started.
+
+## 10. Actual final Git state
+
+- Branch: `main`.
+- HEAD: `00e092cf444a8aa3bec5b17700f962730da0c6b6` (unchanged; audit changes are uncommitted).
+- `origin/main`: `00e092cf444a8aa3bec5b17700f962730da0c6b6`.
+- Untracked: the three audit documents above.
+- Modified: `answer.md`.
+- No commit or push was performed for Task 15; commit/push requires separate authorization.
+- No secrets or credentials were added.
+
+## 11. Next recommended task
+
+Review the three audit documents and approve the roadmap sequence. The first safe implementation task is **A1 — UI foundation defects and primitive contracts**, followed by A2 routing/guards and A3 role/account-type separation. Do not start customer/staff screen expansion before those foundation tasks and the remaining D-07/D-08/D-09/U-19R/legal approvals. Do not start Task 16.
