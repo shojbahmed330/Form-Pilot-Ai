@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { AuthProvider } from "../auth/AuthProvider";
 import { PortalApp } from "./PortalApp";
 import { OverviewSkeleton } from "./pages/OverviewPage";
 
@@ -97,12 +98,16 @@ describe("PortalApp", () => {
   });
 
   it("renders the profile page for the profile route", async () => {
-    render(<PortalApp pathname="/portal/profile" />);
+    render(
+      <AuthProvider>
+        <PortalApp pathname="/portal/profile" />
+      </AuthProvider>,
+    );
 
     expect(
       await screen.findByRole("heading", { name: "My Profile", level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /edit profile/i })).toBeInTheDocument();
+    expect(screen.getByText(/profile persistence is not configured/i)).toBeInTheDocument();
   });
 
   it("renders the documents page for the documents route", async () => {

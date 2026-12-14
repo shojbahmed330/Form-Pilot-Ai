@@ -1,32 +1,22 @@
 import type { PortalIconName } from "./components/PortalIcon";
-import { PROFILE_FIELD_LIMITS, portalInitials, validateEmail } from "./validation";
+import { PROFILE_FIELD_LIMITS, portalInitials } from "./validation";
 
 export type ProfileDraft = {
   full_name: string;
+  preferred_name: string;
   date_of_birth: string;
-  gender: string;
-  nationality: string;
-  country_of_residence: string;
   email: string;
   phone: string;
-  alternate_phone: string;
   country: string;
   address_line1: string;
+  address_line2: string;
   city: string;
   postal_code: string;
-  preferred_language: string;
-  occupation: string;
-  emergency_contact: string;
 };
 
 export type ProfileFieldKey = keyof ProfileDraft;
 export type ProfileErrors = Partial<Record<ProfileFieldKey, string>>;
-export type ProfileFieldGroup = "personal" | "contact" | "additional";
-
-export type ProfileSelectOption = {
-  value: string;
-  label: string;
-};
+export type ProfileFieldGroup = "personal" | "contact";
 
 export type ProfileFieldConfig = {
   key: ProfileFieldKey;
@@ -37,46 +27,22 @@ export type ProfileFieldConfig = {
   autoComplete?: string;
   maxLength?: number;
   required?: boolean;
-  options?: readonly ProfileSelectOption[];
+  readOnly?: boolean;
   hint?: string;
 };
 
 export const EMPTY_PROFILE: ProfileDraft = {
   full_name: "",
+  preferred_name: "",
   date_of_birth: "",
-  gender: "",
-  nationality: "",
-  country_of_residence: "",
   email: "",
   phone: "",
-  alternate_phone: "",
   country: "",
   address_line1: "",
+  address_line2: "",
   city: "",
   postal_code: "",
-  preferred_language: "",
-  occupation: "",
-  emergency_contact: "",
 };
-
-export const GENDER_OPTIONS: readonly ProfileSelectOption[] = [
-  { value: "", label: "Select gender" },
-  { value: "Female", label: "Female" },
-  { value: "Male", label: "Male" },
-  { value: "Non-binary", label: "Non-binary" },
-  { value: "Prefer not to say", label: "Prefer not to say" },
-];
-
-export const LANGUAGE_OPTIONS: readonly ProfileSelectOption[] = [
-  { value: "", label: "Select language" },
-  { value: "English", label: "English" },
-  { value: "Bengali", label: "Bengali" },
-  { value: "Hindi", label: "Hindi" },
-  { value: "Arabic", label: "Arabic" },
-  { value: "Spanish", label: "Spanish" },
-  { value: "French", label: "French" },
-  { value: "Other", label: "Other" },
-];
 
 export const PROFILE_FIELDS: readonly ProfileFieldConfig[] = [
   {
@@ -90,6 +56,15 @@ export const PROFILE_FIELDS: readonly ProfileFieldConfig[] = [
     required: true,
   },
   {
+    key: "preferred_name",
+    label: "Preferred name",
+    icon: "profile",
+    group: "personal",
+    type: "text",
+    autoComplete: "nickname",
+    maxLength: PROFILE_FIELD_LIMITS.preferred_name,
+  },
+  {
     key: "date_of_birth",
     label: "Date of birth",
     icon: "calendar",
@@ -99,37 +74,14 @@ export const PROFILE_FIELDS: readonly ProfileFieldConfig[] = [
     maxLength: PROFILE_FIELD_LIMITS.date_of_birth,
   },
   {
-    key: "gender",
-    label: "Gender",
-    icon: "profile",
-    group: "personal",
-    options: GENDER_OPTIONS,
-  },
-  {
-    key: "nationality",
-    label: "Nationality",
-    icon: "globe",
-    group: "personal",
-    type: "text",
-    maxLength: 80,
-  },
-  {
-    key: "country_of_residence",
-    label: "Country of residence",
-    icon: "mapPin",
-    group: "personal",
-    type: "text",
-    autoComplete: "country-name",
-    maxLength: 80,
-  },
-  {
     key: "email",
     label: "Email address",
     icon: "mail",
     group: "contact",
     type: "email",
     autoComplete: "email",
-    required: true,
+    readOnly: true,
+    hint: "Email is managed through account access and cannot be changed here.",
   },
   {
     key: "phone",
@@ -138,14 +90,6 @@ export const PROFILE_FIELDS: readonly ProfileFieldConfig[] = [
     group: "contact",
     type: "tel",
     autoComplete: "tel",
-    maxLength: PROFILE_FIELD_LIMITS.phone,
-  },
-  {
-    key: "alternate_phone",
-    label: "Alternate phone number",
-    icon: "phone",
-    group: "contact",
-    type: "tel",
     maxLength: PROFILE_FIELD_LIMITS.phone,
   },
   {
@@ -167,6 +111,15 @@ export const PROFILE_FIELDS: readonly ProfileFieldConfig[] = [
     maxLength: PROFILE_FIELD_LIMITS.address_line1,
   },
   {
+    key: "address_line2",
+    label: "Address line 2",
+    icon: "home",
+    group: "contact",
+    type: "text",
+    autoComplete: "address-line2",
+    maxLength: PROFILE_FIELD_LIMITS.address_line2,
+  },
+  {
     key: "city",
     label: "City",
     icon: "mapPin",
@@ -184,50 +137,59 @@ export const PROFILE_FIELDS: readonly ProfileFieldConfig[] = [
     autoComplete: "postal-code",
     maxLength: PROFILE_FIELD_LIMITS.postal_code,
   },
-  {
-    key: "preferred_language",
-    label: "Preferred language",
-    icon: "globe",
-    group: "additional",
-    options: LANGUAGE_OPTIONS,
-  },
-  {
-    key: "occupation",
-    label: "Occupation",
-    icon: "briefcase",
-    group: "additional",
-    type: "text",
-    maxLength: 80,
-  },
-  {
-    key: "emergency_contact",
-    label: "Emergency contact",
-    icon: "shield",
-    group: "additional",
-    type: "text",
-    maxLength: 80,
-    hint: "Name and phone number",
-  },
+];
+
+export const PROFILE_SAVE_KEYS: readonly ProfileFieldKey[] = [
+  "full_name",
+  "preferred_name",
+  "date_of_birth",
+  "phone",
+  "country",
+  "address_line1",
+  "address_line2",
+  "city",
+  "postal_code",
 ];
 
 const COMPLETION_KEYS: readonly ProfileFieldKey[] = [
   "full_name",
   "date_of_birth",
-  "gender",
-  "nationality",
-  "country_of_residence",
-  "email",
   "phone",
   "country",
   "address_line1",
   "city",
   "postal_code",
-  "preferred_language",
-  "occupation",
 ];
 
 export function profileFieldsByGroup(group: ProfileFieldGroup): readonly ProfileFieldConfig[] {
   return PROFILE_FIELDS.filter((field) => field.group === group);
+}
+
+export function profileDraftFromFields(
+  fields: Record<string, string>,
+  email: string,
+): ProfileDraft {
+  const draft: ProfileDraft = { ...EMPTY_PROFILE, email };
+
+  for (const field of PROFILE_FIELDS) {
+    if (field.key === "email") continue;
+
+    if (fields[field.key] !== undefined) {
+      draft[field.key] = fields[field.key] ?? "";
+    }
+  }
+
+  return draft;
+}
+
+export function profileFieldsForSave(draft: ProfileDraft): Record<string, string> {
+  const fields: Record<string, string> = {};
+
+  for (const key of PROFILE_SAVE_KEYS) {
+    fields[key] = draft[key].trim();
+  }
+
+  return fields;
 }
 
 export function calculateProfileCompletion(draft: ProfileDraft): {
@@ -273,19 +235,9 @@ export function validateProfileDraft(draft: ProfileDraft): ProfileErrors {
     errors.full_name = "Full name is required.";
   }
 
-  const emailError = validateEmail(draft.email);
-  if (emailError !== null) {
-    errors.email = emailError;
-  }
-
   const phoneError = validatePhone(draft.phone);
   if (phoneError !== undefined) {
     errors.phone = phoneError;
-  }
-
-  const alternatePhoneError = validatePhone(draft.alternate_phone);
-  if (alternatePhoneError !== undefined) {
-    errors.alternate_phone = alternatePhoneError;
   }
 
   if (draft.date_of_birth.trim().length > 0) {
@@ -308,7 +260,7 @@ export function validateProfileDraft(draft: ProfileDraft): ProfileErrors {
 }
 
 export function profileDisplayName(draft: ProfileDraft): string {
-  return draft.full_name.trim() || "Your Name";
+  return draft.full_name.trim() || draft.preferred_name.trim() || "Your Name";
 }
 
 export function profileInitials(draft: ProfileDraft): string {

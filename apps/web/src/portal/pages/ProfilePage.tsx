@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "../../auth/context";
+import { loadCustomerProfile, PortalDataError, savePortalProfile } from "../api";
 import { Alert } from "../components/Alert";
+import { Button } from "../components/Button";
+import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
 import { PortalIcon } from "../components/PortalIcon";
 import { PortalPageContainer } from "../components/PortalPageContainer";
@@ -10,7 +14,9 @@ import {
   calculateProfileCompletion,
   EMPTY_PROFILE,
   profileDisplayName,
+  profileDraftFromFields,
   profileFieldsByGroup,
+  profileFieldsForSave,
   profileInitials,
   validateProfileDraft,
   type ProfileDraft,
@@ -19,7 +25,14 @@ import {
   type ProfileFieldGroup,
   type ProfileFieldKey,
 } from "../profile";
+import type { CustomerProfileRecord } from "../types";
 import { formatPortalDate } from "../validation";
+
+type ProfileNotice = {
+  variant: "success" | "info" | "error";
+  title: string;
+  message: string;
+};
 
 const helpItems = [
   {
@@ -32,9 +45,9 @@ const helpItems = [
       "Authorized staff can reach you when an application needs clarification or a decision.",
   },
   {
-    title: "Supports your workflow",
+    title: "Versioned profile history",
     description:
-      "Your profile is the foundation for documents, applications, and approval steps in later tasks.",
+      "Each save creates a new profile version so the latest saved details stay traceable.",
   },
   {
     title: "Scoped staff access",
@@ -80,19 +93,70 @@ function ProfileSection({
   );
 }
 
+function profileLoadError(error: unknown): string {
+  if (error instanceof PortalDataError) return error.message;
+
+  return "We couldn't load your profile. Please try again.";
+}
+
+function profileSaveError(error: unknown): string {
+  if (error instanceof PortalDataError) return error.message;
+
+  return "We couldn't save your profile. Please try again.";
+}
+
 export function ProfilePage() {
-  const [saved, setSaved] = useState<ProfileDraft>({ ...EMPTY_PROFILE });
-  const [draft, setDraft] = useState<ProfileDraft>({ ...EMPTY_PROFILE });
+  const { configured, status, session } = useAuth();
+  const initialEmail = session?.user.email ?? "";
+  const [saved, setSaved] = useState<ProfileDraft>({ ...EMPTY_PROFILE, email: initialEmail });
+  const [draft, setDraft] = useState<ProfileDraft>({ ...EMPTY_PROFILE, email: initialEmail });
   const [editing, setEditing] = useState(false);
   const [errors, setErrors] = useState<ProfileErrors>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ProfileNotice | null>(null);
   const [focusSummary, setFocusSummary] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(configured);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [profileVersion, setProfileVersion] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const savingRef = useRef(false);
 
   const active = editing ? draft : saved;
   const completion = calculateProfileCompletion(active);
   const displayName = profileDisplayName(active);
   const initials = profileInitials(active);
+
+  const applyRecord = useCallback((record: CustomerProfileRecord) => {
+    const next = profileDraftFromFields(record.fields, record.email);
+    setSaved(next);
+    setDraft(next);
+    setProfileVersion(record.profileVersion ?? null);
+  }, []);
+
+  const loadProfile = useCallback(async () => {
+    if (!configured) {
+      setLoadingProfile(false);
+      return;
+    }
+
+    setLoadingProfile(true);
+    setLoadError(null);
+
+    try {
+      const record = await loadCustomerProfile();
+      applyRecord(record);
+    } catch (error) {
+      setLoadError(profileLoadError(error));
+    } finally {
+      setLoadingProfile(false);
+    }
+  }, [applyRecord, configured]);
+
+  useEffect(() => {
+    if (configured && status === "authenticated") {
+      void loadProfile();
+    }
+  }, [configured, loadProfile, status]);
 
   useEffect(() => {
     if (!editing) return;
@@ -111,6 +175,8 @@ export function ProfilePage() {
   }, [focusSummary]);
 
   const startEditing = () => {
+    if (!configured || loadingProfile || loadError !== null) return;
+
     setDraft({ ...saved });
     setErrors({});
     setNotice(null);
@@ -118,12 +184,16 @@ export function ProfilePage() {
   };
 
   const cancelEditing = () => {
+    if (savingRef.current) return;
+
     setDraft({ ...saved });
     setErrors({});
     setEditing(false);
   };
 
   const changeField = (field: ProfileFieldKey, value: string) => {
+    if (savingRef.current) return;
+
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => {
       if (current[field] === undefined) return current;
@@ -134,11 +204,15 @@ export function ProfilePage() {
     });
   };
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
+    if (savingRef.current) return;
+
     const cleaned = { ...draft };
 
     for (const key of Object.keys(cleaned) as ProfileFieldKey[]) {
-      cleaned[key] = cleaned[key].trim();
+      if (key !== "email") {
+        cleaned[key] = cleaned[key].trim();
+      }
     }
 
     const nextErrors = validateProfileDraft(cleaned);
@@ -149,11 +223,85 @@ export function ProfilePage() {
       return;
     }
 
-    setSaved(cleaned);
-    setDraft(cleaned);
-    setEditing(false);
-    setNotice("Profile preview updated locally. These changes are not saved to an account.");
+    savingRef.current = true;
+    setSaving(true);
+    setNotice(null);
+
+    try {
+      const result = await savePortalProfile(profileFieldsForSave(cleaned));
+      setSaved(cleaned);
+      setDraft(cleaned);
+      setProfileVersion(result.version);
+      setEditing(false);
+      setNotice({
+        variant: "success",
+        title: "Profile saved",
+        message: "Your profile changes have been saved to your customer account.",
+      });
+
+      try {
+        const refreshed = await loadCustomerProfile();
+        applyRecord(refreshed);
+      } catch {
+        // The save succeeded; retain the submitted values if refresh is temporarily unavailable.
+      }
+    } catch (error) {
+      setNotice({
+        variant: "error",
+        title: "Profile not saved",
+        message: profileSaveError(error),
+      });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
+
+  if (configured && loadingProfile) {
+    return (
+      <PortalPageContainer
+        eyebrow="Customer account"
+        title="My Profile"
+        description="Loading the profile saved to your customer account."
+      >
+        <div className="portal-page-enter space-y-5">
+          <LoadingSkeletonCard label="Loading your profile" />
+          <div className="grid gap-5 md:grid-cols-2">
+            <LoadingSkeletonCard label="Loading personal information" />
+            <LoadingSkeletonCard label="Loading contact information" />
+          </div>
+        </div>
+      </PortalPageContainer>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <PortalPageContainer
+        eyebrow="Customer account"
+        title="My Profile"
+        description="Your saved customer profile could not be loaded."
+      >
+        <div className="space-y-4">
+          <Alert variant="error" title="We couldn't load your profile">
+            {loadError}
+          </Alert>
+          <Button
+            type="button"
+            variant="portal"
+            onClick={() => {
+              void loadProfile();
+            }}
+            className="w-full sm:w-auto"
+          >
+            Try again
+          </Button>
+        </div>
+      </PortalPageContainer>
+    );
+  }
+
+  const previewMode = !configured;
 
   return (
     <PortalPageContainer
@@ -161,14 +309,19 @@ export function ProfilePage() {
       title={editing ? "Edit profile" : "My Profile"}
       description={
         editing
-          ? "Update the preview fields below. Nothing is sent to a server or saved to an account."
+          ? "Update the details saved to your customer account. Changes are recorded as a new profile version."
           : "Keep your personal and contact details accurate for the applications prepared on your behalf."
       }
       actions={
         editing ? (
           <span className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
             <PortalIcon name="edit" className="h-3.5 w-3.5" />
-            Editing preview
+            Editing profile
+          </span>
+        ) : previewMode ? (
+          <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+            <PortalIcon name="lock" className="h-3.5 w-3.5" />
+            Preview only
           </span>
         ) : (
           <button
@@ -182,9 +335,16 @@ export function ProfilePage() {
         )
       }
     >
+      {previewMode ? (
+        <Alert variant="info" title="Profile persistence is not configured">
+          Supabase is not configured in this environment. You can review the profile layout, but
+          editing and saving are unavailable.
+        </Alert>
+      ) : null}
+
       {notice === null ? null : (
-        <Alert variant="info" title="Preview updated">
-          {notice}
+        <Alert variant={notice.variant} title={notice.title}>
+          {notice.message}
         </Alert>
       )}
 
@@ -205,11 +365,21 @@ export function ProfilePage() {
                     {displayName}
                   </h2>
                   <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-                    Preview
+                    {previewMode
+                      ? "Preview"
+                      : profileVersion === null
+                        ? "No profile version"
+                        : "Saved profile"}
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-500">Customer profile</p>
-                <p className="mt-1 text-xs text-slate-400">No account data is connected yet.</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {previewMode
+                    ? "Connect Supabase to load and save profile data."
+                    : profileVersion === null
+                      ? "No profile details have been saved yet."
+                      : `Profile version ${profileVersion} · Saved to your customer account`}
+                </p>
               </div>
             </div>
 
@@ -237,9 +407,12 @@ export function ProfilePage() {
                 value={draft}
                 errors={errors}
                 onChange={changeField}
-                onSubmit={saveProfile}
+                onSubmit={() => {
+                  void saveProfile();
+                }}
                 onCancel={cancelEditing}
                 errorSummaryRef={errorSummaryRef}
+                saving={saving}
               />
             </PortalCard>
           ) : (
@@ -256,12 +429,6 @@ export function ProfilePage() {
                 group="contact"
                 draft={saved}
               />
-              <ProfileSection
-                title="Additional information"
-                description="Optional context that can make applications easier to prepare."
-                group="additional"
-                draft={saved}
-              />
             </>
           )}
         </div>
@@ -270,7 +437,7 @@ export function ProfilePage() {
           <ProfileCompletionCard
             percent={completion.percent}
             missing={completion.missing}
-            onEdit={editing ? undefined : startEditing}
+            onEdit={previewMode || editing ? undefined : startEditing}
             editing={editing}
           />
 
@@ -295,7 +462,7 @@ export function ProfilePage() {
               ))}
             </ul>
             <p className="mt-4 text-[11px] leading-5 text-slate-400">
-              This preview does not request national ID, passport, or financial details.
+              This profile does not request national ID, passport, or financial details.
             </p>
           </PortalCard>
 
@@ -306,12 +473,13 @@ export function ProfilePage() {
             className="portal-card-enter"
           >
             <p className="text-xs leading-5 text-slate-600">
-              This preview is scoped to one customer profile. It does not display other customers,
-              their documents or applications, business analytics, staff notes, or organization
+              Profile reads and saves are scoped to your authenticated customer account. This page
+              does not display other customers, business analytics, staff notes, or organization
               administration.
             </p>
             <p className="mt-3 text-[11px] leading-5 text-slate-400">
-              No verification badges or external checks are shown because none are connected.
+              Access is enforced by Supabase row-level policies. No verification badges or external
+              checks are shown because none are connected.
             </p>
           </PortalCard>
         </div>

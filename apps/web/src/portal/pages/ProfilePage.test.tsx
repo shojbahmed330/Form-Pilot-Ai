@@ -1,137 +1,300 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Session } from "@supabase/supabase-js";
+import { AuthContext, type AuthContextValue } from "../../auth/context";
+import { PortalDataError } from "../api";
 import { ProfilePage } from "./ProfilePage";
 
-function openEditor() {
-  fireEvent.click(screen.getByRole("button", { name: /edit profile/i }));
+const apiMocks = vi.hoisted(() => ({
+  loadCustomerProfile: vi.fn(),
+  savePortalProfile: vi.fn(),
+}));
+
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>();
+  return {
+    ...actual,
+    loadCustomerProfile: apiMocks.loadCustomerProfile,
+    savePortalProfile: apiMocks.savePortalProfile,
+  };
+});
+
+const baseAuth: AuthContextValue = {
+  configured: true,
+  loading: false,
+  status: "authenticated",
+  error: null,
+  session: null,
+  user: null,
+  signIn: async () => ({}),
+  signUp: async () => ({}),
+  signOut: async () => ({}),
+  resetPassword: async () => ({}),
+  updateEmail: async () => ({}),
+  updatePassword: async () => ({}),
+  refreshSession: async () => ({}),
+  retryInitialization: async () => {},
+};
+
+function sessionFor(email: string): Session {
+  return {
+    access_token: "test-access-token",
+    refresh_token: "test-refresh-token",
+    expires_in: 3600,
+    token_type: "bearer",
+    user: { id: "customer-1", email },
+  } as unknown as Session;
 }
 
-function getForm() {
+function profileRecord(fields: Record<string, string> = {}) {
+  return {
+    customerId: "11111111-1111-4111-8111-111111111111",
+    status: "active",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    email: "ada@example.test",
+    fields,
+    profileVersion: 2,
+    profileVersionId: "33333333-3333-4333-8333-333333333333",
+    profileStatus: "draft",
+  };
+}
+
+function renderProfile(overrides: Partial<AuthContextValue> = {}) {
+  const session = sessionFor("ada@example.test");
+
+  return render(
+    <AuthContext.Provider
+      value={{
+        ...baseAuth,
+        session,
+        user: session.user,
+        ...overrides,
+      }}
+    >
+      <ProfilePage />
+    </AuthContext.Provider>,
+  );
+}
+
+async function openEditor() {
+  fireEvent.click(await screen.findByRole("button", { name: /edit profile/i }));
   return screen.getByRole("form", { name: "Profile details" });
 }
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  apiMocks.loadCustomerProfile.mockResolvedValue(
+    profileRecord({
+      full_name: "Ada Lovelace",
+      phone: "+1 555 0100",
+      country: "United Kingdom",
+    }),
+  );
+  apiMocks.savePortalProfile.mockResolvedValue({ version: 3, fieldCount: 3 });
+});
+
 describe("ProfilePage", () => {
-  it("renders placeholder profile sections without inventing customer data", () => {
-    render(<ProfilePage />);
+  it("loads and displays the authenticated customer profile", async () => {
+    renderProfile();
 
-    expect(screen.getByRole("heading", { name: "My Profile", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("Your Name")).toBeInTheDocument();
-    expect(screen.getAllByText("Not provided")).toHaveLength(15);
-
-    for (const heading of [
-      "Personal information",
-      "Contact information",
-      "Additional information",
-    ]) {
-      expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
-    }
-
-    expect(screen.getByRole("progressbar", { name: "Profile completion" })).toHaveAttribute(
-      "aria-valuenow",
-      "0",
-    );
-    expect(screen.getByRole("button", { name: /edit profile/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
+    expect(screen.getByText("ada@example.test")).toBeInTheDocument();
+    expect(screen.getByText(/profile version 2/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Personal information" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Contact information" })).toBeInTheDocument();
     expect(
-      screen.getByText(/does not request national ID, passport, or financial details/i),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Additional information" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit profile/i })).toBeInTheDocument();
+    expect(apiMocks.loadCustomerProfile).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the editor and reports accessible validation errors", () => {
-    render(<ProfilePage />);
-    openEditor();
+  it("shows a loading state while the profile is retrieved", () => {
+    apiMocks.loadCustomerProfile.mockReturnValue(new Promise(() => {}));
 
-    expect(screen.getByRole("heading", { name: "Edit profile", level: 1 })).toBeInTheDocument();
-    expect(screen.getByLabelText(/full name/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    renderProfile();
 
+    expect(screen.getByText("Loading your profile")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /edit profile/i })).not.toBeInTheDocument();
+  });
+
+  it("shows a recoverable load error and retries", async () => {
+    apiMocks.loadCustomerProfile
+      .mockRejectedValueOnce(new PortalDataError("Your customer profile is not ready yet."))
+      .mockResolvedValueOnce(profileRecord({ full_name: "Ada Lovelace" }));
+
+    renderProfile();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not ready yet/i);
+    expect(screen.queryByRole("button", { name: /edit profile/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
+    expect(apiMocks.loadCustomerProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it("validates the profile and keeps email read-only", async () => {
+    renderProfile();
+    await openEditor();
+
+    expect(screen.getByLabelText(/email address/i)).toHaveAttribute("readonly");
+    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText(/mobile number/i), { target: { value: "abc" } });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
     const summary = screen.getByRole("alert");
-    expect(summary).toHaveTextContent(/please review the highlighted fields/i);
     expect(within(summary).getByText("Full name is required.")).toBeInTheDocument();
-    expect(within(summary).getByText("Email is required.")).toBeInTheDocument();
+    expect(within(summary).getByText(/use 6.40 digits/i)).toBeInTheDocument();
+    expect(apiMocks.savePortalProfile).not.toHaveBeenCalled();
   });
 
-  it("validates email and phone formats", () => {
-    render(<ProfilePage />);
-    openEditor();
+  it("saves supported fields, refreshes the profile, and shows success", async () => {
+    apiMocks.loadCustomerProfile
+      .mockResolvedValueOnce(profileRecord({ full_name: "Ada Lovelace", phone: "+1 555 0100" }))
+      .mockResolvedValueOnce(
+        profileRecord({
+          full_name: "Ada Byron",
+          preferred_name: "Ada",
+          phone: "+1 555 0199",
+          country: "United Kingdom",
+        }),
+      );
+
+    renderProfile();
+    await openEditor();
 
     fireEvent.change(screen.getByLabelText(/full name/i), {
-      target: { value: "Ada Lovelace" },
+      target: { value: "  Ada Byron  " },
     });
-    fireEvent.change(screen.getByLabelText(/email address/i), {
-      target: { value: "not-an-email" },
+    fireEvent.change(screen.getByLabelText(/preferred name/i), {
+      target: { value: " Ada " },
     });
     fireEvent.change(screen.getByLabelText(/mobile number/i), {
-      target: { value: "abc" },
+      target: { value: "+1 555 0199" },
     });
-
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
-    const summary = screen.getByRole("alert");
-    expect(within(summary).getByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(within(summary).getByText(/use 6.40 digits/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(apiMocks.savePortalProfile).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = apiMocks.savePortalProfile.mock.calls[0]?.[0] as Record<string, string>;
+    expect(payload).toBeDefined();
+    expect(payload.full_name).toBe("Ada Byron");
+    expect(payload.preferred_name).toBe("Ada");
+    expect(payload.phone).toBe("+1 555 0199");
+    expect(payload).not.toHaveProperty("email");
+    expect(payload).not.toHaveProperty("customerId");
+    expect(payload).not.toHaveProperty("tenant_id");
+
+    expect(await screen.findByText("Profile saved")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Ada Byron" })).toBeInTheDocument();
+    expect(apiMocks.loadCustomerProfile).toHaveBeenCalledTimes(2);
   });
 
-  it("discards edits when Cancel is used", () => {
-    render(<ProfilePage />);
-    openEditor();
+  it("discards edits when Cancel or Escape is used", async () => {
+    renderProfile();
+    let form = await openEditor();
 
     fireEvent.change(screen.getByLabelText(/full name/i), {
-      target: { value: "Ada Lovelace" },
+      target: { value: "Grace Hopper" },
     });
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(screen.getByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
 
-    expect(screen.getByText("Your Name")).toBeInTheDocument();
-    expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
+    form = await openEditor();
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: "Grace Hopper" },
+    });
+    fireEvent.keyDown(form, { key: "Escape" });
+    expect(screen.getByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
+    expect(screen.queryByText("Grace Hopper")).not.toBeInTheDocument();
   });
 
-  it("discards edits when Escape is pressed", () => {
-    render(<ProfilePage />);
-    openEditor();
-
-    fireEvent.change(screen.getByLabelText(/full name/i), {
-      target: { value: "Ada Lovelace" },
-    });
-    fireEvent.keyDown(getForm(), { key: "Escape" });
-
-    expect(screen.getByText("Your Name")).toBeInTheDocument();
-    expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
-  });
-
-  it("updates the local preview and completion without claiming persistence", () => {
-    render(<ProfilePage />);
-    openEditor();
-
-    fireEvent.change(screen.getByLabelText(/full name/i), {
-      target: { value: "Ada Lovelace" },
-    });
-    fireEvent.change(screen.getByLabelText(/email address/i), {
-      target: { value: "ada@example.test" },
-    });
-
-    expect(screen.getByRole("progressbar", { name: "Profile completion" })).toHaveAttribute(
-      "aria-valuenow",
-      "15",
+  it("shows a safe save error and keeps the form", async () => {
+    apiMocks.savePortalProfile.mockRejectedValue(
+      new PortalDataError("Your account is not active. Contact support for help."),
     );
+    renderProfile();
+    await openEditor();
 
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: "Ada Byron" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
-    expect(screen.getByRole("heading", { name: "Ada Lovelace" })).toBeInTheDocument();
-    expect(screen.getByText("ada@example.test")).toBeInTheDocument();
-    expect(screen.getByText(/not saved to an account/i)).toBeInTheDocument();
-    expect(screen.getByText("11 fields still need attention.")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Profile completion" })).toHaveAttribute(
-      "aria-valuenow",
-      "15",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not active/i);
+    expect(screen.getByRole("form", { name: "Profile details" })).toBeInTheDocument();
   });
 
-  it("does not expose sensitive identifiers or business data", () => {
-    render(<ProfilePage />);
+  it("handles unexpected save exceptions", async () => {
+    apiMocks.savePortalProfile.mockRejectedValue(new Error("network down"));
+    renderProfile();
+    await openEditor();
+
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: "Ada Byron" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't save your profile/i);
+    expect(screen.getByRole("button", { name: /save changes/i })).toBeEnabled();
+  });
+
+  it("prevents duplicate saves while a request is pending", async () => {
+    let resolveSave: ((value: { version: number; fieldCount: number }) => void) | undefined;
+    apiMocks.savePortalProfile.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+    renderProfile();
+    await openEditor();
+
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: "Ada Byron" },
+    });
+    const form = screen.getByRole("form", { name: "Profile details" });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(apiMocks.savePortalProfile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /saving/i })).toBeDisabled();
+
+    resolveSave?.({ version: 3, fieldCount: 1 });
+    await screen.findByText("Profile saved");
+  });
+
+  it("shows no profile data when the authenticated session is rejected", async () => {
+    apiMocks.loadCustomerProfile.mockRejectedValue(
+      new PortalDataError("Your session has expired. Please sign in again."),
+    );
+
+    renderProfile();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/session has expired/i);
+    expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /edit profile/i })).not.toBeInTheDocument();
+  });
+
+  it("shows an unavailable read-only preview when Supabase is not configured", () => {
+    renderProfile({ configured: false, status: "unauthenticated", session: null, user: null });
+
+    expect(screen.getByText(/profile persistence is not configured/i)).toBeInTheDocument();
+    expect(screen.getByText("Preview only")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /edit profile/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Profile details" })).not.toBeInTheDocument();
+    expect(apiMocks.loadCustomerProfile).not.toHaveBeenCalled();
+  });
+
+  it("does not expose sensitive identifiers or business data", async () => {
+    renderProfile();
+    await screen.findByRole("heading", { name: "Ada Lovelace" });
 
     expect(screen.queryByLabelText(/passport|national id/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/revenue|staff management/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Revenue")).not.toBeInTheDocument();
+    expect(screen.queryByText("Staff management")).not.toBeInTheDocument();
     expect(screen.getByText(/does not display other customers/i)).toBeInTheDocument();
   });
 });

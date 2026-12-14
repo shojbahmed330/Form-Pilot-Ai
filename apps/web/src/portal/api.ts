@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import type { PortalProfile, ProfileSaveResult } from "./types";
+import type { CustomerProfileRecord, PortalProfile, ProfileSaveResult } from "./types";
 import { toProfilePayload } from "./validation";
 
 const AVATAR_BUCKET = "customer-avatars";
@@ -54,6 +54,82 @@ function mapDataError(error: { message?: string }, fallback: string): string {
   }
 
   return fallback;
+}
+
+export async function loadCustomerProfile(): Promise<CustomerProfileRecord> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const identityResult = await client
+    .from("customer_identities")
+    .select("id,status,created_at")
+    .limit(1)
+    .maybeSingle();
+
+  if (identityResult.error !== null) {
+    throw new PortalDataError(
+      mapDataError(identityResult.error, "We could not load your customer account."),
+    );
+  }
+
+  if (identityResult.data === null) {
+    throw new PortalDataError(
+      "Your customer profile is not ready yet. Sign out and sign in again, or contact support.",
+    );
+  }
+
+  const identity = identityResult.data;
+  const versionsResult = await client
+    .from("customer_profile_versions")
+    .select("id,version,status,created_at")
+    .order("version", { ascending: false })
+    .limit(1);
+
+  if (versionsResult.error !== null) {
+    throw new PortalDataError(
+      mapDataError(versionsResult.error, "We could not load your profile."),
+    );
+  }
+
+  const latestVersion = versionsResult.data?.[0];
+  const fields: Record<string, string> = {};
+
+  if (latestVersion !== undefined) {
+    const fieldsResult = await client
+      .from("customer_profile_fields")
+      .select("field_name,field_value")
+      .eq("profile_version_id", latestVersion.id)
+      .order("field_name", { ascending: true });
+
+    if (fieldsResult.error !== null) {
+      throw new PortalDataError(
+        mapDataError(fieldsResult.error, "We could not load your profile details."),
+      );
+    }
+
+    for (const field of fieldsResult.data ?? []) {
+      fields[field.field_name] = field.field_value;
+    }
+  }
+
+  return {
+    customerId: identity.id,
+    status: identity.status,
+    createdAt: identity.created_at,
+    email: userData.user.email ?? "",
+    fields,
+    ...(latestVersion === undefined
+      ? {}
+      : {
+          profileVersion: latestVersion.version,
+          profileVersionId: latestVersion.id,
+          profileStatus: latestVersion.status,
+        }),
+  };
 }
 
 export async function loadPortalProfile(): Promise<PortalProfile> {

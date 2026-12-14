@@ -21,3 +21,14 @@ export type ProfileSaveResult = {
   version: number;
   fieldCount: number;
 };
+
+export type CustomerProfileRecord = {
+  customerId: string;
+  status: string;
+  createdAt: string;
+  email: string;
+  fields: Record<string, string>;
+  profileVersion?: number;
+  profileVersionId?: string;
+  profileStatus?: string;
+};

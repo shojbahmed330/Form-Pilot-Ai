@@ -21,10 +21,10 @@ export function ProfileCompletionCard({
   return (
     <PortalCard
       title="Profile completion"
-      description="A preview calculation based on the fields on this page."
+      description="A guide based on the profile fields shown."
       action={
         <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-          {editing ? "Live preview" : "Preview"}
+          {editing ? "Live preview" : "Profile"}
         </span>
       }
     >
@@ -62,7 +62,7 @@ export function ProfileCompletionCard({
 
       <p className="mt-3 text-xs leading-5 text-slate-500">
         {complete
-          ? "All preview fields are filled. Nothing has been saved to an account."
+          ? "All tracked profile fields are complete."
           : `${missing.length} field${missing.length === 1 ? "" : "s"} still need attention.`}
       </p>
 
@@ -90,7 +90,7 @@ export function ProfileCompletionCard({
       )}
 
       <p className="mt-3 text-[11px] leading-5 text-slate-400">
-        This percentage is calculated locally from the preview fields and is not stored.
+        This percentage is calculated from the fields shown and is not a verification result.
       </p>
     </PortalCard>
   );

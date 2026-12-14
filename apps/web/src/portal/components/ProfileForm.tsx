@@ -10,7 +10,6 @@ import {
 import { Alert } from "./Alert";
 import { Button } from "./Button";
 import { PortalIcon } from "./PortalIcon";
-import { SelectField } from "./SelectField";
 import { TextField } from "./TextField";
 
 type ProfileFormProps = {
@@ -20,6 +19,7 @@ type ProfileFormProps = {
   onSubmit: () => void;
   onCancel: () => void;
   errorSummaryRef: RefObject<HTMLDivElement | null>;
+  saving?: boolean;
 };
 
 const GROUPS: readonly { id: ProfileFieldGroup; legend: string; description: string }[] = [
@@ -33,11 +33,6 @@ const GROUPS: readonly { id: ProfileFieldGroup; legend: string; description: str
     legend: "Contact information",
     description: "Keep these details current so authorized staff can reach you.",
   },
-  {
-    id: "additional",
-    legend: "Additional information",
-    description: "Optional context that can make applications easier to prepare.",
-  },
 ];
 
 export function ProfileForm({
@@ -47,6 +42,7 @@ export function ProfileForm({
   onSubmit,
   onCancel,
   errorSummaryRef,
+  saving = false,
 }: ProfileFormProps) {
   const messages = [...new Set(Object.values(errors).filter((message) => message !== undefined))];
 
@@ -56,7 +52,7 @@ export function ProfileForm({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !saving) {
       event.preventDefault();
       onCancel();
     }
@@ -64,22 +60,6 @@ export function ProfileForm({
 
   const renderField = (field: ProfileFieldConfig) => {
     const label = field.required ? `${field.label} *` : field.label;
-
-    if (field.options !== undefined) {
-      return (
-        <SelectField
-          key={field.key}
-          id={`profile-${field.key}`}
-          label={label}
-          name={field.key}
-          value={value[field.key]}
-          options={field.options}
-          error={errors[field.key]}
-          hint={field.hint}
-          onChange={(event) => onChange(field.key, event.target.value)}
-        />
-      );
-    }
 
     return (
       <TextField
@@ -92,9 +72,11 @@ export function ProfileForm({
         autoComplete={field.autoComplete}
         maxLength={field.maxLength}
         required={field.required}
+        readOnly={field.readOnly}
         error={errors[field.key]}
         hint={field.hint}
         tone="blue"
+        disabled={saving && !field.readOnly}
         onChange={(event) => onChange(field.key, event.target.value)}
       />
     );
@@ -104,6 +86,7 @@ export function ProfileForm({
     <form
       className="space-y-6"
       aria-label="Profile details"
+      aria-busy={saving}
       onSubmit={handleSubmit}
       onKeyDown={handleKeyDown}
       noValidate
@@ -111,14 +94,14 @@ export function ProfileForm({
       <div>
         <h2 className="text-lg font-semibold tracking-tight text-slate-950">Profile details</h2>
         <p className="mt-1 text-sm leading-6 text-slate-500">
-          Fields marked with an asterisk are required to save this preview. Everything else can be
-          completed later.
+          Fields marked with an asterisk are required. Save changes to add a new profile version to
+          your customer account.
         </p>
       </div>
 
-      <Alert variant="info" title="Preview editing">
-        Changes are kept only while this preview is open. They are not saved to an account or sent
-        to a server.
+      <Alert variant="info" title="Profile update">
+        Changes are saved to your customer profile history. They are not applied to documents or
+        applications automatically.
       </Alert>
 
       {messages.length > 0 ? (
@@ -153,11 +136,23 @@ export function ProfileForm({
           Cancel or Escape discards unsaved changes.
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="button" variant="secondary" onClick={onCancel} className="w-full sm:w-auto">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onCancel}
+            disabled={saving}
+            className="w-full sm:w-auto"
+          >
             Cancel
           </Button>
-          <Button type="submit" variant="portal" className="w-full sm:w-auto">
-            Save changes
+          <Button
+            type="submit"
+            variant="portal"
+            loading={saving}
+            disabled={saving}
+            className="w-full sm:w-auto"
+          >
+            {saving ? "Saving…" : "Save changes"}
           </Button>
         </div>
       </div>
