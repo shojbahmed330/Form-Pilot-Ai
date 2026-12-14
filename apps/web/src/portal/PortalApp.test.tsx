@@ -25,7 +25,9 @@ describe("PortalApp", () => {
     expect(screen.getByText("No applications connected yet")).toBeInTheDocument();
     expect(screen.getByText("Document vault preview")).toBeInTheDocument();
     expect(screen.getByText(/no real account events are recorded yet/i)).toBeInTheDocument();
-    expect(screen.getByText(/account data appears only in authenticated areas/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/account data appears only in authenticated areas/i),
+    ).toBeInTheDocument();
   });
 
   it("labels dashboard statistics as demo data", async () => {

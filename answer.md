@@ -5084,3 +5084,101 @@ The original Task 15 report described the pre-push state. This addendum records 
 ## 11. Next recommended task
 
 Review the three audit documents and approve the roadmap sequence. The first safe implementation task is **A1 — UI foundation defects and primitive contracts**, followed by A2 routing/guards and A3 role/account-type separation. Do not start customer/staff screen expansion before those foundation tasks and the remaining D-07/D-08/D-09/U-19R/legal approvals. Do not start Task 16.
+
+---
+
+# Phase 3 — Task 16 A1: UI Foundation Defects & Primitive Contracts Execution Report
+
+**Date/time:** 2026-12-14
+
+**Branch:** `main`
+
+**Status:** A1 implementation complete. A2 and later tasks were not started. No Supabase change. Changes are committed locally but not pushed.
+
+## 1. Starting Git state
+
+- Working directory: `H:\Form-Pilot-Ai`.
+- Branch: `main`; local HEAD and `origin/main` were `556bee4ba35b0699544c5e1fef228976c37179f7`.
+- Working tree was clean; `HEAD` contained the required remote commit.
+- No reset, clean, force-push, rebase, or history rewrite was performed.
+
+## 2. Files inspected
+
+- `answer.md`, all three Task 15 audit documents, and the A1 roadmap criteria.
+- The target primitives: `TextField`, `SelectField`, `Button`, `Alert`, `EmptyState`, `LoadingSkeleton`, `ResponsiveNavigationDrawer`, `PortalHeader`, `PortalLayout` (plus `PortalSidebar` for copy).
+- `OverviewPage`, `DocumentsPage`, `ProfilePage`, auth pages, existing tests, styles/Tailwind config.
+
+## 3. Files changed
+
+| File | Change |
+|---|---|
+| `TextField.tsx` | Corrected hint/error IDs and `aria-describedby` association. |
+| `SelectField.tsx` | Same correction for selects. |
+| `ResponsiveNavigationDrawer.tsx` | Initial focus, focus trap, Escape, focus restoration, scroll lock. |
+| `PortalLayout.tsx` | Inert/aria-hidden background while drawer open; corrected footer copy. |
+| `PortalHeader.tsx` | Account menu closes on Escape/outside/navigation; focus restoration. |
+| `PortalSidebar.tsx` | Corrected stale live-data copy. |
+| `OverviewPage.tsx` | Conditional live-data copy; document card handles live count; sample activity wording. |
+| `Button.tsx` | Default `type="button"`; `aria-busy` while loading. |
+| `DocumentUploadPreview.tsx` | Removed stale size-limit claim while keeping uploads explicitly disconnected. |
+| `PortalApp.test.tsx` | Updated copy assertions. |
+| 4 new test files | TextField, SelectField, drawer, Button contracts. |
+| `PortalHeader.test.tsx` | Added account-menu behavior tests. |
+
+No component was duplicated, and unused primitives were retained rather than removed without proof.
+
+## 4. Defects fixed
+
+1. Field error text used a space-separated `id`; hints/errors now use separate stable IDs.
+2. Drawer now moves focus inside, traps Tab/Shift+Tab, closes on Escape, restores opener focus, and locks background scrolling.
+3. Account menu now closes on Escape, outside interaction, and navigation; Escape restores summary focus.
+4. Misleading "no live data"/"documents not connected"/"later task" copy corrected while preserving preview/demo labels.
+5. Button now defaults to `type="button"` and exposes loading via `aria-busy`.
+6. Stale document-format/size claim removed from the upload preview.
+
+## 5. Tests added
+
+- `TextField.test.tsx` — 3 tests.
+- `SelectField.test.tsx` — 2 tests.
+- `ResponsiveNavigationDrawer.test.tsx` — 3 tests.
+- `Button.test.tsx` — 4 tests.
+- `PortalHeader.test.tsx` — 4 account-menu tests.
+- `PortalApp.test.tsx` — 2 copy assertions updated.
+
+Web suite: 18 files, 141 tests, all passing (previously 14 files / 125 tests).
+
+## 6. Commands executed and actual results
+
+| Command | Result |
+|---|---|
+| `pnpm --filter @formpilot/web test:run` | Pass — 18 files, 141 tests |
+| `pnpm --filter @formpilot/web typecheck` | Pass |
+| `pnpm lint` | Pass |
+| `pnpm build` | Pass |
+| `pnpm check:links` | Pass — 57 Markdown files, 0 broken links |
+| `pnpm format:check` | Pass |
+| `git diff --check` | Pass |
+
+No check failures were observed. No WCAG compliance is claimed from unit tests.
+
+## 7. Remaining defects and blockers
+
+A2 routing/guards/metadata/ErrorBoundary, A3 role separation, A4 API-mediated access, A5 full accessibility/responsive program, customer workflow screens, all staff workspaces, Document Vault, AI/OCR, and browser automation remain out of scope and unstarted. D-07/D-08/D-09/U-19R and legal prerequisites still block later work.
+
+Unused-but-retained code: `ConfigNotice`, `Spinner`, `SelectField` (tested but unused in screens), and avatar/`loadPortalProfile` API helpers.
+
+## 8. Supabase changes
+
+**None.** No migration, schema, RLS, Auth, Storage, Edge Function, RPC, secret, or remote database operation.
+
+## 9. Final Git state
+
+- Implementation commit: `308efc5bef8429ee52eae391dfdfccff9d45620d` — `fix: harden portal ui primitives and navigation`.
+- Report commit: the commit containing this report (local).
+- `origin/main`: still `556bee4ba35b0699544c5e1fef228976c37179f7`.
+- **No push was performed** because this task did not include explicit push authorization. Local commits remain unpushed.
+- No secrets or unrelated files were committed.
+
+## 10. Scope confirmation
+
+A2 and all later roadmap tasks were not started. This task is limited to A1 component defects, copy consistency, primitive contracts, and tests. Do not start Task 17.

@@ -35,12 +35,8 @@ describe("SelectField", () => {
     expect(firstDescribedBy).toContain(`${first.id}-hint`);
     expect(firstDescribedBy).toContain(`${first.id}-error`);
     expect(document.getElementById(`${first.id}-hint`)).toHaveTextContent("Choose one.");
-    expect(document.getElementById(`${first.id}-error`)).toHaveTextContent(
-      "Category is required.",
-    );
-    expect(document.getElementById(`${second.id}-error`)).toHaveTextContent(
-      "Category is invalid.",
-    );
+    expect(document.getElementById(`${first.id}-error`)).toHaveTextContent("Category is required.");
+    expect(document.getElementById(`${second.id}-error`)).toHaveTextContent("Category is invalid.");
 
     expect(first).toHaveAttribute("aria-invalid", "true");
   });

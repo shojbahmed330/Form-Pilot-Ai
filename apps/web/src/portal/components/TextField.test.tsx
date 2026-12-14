@@ -26,7 +26,9 @@ describe("TextField", () => {
     expect(phoneDescribedBy).toContain(`${phone.id}-hint`);
     expect(phoneDescribedBy).toContain(`${phone.id}-error`);
 
-    expect(document.getElementById(`${email.id}-hint`)).toHaveTextContent("Use your account email.");
+    expect(document.getElementById(`${email.id}-hint`)).toHaveTextContent(
+      "Use your account email.",
+    );
     expect(document.getElementById(`${email.id}-error`)).toHaveTextContent("Email is required.");
     expect(document.getElementById(`${phone.id}-error`)).toHaveTextContent("Phone is invalid.");
 
