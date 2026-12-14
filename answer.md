@@ -4010,3 +4010,207 @@ After review, proceed to the next Phase 3 task defined by the roadmap. Before re
 - Untracked: none.
 - No commit, push, reset, branch switch, or history rewrite was performed.
 - No secrets or credentials were added.
+
+---
+
+# Phase 3 — Task 10: Customer Documents Read-only Backend Integration Execution Report
+
+**Date/time:** 2026-12-14T06:40:00+06:00
+
+**Branch:** `main`
+
+**Baseline commit:** `580146ba72b1b45973686b05fbc7da8b94c42251`
+
+**Status:** Implemented and verified locally. Not committed or pushed, per task instructions.
+
+## 1. Initial Git state
+
+- Branch: `main`
+- HEAD: `580146ba72b1b45973686b05fbc7da8b94c42251`
+- `origin/main`: `580146ba72b1b45973686b05fbc7da8b94c42251`
+- `git status`: clean before implementation.
+- No local/remote divergence.
+
+## 2. Architecture and schema findings
+
+### `customer_document_objects`
+
+The existing table stores only:
+
+- `id`
+- `customer_id`
+- `bucket`
+- `object_path`
+- `created_at`
+
+It stores no document name, category, file type, file size, review status, upload date separate from `created_at`, or document content. The table is described in the migration as a minimal Storage object index for customer deletion.
+
+### RLS and deletion
+
+- Authenticated customers may `select` only rows where `customer_id = app.current_customer_id()`.
+- The policy requires `app.current_role() = 'customer'`.
+- Rows are hidden while `customer_deletion_is_pending(customer_id)` is true.
+- No authenticated insert/update/delete policy exists for document metadata.
+- Storage paths are private implementation details and are not selected by the UI API.
+- No migration or RLS change was required.
+
+### Canonical identity
+
+- Auth subject → `customer_auth_identities` → permanent `customer_identities` → `customer_document_objects.customer_id`.
+- The browser never supplies a customer ID.
+
+## 3. Files created
+
+- `apps/web/src/portal/pages/OverviewPage.test.tsx`
+
+## 4. Files modified
+
+- `apps/web/src/portal/api.ts` — read-only document metadata and count loaders.
+- `apps/web/src/portal/types.ts` — document metadata types.
+- `apps/web/src/portal/pages/DocumentsPage.tsx` — authenticated load, list, empty/loading/error/retry states, dashboard-compatible count.
+- `apps/web/src/portal/pages/DocumentsPage.test.tsx` — mocked backend coverage.
+- `apps/web/src/portal/pages/OverviewPage.tsx` — live customer document count.
+- `apps/web/src/portal/components/DocumentEmptyState.tsx` — configurable empty-state copy.
+- `apps/web/src/portal/components/DocumentCategoryCard.tsx` — guidance-only category state.
+- `apps/web/src/portal/PortalApp.test.tsx` — preview behavior regression.
+- `supabase/tests/customer_portal_rls.sql` — pending-deletion document-read assertion.
+- `answer.md` — this report.
+
+## 5. API implementation
+
+### `loadCustomerDocuments()`
+
+- Requires the existing Supabase client and an authenticated user.
+- Selects only `id` and `created_at` from `customer_document_objects`.
+- Uses an exact count.
+- Orders newest first.
+- Returns typed metadata records and total count.
+- Never selects or exposes `object_path` or `bucket`.
+- Maps errors to safe customer messages.
+
+### `loadCustomerDocumentCount()`
+
+- Performs an exact `head` count against the same RLS-scoped table.
+- Used by the Overview dashboard so its document total matches the Documents page.
+
+## 6. Documents page implementation
+
+- Authenticated customers load real document metadata.
+- Loading state with accessible skeleton.
+- Load error with safe message and Retry.
+- Empty state when no records exist.
+- Real records render in a semantic list with:
+  - generic “Document” label because the schema has no name;
+  - “Added” date from `created_at`;
+  - “Metadata only” badge;
+  - explicit note that name, category, file type, status, and Storage path are unavailable.
+- No fabricated names, categories, file types, statuses, or timestamps.
+- No download control, signed URL, or Storage path.
+- Disabled upload preview remains clearly read-only.
+- Category cards are labeled “Guidance” and state that category metadata is not stored.
+- Unconfigured development mode shows an explicit non-simulated preview with no fake records.
+- The dashboard Total Documents value is loaded from the same table and count API when configured; the remaining application cards stay labeled sample data.
+
+## 7. Security decisions
+
+- Ownership is enforced by existing database RLS, not browser-supplied IDs.
+- Only the authenticated customer’s rows can be read.
+- Pending deletion hides document rows through the existing policy; the local RLS test now asserts this explicitly.
+- Storage paths and signed URLs are not fetched or displayed.
+- No service-role key, upload, delete, replace, signing, scanning, OCR, or AI operation was added.
+- No RLS policy or migration was weakened or added.
+- Error messages are customer-safe.
+
+## 8. Tests added
+
+- Loading state.
+- Empty list with zero count.
+- Multiple document records.
+- Safe load error and retry.
+- Rejected/expired session with no document data.
+- Unexpected exception handling.
+- Guidance-only categories.
+- Disabled read-only upload preview.
+- Customer-scoped/business-data non-exposure.
+- Unconfigured non-simulated preview.
+- Dashboard live document count consistency.
+- Pending-deletion document-read RLS assertion.
+- Existing authentication, registration, login, logout, recovery, profile, returnTo, and protected-route regressions.
+
+## 9. Exact test results
+
+- Web test files: 14 passed.
+- Web tests: 125 passed.
+- Workspace test files: 59 passed, 4 skipped.
+- Workspace tests: 516 passed, 7 skipped.
+- No failures in executed suites.
+- The 7 skipped tests are the pre-existing local Supabase integration suites that require local credentials.
+
+### Local RLS
+
+| Test | Result |
+|---|---|
+| `supabase/tests/customer_portal_rls.sql` | Pass (exit 0) |
+| `supabase/tests/customer_identity_profile_rls.sql` | Pass (exit 0) |
+
+The portal RLS test now also verifies pending deletion blocks customer document metadata reads.
+
+## 10. Typecheck, lint, formatting, build, and security checks
+
+- `pnpm --filter @formpilot/web typecheck`: pass.
+- `pnpm lint`: pass.
+- `pnpm format:check`: pass.
+- `pnpm build`: pass.
+- `pnpm test`: pass as reported above.
+- `pnpm check:bundle-secrets`: pass.
+- `pnpm audit --audit-level high`: no known vulnerabilities.
+
+## 11. Browser verification
+
+- Unconfigured `/portal/documents` at 390px and 1440px:
+  - Renders the read-only document workspace.
+  - Shows “Preview only”, “Not connected”, and no simulated records.
+  - Shows guidance-only category cards.
+  - Upload remains disabled.
+  - No horizontal overflow.
+  - No browser console errors.
+- Live authenticated document loading was not browser-verified because no real Supabase customer session was available.
+- Multiple-record, empty, loading, error, retry, and dashboard count behavior were verified with mocked API tests.
+
+## 12. Known limitations
+
+- The schema has no document name, category, file type, size, status, or separate upload-date field; the UI intentionally shows only generic metadata and the creation date.
+- No pagination was added because the current index has no established page-size requirement and Supabase’s default row cap is sufficient for this read-only slice.
+- No document download, signed URL, upload, replacement, deletion, scan, OCR, or AI extraction exists.
+- No live authenticated browser session or hosted Supabase verification was performed.
+- Dashboard application statistics remain sample data; only the document total is live when configured.
+
+## 13. Unresolved decisions
+
+- U-19 file types/size limits: unchanged.
+- U-26, U-28, and U-07: unchanged.
+- Document naming/category/status require a separately reviewed schema decision before the UI can display them.
+
+## 14. Recommended next task
+
+After review, define the document metadata extension (name, category, file type, status, upload timestamp) as a separate migration decision, then implement the approved document lifecycle. Do not add signed URLs or Storage access until that security review is complete.
+
+## 15. Task 09 HEAD correction
+
+The Task 09 report recorded `7d2d760` as the then-current HEAD and said it was uncommitted. The Task 09 implementation was subsequently committed and pushed. The historical implementation results are unchanged; the current repository baseline for Task 10 is `580146b`.
+
+## 16. Final branch, HEAD, and Git status
+
+- Branch: `main`
+- HEAD: `580146ba72b1b45973686b05fbc7da8b94c42251`
+- `origin/main`: `580146ba72b1b45973686b05fbc7da8b94c42251`
+- Modified tracked files: 9 code/test files plus `answer.md`.
+- Untracked: 1 new Overview test file.
+- No commit, push, reset, branch switch, or history rewrite was performed.
+- No secrets or credentials were added.
+
+## 17. Commit and push status
+
+- No commit was created for Task 10.
+- No push was performed.
+- The remote `main` remains at `580146ba72b1b45973686b05fbc7da8b94c42251`.
