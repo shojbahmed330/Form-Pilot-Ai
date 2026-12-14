@@ -5299,4 +5299,10 @@ No application code changed; web tests were rerun to confirm no regression.
 
 ## 12. Final Git state
 
-(Recorded after commit/push below.)
+- Branch: `main`.
+- Task 17 documentation commit: `0cc670d4a6bb65ecc510655e71e5bef3d94aa4ad` — `docs: record task 17 supabase audit and migration results`.
+- Pushed to `origin/main` (`36d5c7b..0cc670d`); verified remote HEAD = `0cc670d4a6bb65ecc510655e71e5bef3d94aa4ad`.
+- Working tree clean after the push.
+- A follow-up documentation correction recording this push was then committed and pushed; final remote HEAD was re-verified.
+- No database passwords, access tokens, service-role keys, or secret values were committed or included in documentation.
+- No application code or migration SQL was changed; the existing 8 migrations were applied remotely and verified.
