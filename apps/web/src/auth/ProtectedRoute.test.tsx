@@ -102,4 +102,77 @@ describe("ProtectedRoute", () => {
       expect(window.location.pathname).toBe("/portal/login");
     });
   });
+
+  it("denies staff routes when role information is missing or customer", () => {
+    const { rerender } = render(
+      <AuthContext.Provider value={{ ...baseAuth, status: "authenticated", role: null }}>
+        <ProtectedRoute returnTo="/app" access="staff" allowedRoles={["owner", "admin"]}>
+          <div>Staff content</div>
+        </ProtectedRoute>
+      </AuthContext.Provider>,
+    );
+
+    expect(screen.getByRole("heading", { name: "Staff access required" })).toBeInTheDocument();
+    expect(screen.queryByText("Staff content")).not.toBeInTheDocument();
+
+    rerender(
+      <AuthContext.Provider value={{ ...baseAuth, status: "authenticated", role: "customer" }}>
+        <ProtectedRoute returnTo="/app" access="staff" allowedRoles={["owner", "admin"]}>
+          <div>Staff content</div>
+        </ProtectedRoute>
+      </AuthContext.Provider>,
+    );
+
+    expect(screen.getByRole("heading", { name: "Staff access required" })).toBeInTheDocument();
+  });
+
+  it("renders staff content only for an allowed staff role", () => {
+    render(
+      <AuthContext.Provider value={{ ...baseAuth, status: "authenticated", role: "owner" }}>
+        <ProtectedRoute
+          returnTo="/app"
+          access="staff"
+          allowedRoles={["owner", "admin", "operator", "reviewer"]}
+        >
+          <div>Staff content</div>
+        </ProtectedRoute>
+      </AuthContext.Provider>,
+    );
+
+    expect(screen.getByText("Staff content")).toBeInTheDocument();
+  });
+
+  it("prevents staff accounts from silently entering the customer portal", () => {
+    renderGuard({ status: "authenticated", role: "operator" });
+
+    expect(
+      screen.getByRole("heading", { name: "Customer portal access denied" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Protected portal content")).not.toBeInTheDocument();
+  });
+
+  it("does not redirect again when the login destination is already the current URL", () => {
+    window.history.replaceState({}, "", "/portal/login?returnTo=%2Fportal%2Fprofile");
+
+    renderGuard({ status: "unauthenticated" });
+
+    expect(`${window.location.pathname}${window.location.search}`).toBe(
+      "/portal/login?returnTo=%2Fportal%2Fprofile",
+    );
+  });
+
+  it("does not bypass the staff guard in development preview mode", () => {
+    render(
+      <AuthContext.Provider value={{ ...baseAuth, configured: false, status: "unauthenticated" }}>
+        <ProtectedRoute returnTo="/app" access="staff" allowedRoles={["owner"]}>
+          <div>Staff content</div>
+        </ProtectedRoute>
+      </AuthContext.Provider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Staff authentication is not configured" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Staff content")).not.toBeInTheDocument();
+  });
 });

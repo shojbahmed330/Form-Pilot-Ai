@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { AuthContext, type AuthContextValue, type AuthResult, type AuthStatus } from "./context";
+import { resolveUiRole } from "./role";
 
 type AuthProviderProps = {
   children: ReactNode;
@@ -122,6 +123,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       error,
       session,
       user: session?.user ?? null,
+      role: resolveUiRole(session?.user ?? null),
       async signIn(email, password) {
         if (supabase === null) return unavailable;
 

@@ -1,14 +1,10 @@
 import { appEnv } from "./config/env";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { usePathname } from "./lib/navigate";
+import { NotFoundPage } from "./routing/NotFoundPage";
+import { matchRoute } from "./routing/routes";
+import { useRouteFocus, useRouteMetadata } from "./routing/useRouteMetadata";
 import { PortalApp } from "./portal/PortalApp";
-
-const publicPortalPaths = new Set([
-  "/portal/login",
-  "/portal/register",
-  "/portal/forgot-password",
-  "/portal/reset-password",
-]);
 
 const foundationItems = [
   { label: "Web shell", value: "Ready", state: "ready" },
@@ -32,7 +28,11 @@ function PlaceholderPage({
 }) {
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-5 py-12 sm:px-8">
+      <main
+        id="app-main"
+        tabIndex={-1}
+        className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-5 py-12 outline-none sm:px-8"
+      >
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-accent">{eyebrow}</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">{description}</p>
@@ -48,45 +48,14 @@ function PlaceholderPage({
 
 function HealthPage() {
   return (
-    <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+    <main id="app-main" tabIndex={-1} className="mx-auto max-w-3xl px-5 py-12 outline-none sm:px-8">
       <h1 className="text-3xl font-semibold">ok</h1>
       <p className="mt-3 text-slate-600">FormPilot AI Gate 1 web shell is running.</p>
     </main>
   );
 }
 
-export default function App({ pathname }: AppProps = {}) {
-  const livePathname = usePathname();
-  const currentPathname = pathname ?? livePathname;
-
-  if (currentPathname === "/health") {
-    return <HealthPage />;
-  }
-
-  if (currentPathname.startsWith("/app")) {
-    return (
-      <PlaceholderPage
-        eyebrow="Staff route"
-        title="Staff application placeholder"
-        description="This route is reserved for the authorized staff application. Authentication, customer data, and product workflows are not implemented in Gate 1."
-      />
-    );
-  }
-
-  if (currentPathname.startsWith("/portal")) {
-    const normalizedPortalPath = currentPathname.replace(/\/+$/, "") || "/portal";
-
-    if (publicPortalPaths.has(normalizedPortalPath)) {
-      return <PortalApp pathname={currentPathname} />;
-    }
-
-    return (
-      <ProtectedRoute returnTo={currentPathname}>
-        <PortalApp pathname={currentPathname} />
-      </ProtectedRoute>
-    );
-  }
-
+function FoundationPage() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <header className="border-b border-slate-200 bg-white">
@@ -113,7 +82,11 @@ export default function App({ pathname }: AppProps = {}) {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-5xl gap-6 px-5 py-10 sm:px-8 lg:grid-cols-[1.4fr_1fr]">
+      <main
+        id="app-main"
+        tabIndex={-1}
+        className="mx-auto grid max-w-5xl gap-6 px-5 py-10 outline-none sm:px-8 lg:grid-cols-[1.4fr_1fr]"
+      >
         <section
           aria-labelledby="foundation-status-heading"
           className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -172,4 +145,61 @@ export default function App({ pathname }: AppProps = {}) {
       </footer>
     </div>
   );
+}
+
+export default function App({ pathname }: AppProps = {}) {
+  const livePathname = usePathname();
+  const currentPathname = pathname ?? livePathname;
+  const match = matchRoute(currentPathname);
+
+  useRouteMetadata(match);
+  useRouteFocus(match.normalizedPath);
+
+  if (match.notFound) {
+    if (match.layout === "portal") {
+      return (
+        <ProtectedRoute returnTo={currentPathname}>
+          <PortalApp pathname={currentPathname} />
+        </ProtectedRoute>
+      );
+    }
+
+    return <NotFoundPage />;
+  }
+
+  const route = match.route;
+
+  if (route === null) {
+    return <NotFoundPage />;
+  }
+
+  if (route.layout === "staff") {
+    return (
+      <ProtectedRoute returnTo={currentPathname} access="staff" allowedRoles={route.staffRoles}>
+        <PlaceholderPage
+          eyebrow="Staff route"
+          title="Staff application placeholder"
+          description="This route is reserved for the authorized staff application. Staff authentication and role-based workspace screens are not implemented yet; no customer data is rendered here."
+        />
+      </ProtectedRoute>
+    );
+  }
+
+  if (route.layout === "portal" || route.layout === "auth") {
+    if (route.access === "public") {
+      return <PortalApp pathname={currentPathname} />;
+    }
+
+    return (
+      <ProtectedRoute returnTo={currentPathname} access={route.access}>
+        <PortalApp pathname={currentPathname} />
+      </ProtectedRoute>
+    );
+  }
+
+  if (route.id === "health") {
+    return <HealthPage />;
+  }
+
+  return <FoundationPage />;
 }

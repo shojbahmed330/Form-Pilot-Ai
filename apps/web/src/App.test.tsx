@@ -30,12 +30,12 @@ describe("App", () => {
     expect(screen.queryByText(/customer dashboard/i)).not.toBeInTheDocument();
   });
 
-  it("renders the staff placeholder and the customer portal shell", async () => {
+  it("guards the staff placeholder and renders the customer portal shell", async () => {
     const { rerender } = renderApp({ pathname: "/app" });
     expect(
-      screen.getByRole("heading", { name: /staff application placeholder/i }),
+      screen.getByRole("heading", { name: /staff authentication is not configured/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/not implemented in Gate 1/i)).toBeInTheDocument();
+    expect(screen.queryByText(/staff application placeholder/i)).not.toBeInTheDocument();
 
     rerender(
       <AuthProvider>
@@ -47,41 +47,62 @@ describe("App", () => {
     expect(screen.getAllByText(/Preview mode/i).length).toBeGreaterThan(0);
   });
 
-  it("renders the public registration page", () => {
+  it("renders the public registration page", async () => {
     renderApp({ pathname: "/portal/register" });
 
     expect(
-      screen.getByRole("heading", { name: "Create your customer account" }),
+      await screen.findByRole("heading", { name: "Create your customer account" }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Full name")).toBeInTheDocument();
     expect(screen.getByText("Preview only")).toBeInTheDocument();
   });
 
-  it("renders the public sign-in page", () => {
+  it("renders the public sign-in page", async () => {
     renderApp({ pathname: "/portal/login" });
 
-    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.getByText("Preview only")).toBeInTheDocument();
   });
 
-  it("renders the public password recovery request page", () => {
+  it("renders the public password recovery request page", async () => {
     renderApp({ pathname: "/portal/forgot-password" });
 
-    expect(screen.getByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByText("Preview only")).toBeInTheDocument();
   });
 
-  it("renders the reset page with an unavailable link when no session exists", () => {
+  it("renders the reset page with an unavailable link when no session exists", async () => {
     renderApp({ pathname: "/portal/reset-password" });
 
-    expect(screen.getByRole("heading", { name: "Password reset unavailable" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Password reset unavailable" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /request a reset link/i })).toHaveAttribute(
       "href",
       "/portal/forgot-password",
+    );
+  });
+
+  it("renders a global not-found page for unknown routes", async () => {
+    renderApp({ pathname: "/does-not-exist" });
+
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(document.title).toBe("Page not found | FormPilot AI");
+  });
+
+  it("sets route metadata for direct URL navigation", async () => {
+    renderApp({ pathname: "/portal/documents" });
+
+    expect(
+      await screen.findByRole("heading", { name: "My Documents", level: 1 }),
+    ).toBeInTheDocument();
+    expect(document.title).toBe("My Documents | FormPilot AI");
+    expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
+      "Customer document vault metadata.",
     );
   });
 

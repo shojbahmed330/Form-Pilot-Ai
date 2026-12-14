@@ -52,7 +52,11 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
           />
         </section>
 
-        <main className="flex items-center justify-center px-4 py-10 sm:px-8">
+        <main
+          id="app-main"
+          tabIndex={-1}
+          className="flex items-center justify-center px-4 py-10 outline-none sm:px-8"
+        >
           <div className="w-full max-w-md">
             <div className="mb-8 flex items-center gap-3 lg:hidden">
               <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-700 text-sm font-bold text-white">

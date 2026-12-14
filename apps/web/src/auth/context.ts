@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import type { UiRole } from "./role";
 
 export type AuthResult = {
   error?: string;
@@ -16,6 +17,8 @@ export type AuthContextValue = {
   error: string | null;
   session: Session | null;
   user: User | null;
+  /** UI routing hint only. Never an authorization boundary. */
+  role?: UiRole | null;
   signIn(email: string, password: string): Promise<AuthResult>;
   signUp(input: { email: string; password: string; fullName: string }): Promise<AuthResult>;
   signOut(): Promise<AuthResult>;
