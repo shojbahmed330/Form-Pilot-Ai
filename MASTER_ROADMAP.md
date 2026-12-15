@@ -28,11 +28,11 @@
 - Shared contracts: customer identity/profile, deletion, vault document metadata/version validation, document reuse matching, QR upload session validation (max TTL 900s in shared contract), applications/status history, job tokens v1/v2, permissions, errors, IDs, validation.
 - API foundation: Fastify app with `/health`, `/ready`, request IDs, error envelope, logging/redaction, auth guard/session/principal boundaries, deletion service, document access authorization + signed URL service (service layer only), queue enqueue contract, in-memory test adapter. **No product API endpoints beyond health/ready.**
 - Worker foundation: runtime lifecycle/health/concurrency/temp, job-token v2 verification/authenticated context, queue consumer contract; **deletion worker implemented** with Supabase/Storage/Auth/database adapters, ledger, restore gate, deadline monitor, retries/tombstones; **AI and browser workers are health-only/mock mode only** — no AI provider or browser automation runtime.
-- Tests present (static count; full suite not rerun during this read-only audit): 33 web test files, 12 API test files, 29 worker test files, 8 shared test files; 16 SQL rollback RLS test files. Last committed validation report recorded 216 web tests passing and 16/16 local SQL RLS pass.
+- Tests present (static count; full suite not rerun during this read-only audit): 33 web test files, 12 API test files, 29 worker test files, 8 shared test files; 17 SQL rollback RLS test files (now 17/17 local pass after Step 1A). Last committed validation report recorded 216 web tests passing and 16/16 local SQL RLS pass.
 
 ### 1.2 Database / Supabase migrations — completed foundation
 
-21 local migrations, all 21 applied to linked hosted project `rpxyaemdmcxwszulzhuw` (verified earlier; hosted read-only check: 27 public tables, 24 public policies, new tables 0 rows):
+22 local migrations: 21 applied to linked hosted project `rpxyaemdmcxwszulzhuw` (verified earlier; hosted read-only check: 27 public tables, 24 public policies, new tables 0 rows); 1 new local-only migration `20261215250000_document_vault_core.sql` applied locally and pending hosted apply approval:
 
 - Customer identity/profile/documents/deletion lifecycle: `customer_identities`, `shop_customer_links`, `shop_access_grants`, `customer_profile_versions`, `customer_profile_fields`, `customer_document_objects`, `customer_auth_identities`, deletion request/job/step/storage-target/tombstone/audit tables, RLS/helpers.
 - Customer portal: `customer_portal_save_profile`, private `customer-avatars` bucket/policies (avatar API helpers exist; UI/persistence not wired).
@@ -113,7 +113,7 @@ For every roadmap step:
 
 ### Step 0 — Owner decisions & prerequisite closure (blocker gate)
 
-**Status: ⛔ Open — no implementation of dependent steps until resolved.**
+**Status: ⛔ Engineering defaults recorded in `docs/architecture/owner-delegated-engineering-decisions.md` (owner-delegated 2026-12-15); legal/provider/hosted-production approvals remain open.**
 
 Decision deliverables:
 
@@ -135,7 +135,7 @@ Decision deliverables:
 
 ### Step 1 — Document Vault core: storage, upload, validation, ClamAV, download, deletion
 
-**Status: ⬜ Not implemented** (only metadata `customer_document_objects` + shared contracts + avatar bucket exist).
+**Status: ⬜ Partial — Step 1A local foundation implemented (`20261215250000_document_vault_core.sql`): customer_documents/customer_document_versions schema, quarantine/clean private buckets, immutable version trigger, customer upload registration RPC, RLS for customer own + assigned staff with active documents.read grant, local SQL rollback test `document_vault_core_rls.sql` pass (17/17 local SQL suites). Remaining: ClamAV scan/promotion worker, signed download API/routes, staff consented upload, deletion-lifecycle full verification, `/portal/documents` upload UI, hosted apply/verification.**
 
 1. Finalize storage architecture per D-08/D-10/D-11: private buckets/prefixes for quarantine/clean/archived, server-generated opaque paths, no public bucket/path exposure, short-lived signed upload/download authorization (reuse `api/documents/access.ts` direction), deletion target synchronization.
 2. Add migrations/schema for immutable document versions, metadata, processing/scan/review/verification/retention statuses (D-09), SHA-256 hash, unique version numbers, active version pointer, expiry, uploader provenance, audit events; RLS deny-by-default for customer-own, assigned staff per grants, worker job scope.

@@ -5866,3 +5866,24 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Static read-only review only; no tests were rerun for this audit (existing file counts: 33 web test files, 12 API test files, 29 worker test files, 8 shared test files, 16 SQL RLS suites; last committed validation recorded 216 web tests passing and 16/16 local SQL RLS pass).
 - No security blocker for this documentation-only task; open product/legal/security decisions remain OD-01…OD-08 and prerequisites listed in Step 0.
 - Next action: resolve Step 0 decisions, then execute Step 1 first and proceed step by step with tests/evidence per roadmap.
+
+---
+
+# Autonomous Roadmap Execution Progress — Step 0 + Step 1A (2026-12-15)
+
+**Scope:** Local-safe autonomous work under owner sleep-mode delegation; hosted/production DB, Supabase configuration/Auth/remote data, credentials, and `.env.local` were not touched. No external submission/CAPTCHA/OTP/payment/identity bypass.
+
+## Completed
+
+- **Step 0 engineering defaults recorded:** `docs/architecture/owner-delegated-engineering-decisions.md` records senior-dev defaults for OD-01…OD-08 (approval-gated live external submission default until owner/legal approves full unattended; AI discovery drafts require review/enablement; no external password storage default; human handoff only for CAPTCHA/OTP/payment/identity; QR token TTL ≤900s hashed/auth-bound; provider-neutral AI adapter disabled for real provider until owner config; redacted evidence retention default; high-risk sites approval-gated). These are engineering defaults, not legal/ToS/provider approvals.
+- **Step 1A Document Vault core (local):**
+  - Migration `supabase/migrations/20261215250000_document_vault_core.sql` applied locally: `customer_documents`, `customer_document_versions` (immutable content fields, version numbering, scan status, source, hash/size/MIME validation constraints), private quarantine/clean storage buckets, RLS customer-own + assigned-staff with active `documents.read` grant (grant lookup via security-definer helper), customer upload registration RPC `customer_register_document_version` (category/scope/reusable/mime/size/hash/path validation, PDF ≤50MB/image ≤30MB, replacement creates new immutable version, updates deletion index `customer_document_objects`).
+  - Rollback RLS test `supabase/tests/document_vault_core_rls.sql` pass covering registration, replacement/versioning, validation failures, customer isolation, assigned-staff+grant access, owner/no-grant denial, immutable version update/delete.
+  - Full local SQL suite now **17/17 pass**; `pnpm format:check` pass.
+  - Updated `MASTER_ROADMAP.md` Step 0/1 status and migration/test counts.
+
+## Not completed yet (honest)
+
+- Step 1 remaining: ClamAV scanner/promotion worker, signed download API/route, staff consented upload RPC/API, full deletion lifecycle verification for vault objects, `/portal/documents` real upload UI, hosted migration apply + hosted rollback RLS test for the new vault migration.
+- Steps 2–9 not started (requirements/gap + QR flow, AI provider/extraction/mapping, site discovery/registry, orchestrator/operator console, browser worker/handoff/credentials, auto-submit policy/evidence, remaining polish, QA/deployment/pre-launch).
+- No real AI provider/external site credential/ToS/legal approval available; those remain owner/legal actions and cannot be fabricated.
