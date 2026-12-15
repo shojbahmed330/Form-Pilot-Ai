@@ -43,6 +43,37 @@ export type CustomerDocumentsResult = {
   total: number;
 };
 
+export type VaultDocumentCategory = "passport" | "id_card" | "proof_of_address" | "other";
+
+export type VaultDocumentScanStatus = "pending" | "clean" | "suspicious" | "malicious" | "error";
+
+export type VaultDocumentRecord = {
+  id: string;
+  category: VaultDocumentCategory;
+  scope: string;
+  reusable: boolean;
+  status: string;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  currentVersion: {
+    id: string;
+    version: number;
+    mimeType: string;
+    sizeBytes: number;
+    scanStatus: VaultDocumentScanStatus;
+    source: string;
+    createdAt: string;
+  } | null;
+};
+
+export type VaultDocumentUploadResult = {
+  documentId: string;
+  documentVersionId: string;
+  version: number;
+  scanStatus: VaultDocumentScanStatus;
+};
+
 export type AccessGrantRecord = {
   id: string;
   purposes: string[];

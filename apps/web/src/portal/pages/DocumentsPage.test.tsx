@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@supabase/supabase-js";
 import { AuthContext, type AuthContextValue } from "../../auth/context";
@@ -6,14 +6,16 @@ import { PortalDataError } from "../api";
 import { DocumentsPage } from "./DocumentsPage";
 
 const apiMocks = vi.hoisted(() => ({
-  loadCustomerDocuments: vi.fn(),
+  loadCustomerVaultDocuments: vi.fn(),
+  uploadVaultDocument: vi.fn(),
 }));
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
-    loadCustomerDocuments: apiMocks.loadCustomerDocuments,
+    loadCustomerVaultDocuments: apiMocks.loadCustomerVaultDocuments,
+    uploadVaultDocument: apiMocks.uploadVaultDocument,
   };
 });
 
@@ -61,21 +63,87 @@ function renderDocuments(overrides: Partial<AuthContextValue> = {}) {
   );
 }
 
+const sampleDocuments = [
+  {
+    id: "doc-1",
+    category: "passport" as const,
+    scope: "vault",
+    reusable: true,
+    status: "active",
+    expiresAt: null,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    updatedAt: "2026-12-01T10:00:00.000Z",
+    currentVersion: {
+      id: "v-1",
+      version: 1,
+      mimeType: "application/pdf",
+      sizeBytes: 2048,
+      scanStatus: "pending" as const,
+      source: "customer_upload",
+      createdAt: "2026-12-01T10:00:00.000Z",
+    },
+  },
+  {
+    id: "doc-2",
+    category: "id_card" as const,
+    scope: "vault",
+    reusable: true,
+    status: "active",
+    expiresAt: null,
+    createdAt: "2026-12-03T10:00:00.000Z",
+    updatedAt: "2026-12-03T10:00:00.000Z",
+    currentVersion: {
+      id: "v-2",
+      version: 2,
+      mimeType: "image/png",
+      sizeBytes: 4096,
+      scanStatus: "clean" as const,
+      source: "customer_upload",
+      createdAt: "2026-12-03T10:00:00.000Z",
+    },
+  },
+  {
+    id: "doc-3",
+    category: "other" as const,
+    scope: "vault",
+    reusable: true,
+    status: "active",
+    expiresAt: null,
+    createdAt: "2026-12-04T10:00:00.000Z",
+    updatedAt: "2026-12-04T10:00:00.000Z",
+    currentVersion: {
+      id: "v-3",
+      version: 1,
+      mimeType: "application/pdf",
+      sizeBytes: 512,
+      scanStatus: "malicious" as const,
+      source: "staff_upload",
+      createdAt: "2026-12-04T10:00:00.000Z",
+    },
+  },
+];
+
 beforeEach(() => {
   vi.clearAllMocks();
-  apiMocks.loadCustomerDocuments.mockResolvedValue({ documents: [], total: 0 });
+  apiMocks.loadCustomerVaultDocuments.mockResolvedValue([]);
+  apiMocks.uploadVaultDocument.mockResolvedValue({
+    documentId: "doc-new",
+    documentVersionId: "version-new",
+    version: 1,
+    scanStatus: "pending",
+  });
 });
 
 describe("DocumentsPage", () => {
   it("shows a loading state while documents are retrieved", () => {
-    apiMocks.loadCustomerDocuments.mockReturnValue(new Promise(() => {}));
+    apiMocks.loadCustomerVaultDocuments.mockReturnValue(new Promise(() => {}));
 
     renderDocuments();
 
     expect(screen.getByText("Loading your documents")).toBeInTheDocument();
   });
 
-  it("shows an empty state and an honest zero count", async () => {
+  it("shows an empty state, real metrics, and an upload panel", async () => {
     renderDocuments();
 
     expect(await screen.findByText("No documents yet")).toBeInTheDocument();
@@ -83,48 +151,38 @@ describe("DocumentsPage", () => {
 
     const overview = screen.getByRole("region", { name: "Document overview" });
 
-    for (const label of [
-      "Total documents",
-      "Under review",
-      "Action required",
-      "Approved documents",
-    ]) {
+    for (const label of ["Total documents", "Scan pending", "Available", "Unavailable"]) {
       expect(within(overview).getByText(label)).toBeInTheDocument();
     }
 
-    expect(within(overview).getByText("0")).toBeInTheDocument();
-    expect(within(overview).getByText("Live")).toBeInTheDocument();
-    expect(within(overview).getAllByText("Not stored")).toHaveLength(3);
-    expect(
-      screen.getByText(/the current document index stores object references and creation dates/i),
-    ).toBeInTheDocument();
-    expect(apiMocks.loadCustomerDocuments).toHaveBeenCalledTimes(1);
+    expect(within(overview).getAllByText("0")).toHaveLength(4);
+    expect(within(overview).getAllByText("Live")).toHaveLength(4);
+    expect(apiMocks.loadCustomerVaultDocuments).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /upload document/i })).toBeDisabled();
   });
 
-  it("renders multiple real document metadata records without Storage paths", async () => {
-    apiMocks.loadCustomerDocuments.mockResolvedValue({
-      documents: [
-        { id: "d1", createdAt: "2026-12-01T10:00:00.000Z" },
-        { id: "d2", createdAt: "2026-12-03T10:00:00.000Z" },
-      ],
-      total: 2,
-    });
+  it("renders real vault metadata and honest scan statuses without storage paths", async () => {
+    apiMocks.loadCustomerVaultDocuments.mockResolvedValue(sampleDocuments);
 
     renderDocuments();
 
-    expect(await screen.findByRole("list", { name: "Your document records" })).toBeInTheDocument();
-    expect(screen.getAllByText("Document")).toHaveLength(2);
-    expect(screen.getAllByText("Metadata only")).toHaveLength(2);
-    expect(screen.getByText(/added dec 1, 2026/i)).toBeInTheDocument();
-    expect(screen.getByText(/added dec 3, 2026/i)).toBeInTheDocument();
-    expect(screen.queryByText(/customer-documents|customers\//i)).not.toBeInTheDocument();
-    expect(screen.getByText("2")).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Your document records" });
+    expect(within(list).getByText("Passport / identity")).toBeInTheDocument();
+    expect(within(list).getByText("ID card")).toBeInTheDocument();
+    expect(within(list).getByText("Other document")).toBeInTheDocument();
+    expect(within(list).getByText("Scan pending")).toBeInTheDocument();
+    expect(within(list).getByText("Available")).toBeInTheDocument();
+    expect(within(list).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(list).getByText(/Version 2 · image\/png · 4 KB/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/customer-document-quarantine|customer-document-vault|storage\//i),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a safe load error and retries", async () => {
-    apiMocks.loadCustomerDocuments
+    apiMocks.loadCustomerVaultDocuments
       .mockRejectedValueOnce(new PortalDataError("We could not load your documents."))
-      .mockResolvedValueOnce({ documents: [], total: 0 });
+      .mockResolvedValueOnce([]);
 
     renderDocuments();
 
@@ -134,11 +192,11 @@ describe("DocumentsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
 
     expect(await screen.findByText("No documents yet")).toBeInTheDocument();
-    expect(apiMocks.loadCustomerDocuments).toHaveBeenCalledTimes(2);
+    expect(apiMocks.loadCustomerVaultDocuments).toHaveBeenCalledTimes(2);
   });
 
   it("does not render document data when the session is rejected", async () => {
-    apiMocks.loadCustomerDocuments.mockRejectedValue(
+    apiMocks.loadCustomerVaultDocuments.mockRejectedValue(
       new PortalDataError("Your session has expired. Please sign in again."),
     );
 
@@ -149,7 +207,7 @@ describe("DocumentsPage", () => {
   });
 
   it("handles unexpected exceptions safely", async () => {
-    apiMocks.loadCustomerDocuments.mockRejectedValue(new Error("network down"));
+    apiMocks.loadCustomerVaultDocuments.mockRejectedValue(new Error("network down"));
 
     renderDocuments();
 
@@ -157,7 +215,62 @@ describe("DocumentsPage", () => {
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
   });
 
-  it("shows guidance-only category cards", async () => {
+  it("validates file type client-side before calling upload", async () => {
+    renderDocuments();
+    await screen.findByText("No documents yet");
+
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(screen.getByLabelText("Document file"), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: /upload document/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/choose a pdf, jpeg, or png/i);
+    expect(apiMocks.uploadVaultDocument).not.toHaveBeenCalled();
+  });
+
+  it("uploads a valid document and reloads the vault list", async () => {
+    apiMocks.loadCustomerVaultDocuments
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(sampleDocuments);
+
+    renderDocuments();
+    await screen.findByText("No documents yet");
+
+    const file = new File([new Uint8Array([1, 2, 3])], "passport.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(screen.getByLabelText("Document file"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Document category"), {
+      target: { value: "passport" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /upload document/i }));
+
+    await waitFor(() =>
+      expect(apiMocks.uploadVaultDocument).toHaveBeenCalledWith(file, "passport"),
+    );
+    expect(
+      await screen.findByText("Document uploaded and queued for security scan."),
+    ).toBeInTheDocument();
+    expect(apiMocks.loadCustomerVaultDocuments).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a safe upload error", async () => {
+    apiMocks.uploadVaultDocument.mockRejectedValueOnce(
+      new PortalDataError("We could not upload your document. Please try again."),
+    );
+
+    renderDocuments();
+    await screen.findByText("No documents yet");
+
+    const file = new File([new Uint8Array([1, 2, 3])], "passport.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(screen.getByLabelText("Document file"), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: /upload document/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not upload your document/i);
+  });
+
+  it("shows guidance-only category cards with updated copy", async () => {
     renderDocuments();
     await screen.findByText("No documents yet");
 
@@ -172,17 +285,7 @@ describe("DocumentsPage", () => {
     }
 
     expect(screen.getAllByText("Guidance")).toHaveLength(5);
-    expect(screen.getAllByText(/category metadata is not stored/i).length).toBeGreaterThan(0);
-  });
-
-  it("keeps the upload control disabled and read-only", async () => {
-    renderDocuments();
-    await screen.findByText("No documents yet");
-
-    expect(screen.getByText("Upload area coming soon")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /upload documents/i })).toBeDisabled();
-    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-    expect(screen.queryByText(/upload complete|upload successful/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/use these categories when uploading/i)).toHaveLength(5);
   });
 
   it("keeps the workspace customer-scoped and free of business data", async () => {
@@ -198,12 +301,12 @@ describe("DocumentsPage", () => {
   it("shows a non-simulated preview when Supabase is not configured", () => {
     renderDocuments({ configured: false, status: "unauthenticated", session: null, user: null });
 
-    expect(screen.getByText(/document metadata is not configured/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /document metadata is not connected/i }),
+      screen.getByRole("heading", { name: "Document vault is not connected" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Document upload not connected")).toBeInTheDocument();
     expect(screen.getByText("Preview only")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Your document records" })).not.toBeInTheDocument();
-    expect(apiMocks.loadCustomerDocuments).not.toHaveBeenCalled();
+    expect(apiMocks.loadCustomerVaultDocuments).not.toHaveBeenCalled();
   });
 });

@@ -119,9 +119,9 @@ describe("PortalApp", () => {
       await screen.findByRole("heading", { name: "My Documents", level: 1 }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /document metadata is not connected/i }),
+      screen.getByRole("heading", { name: /document vault is not connected/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /upload documents/i })).toBeDisabled();
+    expect(screen.getByText("Document upload not connected")).toBeInTheDocument();
   });
 
   it("renders the real activity page with an honest preview state", async () => {

@@ -5936,3 +5936,18 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Added `supabase/tests/document_staff_upload_rls.sql`: covers staff upload/version replacement, unassigned operator denial, wrong path denial, reviewer denial, customer denial of staff RPC, owning customer visibility, owner no-grant denial; local pass.
 - Local migration applied; full local SQL suite now **18/18 pass** (18 files); `pnpm format:check`, `pnpm check:links` (70 files, 0 broken), `git diff --check` pass.
 - Next remaining Step 1 items: actual vault worker runtime/DB/storage adapters + ClamAV container, DB-backed API repository/issuer wiring, deletion lifecycle full verification, `/portal/documents` upload UI, hosted apply/rollback verification.
+
+---
+
+# Autonomous Roadmap Execution Progress — Step 1E Documents Upload UI (2026-12-15)
+
+**Scope:** Frontend client/UI + tests; local-only; no hosted DB/credentials touched.
+
+- Added vault API client functions in `apps/web/src/portal/api.ts`:
+  - `loadCustomerVaultDocuments`: loads `customer_documents` + `customer_document_versions`, maps current version/scan status, customer-scoped via RLS.
+  - `validateVaultUploadFile`: PDF ≤50MB, JPEG/PNG ≤30MB, rejects empty/other types.
+  - `uploadVaultDocument`: auth/identity check, SHA-256 via Web Crypto, private quarantine bucket upload (`${customer_id}/${uuid}.${ext}`), `customer_register_document_version` RPC, best-effort quarantine cleanup if RPC registration fails.
+- Added `DocumentUploadPanel` component (accessible file/category inputs, client validation, busy/error/notice states, honest preview disconnect state).
+- Updated `DocumentsPage`: real vault list, category/version/scan-status badges (Scan pending/Available/Unavailable/Scan error), real counts, empty/loading/error states, customer privacy copy; replaced read-only upload preview placeholder.
+- Added/updated tests: `DocumentsPage.test.tsx` (12 tests), `vault-api.test.ts` (3 tests) covering loading/empty/list/statuses/errors/retry/validation/upload/reload/upload error/preview and Storage/RPC payload + cleanup on RPC failure. Targeted 15/15 pass; full web suite **221 passed / 34 files**, web typecheck/build/lint/format/links/diff pass.
+- Remaining: actual vault worker runtime/DB/storage adapters + ClamAV container, DB-backed API repository/issuer wiring, deletion lifecycle full verification, hosted apply/verification; Steps 2–9.

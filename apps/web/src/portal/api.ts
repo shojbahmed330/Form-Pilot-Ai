@@ -11,6 +11,10 @@ import type {
   CustomerProfileRecord,
   PortalProfile,
   ProfileSaveResult,
+  VaultDocumentCategory,
+  VaultDocumentRecord,
+  VaultDocumentScanStatus,
+  VaultDocumentUploadResult,
 } from "./types";
 import { toProfilePayload } from "./validation";
 
@@ -170,6 +174,196 @@ export async function loadCustomerDocuments(): Promise<CustomerDocumentsResult> 
   return {
     documents,
     total: count ?? documents.length,
+  };
+}
+
+export function validateVaultUploadFile(file: File): string | null {
+  const maxBytes =
+    file.type === "application/pdf"
+      ? 50 * 1024 * 1024
+      : file.type === "image/jpeg" || file.type === "image/png"
+        ? 30 * 1024 * 1024
+        : null;
+
+  if (maxBytes === null) {
+    return "Choose a PDF, JPEG, or PNG file.";
+  }
+
+  if (file.size <= 0) {
+    return "Choose a non-empty file.";
+  }
+
+  if (file.size > maxBytes) {
+    return file.type === "application/pdf"
+      ? "PDF files must be 50 MB or smaller."
+      : "Images must be 30 MB or smaller.";
+  }
+
+  return null;
+}
+
+async function sha256HexOfFile(file: File): Promise<string> {
+  if (typeof globalThis.crypto?.subtle?.digest !== "function") {
+    throw new PortalDataError("Secure hashing is not available in this browser.");
+  }
+
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function randomUploadId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export async function loadCustomerVaultDocuments(): Promise<VaultDocumentRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const documentsResult = await client
+    .from("customer_documents")
+    .select("id,category,scope,reusable,status,expires_at,created_at,updated_at,current_version_id")
+    .order("updated_at", { ascending: false });
+
+  if (documentsResult.error !== null) {
+    throw new PortalDataError(
+      mapDataError(documentsResult.error, "We could not load your documents. Please try again."),
+    );
+  }
+
+  const documents = documentsResult.data ?? [];
+
+  if (documents.length === 0) return [];
+
+  const documentIds = documents.map((document) => document.id);
+  const versionsResult = await client
+    .from("customer_document_versions")
+    .select("id,document_id,version,mime_type,size_bytes,scan_status,source,created_at")
+    .in("document_id", documentIds)
+    .order("version", { ascending: false });
+
+  if (versionsResult.error !== null) {
+    throw new PortalDataError(
+      mapDataError(versionsResult.error, "We could not load your documents. Please try again."),
+    );
+  }
+
+  const versions = versionsResult.data ?? [];
+
+  return documents.map((document) => {
+    const current =
+      versions.find(
+        (version) =>
+          version.document_id === document.id &&
+          (document.current_version_id === null || version.id === document.current_version_id),
+      ) ?? versions.find((version) => version.document_id === document.id);
+
+    return {
+      id: document.id,
+      category: document.category as VaultDocumentCategory,
+      scope: document.scope,
+      reusable: document.reusable,
+      status: document.status,
+      expiresAt: document.expires_at ?? null,
+      createdAt: document.created_at,
+      updatedAt: document.updated_at,
+      currentVersion:
+        current === undefined
+          ? null
+          : {
+              id: current.id,
+              version: current.version,
+              mimeType: current.mime_type,
+              sizeBytes: current.size_bytes,
+              scanStatus: current.scan_status as VaultDocumentScanStatus,
+              source: current.source,
+              createdAt: current.created_at,
+            },
+    };
+  });
+}
+
+export async function uploadVaultDocument(
+  file: File,
+  category: VaultDocumentCategory,
+  existingDocumentId: string | null = null,
+): Promise<VaultDocumentUploadResult> {
+  const fileError = validateVaultUploadFile(file);
+
+  if (fileError !== null) {
+    throw new PortalDataError(fileError);
+  }
+
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const identityResult = await client
+    .from("customer_identities")
+    .select("id,status")
+    .limit(1)
+    .maybeSingle();
+
+  if (identityResult.error !== null || identityResult.data === null) {
+    throw new PortalDataError("Your customer account is not ready for document upload.");
+  }
+
+  const customerId = identityResult.data.id;
+  const extension =
+    file.type === "application/pdf" ? "pdf" : file.type === "image/jpeg" ? "jpg" : "png";
+  const storagePath = `${customerId}/${randomUploadId()}.${extension}`;
+  const sha256 = await sha256HexOfFile(file);
+
+  const { error: uploadError } = await client.storage
+    .from("customer-document-quarantine")
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+
+  if (uploadError !== null) {
+    throw new PortalDataError("We could not upload your document. Please try again.");
+  }
+
+  const { data, error: rpcError } = await client.rpc("customer_register_document_version", {
+    p_document_id: existingDocumentId,
+    p_category: category,
+    p_scope: "vault",
+    p_reusable: true,
+    p_mime_type: file.type,
+    p_size_bytes: file.size,
+    p_sha256: sha256,
+    p_storage_path: storagePath,
+    p_expires_at: null,
+  });
+
+  if (rpcError !== null || data === null) {
+    await client.storage
+      .from("customer-document-quarantine")
+      .remove([storagePath])
+      .catch(() => undefined);
+    throw new PortalDataError(
+      mapDataError(rpcError ?? {}, "We could not register your document. Please try again."),
+    );
+  }
+
+  const record = data as Record<string, unknown>;
+  return {
+    documentId: String(record.document_id),
+    documentVersionId: String(record.document_version_id),
+    version: Number(record.version),
+    scanStatus: (record.scan_status as VaultDocumentScanStatus) ?? "pending",
   };
 }
 
