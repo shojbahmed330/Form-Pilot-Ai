@@ -5816,3 +5816,53 @@ Responsive check details:
 - Pushed to `origin/main` (`e9e1079..f3d05a5 main -> main`); verified remote `refs/heads/main` = `f3d05a5873637fdfcff243c27baa6097fc591b72`.
 - A follow-up documentation correction recording this push was committed and pushed; final remote HEAD was re-verified.
 - No code, tests, migrations, Supabase configuration/database/Auth/remote data, credentials, or `.env.local` were changed in this architecture update; `.serena/` remains untracked local tooling.
+
+---
+
+# Read-Only Full Project Audit & Detailed Roadmap (2026-12-15)
+
+**Status:** Read-only repository review completed; no product code, schema/migration, configuration, Supabase state, or remote data were changed. Only documentation files (`MASTER_ROADMAP.md`, `answer.md`) were updated.
+
+## 1. Completed (verified by repository inspection)
+
+- Monorepo/engineering/tooling foundation (pnpm workspace, Node 26 policy, TS/ESLint/Prettier/Vitest, build/check scripts, shared config/testing packages).
+- Customer identity/profile versions, customer-owned document metadata, deletion lifecycle (requests/jobs/steps/storage targets/tombstones/audit), RLS policies, 21 migrations applied hosted.
+- Customer Portal real slices: auth/password recovery, profile, settings, account deletion request, access/consent read/revoke, support, applications + immutable snapshot-bound customer approval, activity, notifications; accessibility/responsive A5 continuation and shared components (Checkbox/Badge/etc.).
+- Staff workspace: role-aware shell, members/roles, invitations create/revoke/accept, customer assignments, org settings, security/retention settings, immutable audit trail, operator application creation/submission/field prep/task queue, reviewer field verification/internal approval/review history.
+- API foundation (health/ready, errors/request IDs/logging/redaction, auth guard/session/principal, deletion service, document access/signed URL service layer, queue enqueue contract + test adapter; no product API endpoints besides health/ready).
+- Worker foundation: job-token v2, authenticated context, queue consumer contract, runtime lifecycle/concurrency/temp; deletion worker implemented; AI/browser workers health-only/mock (no AI/browser automation runtime).
+- Shared contracts for identity/profile/deletion/vault metadata/reuse/QR upload session/applications/job tokens/permissions.
+- AI Application Autopilot architecture docs (A-28) added/updated; ownership/legal/security decisions still need owner resolution.
+
+## 2. Partial
+
+- Customer portal: Overview still sample-labeled; documents read-only metadata; avatar UI/persistence absent; profile verification policy/UI absent; invitation email delivery not connected; audit retention stored preference only; live Supabase browser auth unverified (`.env.local` absent).
+- Staff: Admin dashboard basic; no autopilot operator console, integration management UI, document oversight UI, handoff inbox, or submission dashboard.
+- API/worker/queue: production queue backend not selected; API document access/queue modules not wired as product endpoints; browser tooling (Playwright) deferred.
+- Hosted verification: 10 newer applied migrations still need hosted rollback RLS rerun (local 16/16 pass; earlier hosted 3/3 pass).
+- Accessibility: A5 baseline/continuation done for current screens; no formal WCAG audit/axe/Pa11y/screen-reader session/Playwright visual regression.
+
+## 3. Not implemented (AI Application Autopilot core)
+
+Document Vault upload/validation/ClamAV/version runtime; requirements discovery/gap engine; secure QR document-request flow; AI provider adapter/extraction/mapping/autofill; site discovery + versioned Integration Registry; durable autopilot Orchestrator + Operator instruction console; Browser Worker/credential-session broker/human handoff; auto-submit policy engine; submission attempts/evidence/reconciliation; production queue/hosting/observability; formal security release checklist/credential rotation.
+
+## 4. Detailed roadmap file
+
+`MASTER_ROADMAP.md` rewritten as the authoritative step-by-step roadmap with verified current state, execution rules, dependency graph, and steps:
+
+- **Step 0:** Owner decisions OD-01…OD-08 + prerequisites (blocker gate).
+- **Step 1:** Document Vault core (storage/schema/upload/validation/ClamAV/download/deletion/UI/tests).
+- **Step 2:** Requirements discovery, gap analysis, QR document-request/upload flow.
+- **Step 3:** AI provider adapter, consent enforcement, extraction/mapping/autofill.
+- **Step 4:** Site discovery agent + versioned Integration Registry + ToS/risk/canary/kill switch.
+- **Step 5:** Autopilot Orchestrator, durable jobs, Operator instruction console, notifications/audit.
+- **Step 6:** Browser Worker, login/session/credential broker, human handoff, submission authorization/idempotency.
+- **Step 7:** Auto-submit policy, submission evidence retention, site rollout, full end-to-end acceptance.
+- **Step 8:** Remaining portal/staff polish + hosted verification + live auth after rotation + formal accessibility audit.
+- **Step 9:** QA/security/deployment/pre-launch (owner credential rotation last).
+
+## 5. Validation / notes
+
+- Static read-only review only; no tests were rerun for this audit (existing file counts: 33 web test files, 12 API test files, 29 worker test files, 8 shared test files, 16 SQL RLS suites; last committed validation recorded 216 web tests passing and 16/16 local SQL RLS pass).
+- No security blocker for this documentation-only task; open product/legal/security decisions remain OD-01…OD-08 and prerequisites listed in Step 0.
+- Next action: resolve Step 0 decisions, then execute Step 1 first and proceed step by step with tests/evidence per roadmap.

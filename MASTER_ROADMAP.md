@@ -1,62 +1,287 @@
-﻿# FormPilot AI — Master Roadmap
+﻿# FormPilot AI — Detailed Project Roadmap
 
-**Status:** Living roadmap created in Task 20 from verified repository state.
-**Baseline:** `e6f12893257f369da6709ed42a2e6ebc8abf43fd` plus Task 20 (`716aece6796701cda6ff67656d3ab842978d7af4`) and Task 19 A5 continuation (`695fbe253f9f6089c2044c1bad299cc912d92189`).
-**Date:** 2026-12-15
+**Status:** Authoritative step-by-step roadmap based on a read-only repository audit (2026-12-15).
+**Repository baseline:** `49bb3498a36f2c4704535a885257cac6931fa617`.
+**Owner direction:** AI Application Autopilot (A-28, 2026-12-15) — Operator gives a natural-language instruction; AI discovers the external site/requirements, compares with the customer-owned vault, requests missing documents via secure QR/upload flow, uses AI extraction/mapping to fill forms, and submits automatically under configured consent/authorization policy with evidence and audit.
 
-> This file did not exist before Task 20. It consolidates verified status and the implementation sequence. Customer Document Vault approvals (`docs/architecture/customer-document-vault-owner-decisions.md`) remain; the owner approved the **AI Application Autopilot** direction (A-28, 2026-12-15), which supersedes conflicting manual field-entry/staff-approval workflow assumptions. Authoritative architecture: [`docs/architecture/ai-application-autopilot.md`](docs/architecture/ai-application-autopilot.md).
+**Authoritative architecture references:**
 
-## 1. Verified implementation state
+- [`docs/architecture/ai-application-autopilot.md`](docs/architecture/ai-application-autopilot.md)
+- [`docs/architecture/document-requirements-and-qr-upload.md`](docs/architecture/document-requirements-and-qr-upload.md)
+- [`docs/architecture/site-automation-and-human-handoff.md`](docs/architecture/site-automation-and-human-handoff.md)
+- [`docs/architecture/customer-document-vault-owner-decisions.md`](docs/architecture/customer-document-vault-owner-decisions.md)
+- [`docs/phase-0/unresolved-decisions.md`](docs/phase-0/unresolved-decisions.md)
+- [`docs/audit/ui-implementation-tracker.md`](docs/audit/ui-implementation-tracker.md)
+- [`answer.md`](answer.md)
 
-| Area                 | Verified state                                                                                                                                                                                                                                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repository           | React 19 + Vite + TS web; Fastify API foundation; worker foundation; shared contracts; 21 local migrations (all 21 hosted applied)                                                                                                                                                                               |
-| Hosted Supabase      | `rpxyaemdmcxwszulzhuw` linked, active healthy; 21/21 migrations applied; 27 public tables, 24 public policies; new tables 0 rows; local 16/16 SQL RLS pass (hosted rollback RLS rerun for the 10 newly applied suites pending)                                                                                   |
-| Customer Portal      | Auth, overview, profile, document metadata, settings, access/revoke, support, applications list/history + snapshot-bound approval UI, activity, notifications; routing/guards/ErrorBoundary; A5 accessible/responsive foundation extended to Task 20 screens                                                     |
-| Customer Portal gaps | Document upload/vault/avatar blocked (later phase); live auth unverified (`.env.local` absent)                                                                                                                                                                                                                   |
-| Staff workspaces     | StaffApp role-aware workspace: members/roles, invitations create/revoke/accept, assignments, org settings, security & retention settings, immutable audit trail, operator task queue/missing-info, application fields/review history, reviewer verification/review; migrations hosted-applied, local-tested RPCs |
-| Document Vault       | Not implemented; design decisions A-27/U-07/U-19/U-26/U-28/U-29 approved; D-08/D-09/D-10/D-11 and U-19R engineering defaults recorded, not owner-approved quotas                                                                                                                                                 |
-| Auth/live env        | `.env.local` absent; live browser Supabase auth not verified. Credential rotation postponed by owner until pre-launch; do not block UI development                                                                                                                                                               |
-| Quality              | 216 web tests (33 files); lint/typecheck/build/format/link/diff; 16 local SQL RLS suites; hosted schema applied + read-only sanity check passed; A5 continuation headless Chrome 96 route×width samples passed; not a full WCAG audit                                                                            |
+> This roadmap is planned work, not evidence of implemented functionality. Only mark a step complete after code + tests + docs evidence exist. Never bypass CAPTCHA/OTP/MFA/payment/identity/rate-limit/access controls; never store/log secrets or OTPs; human handoff/manual fallback is mandatory for those blockers.
 
-## 2. Engineering decisions closed for implementation
+---
 
-D-07 through D-12, U-19R engineering defaults, unresolved classification, and the latest decision status are recorded in:
+## 1. Read-only audit: verified repository state
 
-- `docs/architecture/final-decision-closure.md`
-- `docs/architecture/decision-classification.md`
-- `docs/phase-0/unresolved-decisions.md`
-- `docs/audit/ui-implementation-tracker.md`
+### 1.1 Repository and engineering foundation — completed
 
-Engineering defaults do not create owner approval for legal/business policy items.
+- pnpm workspace monorepo with Node.js 26 policy, TypeScript, ESLint, Prettier, Vitest, shared config/testing packages, build/lint/typecheck/format/link/secret-check scripts.
+- Packages: `@formpilot/web` (React 19 + Vite + TS), `@formpilot/api` (Fastify), `@formpilot/worker`, `@formpilot/shared`, `@formpilot/config`, `@formpilot/testing`.
+- Web architecture: customer portal routes/pages, staff workspace, auth provider/session guards, role guards, routing metadata/focus/ErrorBoundary, accessible/responsive foundation (A5 + continuation).
+- Shared contracts: customer identity/profile, deletion, vault document metadata/version validation, document reuse matching, QR upload session validation (max TTL 900s in shared contract), applications/status history, job tokens v1/v2, permissions, errors, IDs, validation.
+- API foundation: Fastify app with `/health`, `/ready`, request IDs, error envelope, logging/redaction, auth guard/session/principal boundaries, deletion service, document access authorization + signed URL service (service layer only), queue enqueue contract, in-memory test adapter. **No product API endpoints beyond health/ready.**
+- Worker foundation: runtime lifecycle/health/concurrency/temp, job-token v2 verification/authenticated context, queue consumer contract; **deletion worker implemented** with Supabase/Storage/Auth/database adapters, ledger, restore gate, deadline monitor, retries/tombstones; **AI and browser workers are health-only/mock mode only** — no AI provider or browser automation runtime.
+- Tests present (static count; full suite not rerun during this read-only audit): 33 web test files, 12 API test files, 29 worker test files, 8 shared test files; 16 SQL rollback RLS test files. Last committed validation report recorded 216 web tests passing and 16/16 local SQL RLS pass.
 
-### 2.1 Owner-approved AI Application Autopilot direction (A-28, 2026-12-15)
+### 1.2 Database / Supabase migrations — completed foundation
 
-- Operator gives one natural-language instruction; AI discovers the external site/requirements in the background, compares requirements with the customer-owned profile/vault, generates secure QR/upload requests for missing documents, uses AI extraction/mapping to fill forms, and submits automatically under configured consent/authorization policy with evidence/audit.
-- Authoritative architecture docs: `docs/architecture/ai-application-autopilot.md`, `docs/architecture/document-requirements-and-qr-upload.md`, `docs/architecture/site-automation-and-human-handoff.md`.
-- Updated policy/requirement docs: `product-scope-correction.md`, `product-requirements.md`, `browser-automation-policy.md`, `human-approval-workflow.md`, `consent-and-privacy.md`, `unresolved-decisions.md`.
-- Implementation decisions OD-01…OD-08 remain open (auto-submit authority, site discovery/execution policy, credential/session handling, CAPTCHA/OTP/payment/identity handoff UX, QR token policy, AI provider U-02, ToS/evidence retention, high-risk approval).
-- Absolute non-bypass rules remain: CAPTCHA, OTP/MFA, payment, identity verification, rate limits, and access controls are never bypassed; jobs pause for human handoff/manual-assisted fallback.
+21 local migrations, all 21 applied to linked hosted project `rpxyaemdmcxwszulzhuw` (verified earlier; hosted read-only check: 27 public tables, 24 public policies, new tables 0 rows):
 
-## 3. Implementation sequence
+- Customer identity/profile/documents/deletion lifecycle: `customer_identities`, `shop_customer_links`, `shop_access_grants`, `customer_profile_versions`, `customer_profile_fields`, `customer_document_objects`, `customer_auth_identities`, deletion request/job/step/storage-target/tombstone/audit tables, RLS/helpers.
+- Customer portal: `customer_portal_save_profile`, private `customer-avatars` bucket/policies (avatar API helpers exist; UI/persistence not wired).
+- Task 20 foundation: `applications`, `application_status_history`, `organizations`, `shops`, `organization_members`, `customer_assignments`, `organization_invitations`, `application_reviews`, `application_customer_approvals`, `application_fields`, `application_snapshots` (immutable), `customer_notifications`, `organization_audit_events` (immutable), `organization_settings`, `customer_activity` view, staff/app RPCs, RLS policies.
 
-| Step | Work                                                                                                                                                        | Status                                                                                                                                                                                |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Foundation: schema, auth/profile, deletion backend, routing/guards, accessibility                                                                           | Done (Tasks 1–19)                                                                                                                                                                     |
-| 2    | Customer Portal real slices: settings, access-grant read/revoke, support                                                                                    | Implemented in Task 20; tests added                                                                                                                                                   |
-| 3    | Customer Portal applications/consent/notifications/activity/deletion request                                                                                | Partial: applications/approval with immutable snapshot binding/activity/notifications/grant-revoke/deletion-request real; upload/vault blocked                                        |
-| 4    | Organization/member/assignment schema + D-07 server authorization                                                                                           | Schema/RLS hosted-applied + local/hosted tests pass; staff management/invitation/assignment RPCs hosted-applied and locally tested                                                    |
-| 5    | Owner/Admin dashboard                                                                                                                                       | Partial/strong: members/invitations/assignments/org settings/security & retention settings/immutable audit trail (hosted-applied; local RPC tests pass)                               |
-| 6    | Operator workspace                                                                                                                                          | Partial/strong: application create/submit, field preparation/delete, task queue & missing-information/rejected-field tasks (hosted-applied; local RPC tests pass)                     |
-| 7    | Reviewer workspace                                                                                                                                          | Partial/strong: review queue, field verify/reject, internal approval/change request, internal review history (hosted-applied; local RPC tests pass)                                   |
-| 8    | Application, snapshot, approval and consent persistence/APIs                                                                                                | Partial: create/submit/internal review/immutable snapshot/customer snapshot-bound approval/notifications/audit RPCs hosted-applied and locally tested; remaining consent APIs pending |
-| 9    | Document Vault + private storage + ClamAV pipeline + QR upload foundation                                                                                   | Required for autopilot missing-document flow; D-08/D-09/D-10/D-11/U-19R implementation + legal review pending                                                                         |
-| 10   | AI Application Autopilot: site discovery, requirements/gap, QR upload, AI extraction/mapping/autofill, browser worker, human handoff, auto-submit, evidence | Architecture added 2026-12-15 per owner direction (A-28); not implemented; OD-01…OD-08 and prerequisite vault/browser/AI decisions required                                           |
-| 11   | E2E, production security checklist, credential rotation                                                                                                     | Pre-launch                                                                                                                                                                            |
+**Hosted still pending:** rollback RLS suites for the 10 newer applied migrations were not rerun hosted (local 16/16 pass; earlier hosted 3/3 pass). Do not claim hosted RLS verification for the 10 until run.
 
-## 4. Rules
+### 1.3 Customer Portal — completed and partial
 
-- Build real screens against real data/contracts; blocked screens show explicit states and are not reported as functional.
-- Do not rotate or change Supabase credentials during development; owner completes rotation at pre-launch.
-- Keep secrets out of Git and `VITE_*`; RLS/server authorization remains mandatory.
-- Autopilot architecture is defined (A-28); implementation must wait for OD-01…OD-08 and prerequisite vault/browser/AI work. Never bypass CAPTCHA/OTP/MFA/payment/identity/access controls; never store/log secrets or OTPs; use human handoff/manual fallback.
+**Completed (real UI/API/RPC + tests):**
+
+- Registration/sign-in/sign-out/password recovery/reset, protected routes/returnTo guards.
+- Profile load/save with versioned fields.
+- Settings: email/password update (when configured), account deletion request flow (`customer_request_account_deletion()`; immediate block, 7-day max wording; backup caveat honest).
+- Access & consent: `shop_access_grants` read + customer revoke RPC.
+- Support page (honest guidance, no fake ticket backend).
+- Applications list/status history; customer approval/request-changes bound to latest immutable `application_snapshots` row.
+- Activity (`customer_activity` view: status history, access grants, profile versions).
+- Notifications (`customer_notifications` table/RLS, status-change trigger, read/read-all RPCs; page + header bell).
+- Shared components available: Button, TextField, SelectField, Checkbox, Badge, PortalCard, Alert, EmptyState, LoadingSkeleton, Link, drawer/dialog, etc.
+- Accessibility/responsive A5 continuation: skip links/landmarks/single h1 across shells/routes, Checkbox/Badge, 96 headless-Chrome route×width samples passed; not a formal WCAG audit.
+
+**Partial / blocked:**
+
+- Overview still has sample-labeled application/activity summaries (real dedicated pages exist).
+- Profile avatar UI/persistence absent; profile/customer verification policy/UI absent (U-04).
+- Documents page is metadata read-only; **no vault upload/download/version/scan UI**.
+- Invitation email delivery not connected (owner creates token manually).
+- Audit retention stored as preference only (no purge/archival; conflicts with immutable audit U-29 until policy decided).
+- Live browser Supabase auth unverified (`.env.local` absent; credential rotation owner-deferred).
+
+### 1.4 Staff / Owner / Admin / Operator / Reviewer — completed and partial
+
+**Completed foundation (hosted-applied RPCs/RLS + StaffApp/tests):**
+
+- Role-aware StaffApp shell, loading/error/no-membership/invitation acceptance.
+- Owner/Admin: members list, role update/remove with last-owner/admin/self guards; invitations create/revoke/accept; customer assignments add/remove; organization name/slug update; security & retention settings (invitations enabled/max expiry enforced; audit retention preference); immutable audit event list; invitation token management.
+- Operator: application create/update/submit; field add/delete; derived task queue (missing fields, changes requested, rejected fields, ready-to-submit).
+- Reviewer: field verify/reject; internal approve/change-request; internal review history; review requires assigned reviewer.
+- Application snapshot created on internal approval; customer approval requires/binds snapshot.
+
+**Partial / not implemented:**
+
+- Admin dashboard still basic relative to Owner; no platform admin.
+- No Operator natural-language instruction/autopilot console; no site integration management UI; no document oversight/review UI; no full customer management directory beyond assignments.
+- No autopilot orchestrator, requirements/gap UI, QR request UI, AI mapping UI, handoff inbox, submission monitoring/dashboard.
+
+### 1.5 Shared contracts / APIs / workers — partial
+
+- Document Vault metadata/reuse and QR upload session contracts exist in shared; **runtime upload/scan/QR service absent**.
+- API document access authorization/signed URL functions exist as service modules; not exposed as product routes yet.
+- API deletion service + worker deletion runtime implemented; production queue backend not selected (U-03E/P-22; in-memory adapter is test-only).
+- Worker job tokens/runtime/health exist; **AI/browser workers are health-only, no Playwright browser automation installed/approved** (previously deferred).
+
+### 1.6 Decisions / governance
+
+- Approved preserved decisions: A-27 global customer identity/owned vault; U-07 deletion; U-19 sizes; U-26 ClamAV; U-28 registration/upload; U-29 audit integrity; A-28 AI Application Autopilot direction.
+- Open decisions requiring owner/legal/security before implementation: **OD-01…OD-08** (auto-submit authority, site discovery/execution policy, credential/session handling, CAPTCHA/OTP/payment/identity handoff UX, QR token policy, AI provider U-02, site ToS/evidence retention U-23, high-risk site policy U-30), plus U-03E hosting/queue, U-05/U-31 consent evidence/validity, U-08/U-33 legal basis/DPA, U-13/U-27 notification/email provider, U-19R quotas/formats, U-23 evidence retention, U-25 residency, U-03E queue/hosting.
+- `D-08`–`D-11` engineering baselines documented but vault schema/storage/outbox implementation still missing.
+
+---
+
+## 2. How work will proceed (execution rules)
+
+For every roadmap step:
+
+1. Confirm the step's prerequisite decisions are resolved; if not, stop and record the blocker instead of inventing policy.
+2. Read the relevant architecture doc and current code; write/update a short implementation plan in `answer.md` or task report.
+3. Implement schema/backend/worker/frontend incrementally in small slices; keep existing architecture/design tokens and APIs unless justified.
+4. Add/extend automated tests (unit, local/hosted rollback RLS, local mock-site integration, accessibility).
+5. Run verification: web tests (with `--maxWorkers=2` if needed), API/worker/shared tests, typecheck, lint, build, format check, `check:links`, `git diff --check`; record what actually ran and what did not.
+6. Update `docs/audit/ui-implementation-tracker.md`, `answer.md`, and this roadmap step status.
+7. Commit/push only with owner authorization; never print/store/use secrets or `service_role` in browser/VITE vars; never touch production data; never bypass CAPTCHA/OTP/payment/identity/rate-limit/access controls.
+
+---
+
+## 3. Step-by-step roadmap
+
+### Step 0 — Owner decisions & prerequisite closure (blocker gate)
+
+**Status: ⛔ Open — no implementation of dependent steps until resolved.**
+
+Decision deliverables:
+
+| ID     | Decision                                                                                                                                                                                        | Needed before       |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| OD-01  | Auto-submit authority: full autopilot standing authorization vs approval gate per site/risk vs hybrid; who approves high-risk; consent scope/expiry/revocation                                  | Steps 5–7           |
+| OD-02  | Site discovery/execution scope: allowed site families, whether AI-discovered specs require human/legal review before enablement, initial sites                                                  | Steps 4, 6, 7       |
+| OD-03  | Credential/session handling: official API/OAuth vs kiosk/session handoff vs remote handoff vs KMS encrypted credential vault                                                                    | Step 6              |
+| OD-04  | CAPTCHA/OTP/MFA/payment/identity handoff UX: who completes, channels, timeout/cancel/resume                                                                                                     | Steps 6–7           |
+| OD-05  | QR document-request token policy: expiry/auth/step-up/notification/quotas/formats                                                                                                               | Step 2              |
+| OD-06  | AI provider/model/region/data retention (U-02) + consent text/DPA                                                                                                                               | Step 3              |
+| OD-07  | Per-site ToS/legal review + submission evidence retention/redaction (U-23)                                                                                                                      | Steps 4, 6, 7       |
+| OD-08  | High-risk site approval policy (U-30/U-16/U-17 as applicable)                                                                                                                                   | Steps 5–7           |
+| Prereq | D-08–D-11/U-19R vault quotas/formats + legal basis U-08/U-33; notification/email U-13/U-27; production queue/hosting U-03E; Playwright/browser tooling approval; pre-launch credential rotation | Steps 1, 3, 6, 8, 9 |
+
+**Acceptance:** decision records/architecture docs updated; no code uses unresolved policy as if approved.
+
+---
+
+### Step 1 — Document Vault core: storage, upload, validation, ClamAV, download, deletion
+
+**Status: ⬜ Not implemented** (only metadata `customer_document_objects` + shared contracts + avatar bucket exist).
+
+1. Finalize storage architecture per D-08/D-10/D-11: private buckets/prefixes for quarantine/clean/archived, server-generated opaque paths, no public bucket/path exposure, short-lived signed upload/download authorization (reuse `api/documents/access.ts` direction), deletion target synchronization.
+2. Add migrations/schema for immutable document versions, metadata, processing/scan/review/verification/retention statuses (D-09), SHA-256 hash, unique version numbers, active version pointer, expiry, uploader provenance, audit events; RLS deny-by-default for customer-own, assigned staff per grants, worker job scope.
+3. Implement server upload/download APIs or security-definer RPCs: customer upload, consented staff upload, validation (size U-19, MIME/magic bytes, extensions/PDF/image checks, quotas U-19R), idempotency, no silent overwrite, version replacement.
+4. Implement ClamAV scanning worker (isolated, fail-closed, quarantine, signatures/retries/timeouts, status transitions, audit; no availability before clean scan; no scanner details leaked to customer).
+5. Wire deletion lifecycle targets for vault metadata/versions/objects; verify U-07 max 7-day process; preserve restore-gate protections.
+6. Build `/portal/documents` real UI: upload/replace, status/empty/loading/error, safe feedback; staff document oversight UI within assignment/grant; no false verification/approval badges.
+7. Tests: SQL rollback RLS (customer isolation, staff grant/assignment, deletion), upload validation tests, scanner state/retry/fail-closed tests, local storage integration, UI tests; later hosted rollback rerun.
+
+**Acceptance:** authenticated customer uploads synthetic PDF/image → validates → ClamAV clean → available immutable version; malicious/invalid stays quarantined/unavailable; customer sees only own docs; staff sees only authorized docs; deletion lifecycle covers vault files/versions.
+
+---
+
+### Step 2 — Requirements discovery, vault gap analysis & QR document-request flow
+
+**Status: ⬜ Not implemented** (shared `qr-upload.ts` contract & generic `document-reuse.ts` matching exist only).
+
+1. Add RequirementSet/requirement item/gap report schema + RPC/APIs with provenance (source URL, locator/hash, confidence, version, kind field/document/constraint/blocker); AI-discovered requirements remain draft/untrusted until schema validation.
+2. Implement gap engine: compare requirement items with customer profile/vault documents (ready/missing/expired/scan_pending/unavailable/needs_replacement/ambiguous) and record gap reports.
+3. Add document request + request items + upload token tables: hashed short-lived single/multi-use token bound to tenant/customer/application/request/items (OD-05 expiry policy; shared contract max TTL 900s as baseline), rate limits, audit, no PII in QR payload.
+4. Implement request/notification service (portal + configured channel when approved) and resume hook for orchestrator job.
+5. Build customer portal page/route for document requests (e.g. `/portal/document-requests/:token`): auth/step-up, checklist, upload/retry, validation/scan/review statuses, expiry/denied/used states; mobile-friendly accessible UI.
+6. Tests: token security/replay/expiry/cross-customer rejection, gap matching cases, upload → scan → request-ready → job-resume state test, RLS/audit; local mock site not needed yet.
+
+**Acceptance:** given a RequirementSet with missing documents, system creates secure request/QR; customer authenticates and uploads; validation/scan succeeds; vault versions stored; request/job state resumes; no cross-customer access and no PII in QR.
+
+---
+
+### Step 3 — AI provider adapter, document extraction & field mapping/autofill
+
+**Status: ⬜ Not implemented** (D-12/contracts only, no AI runtime/provider).
+
+1. Implement provider-neutral AI adapter interface (extraction, requirement suggestions, field mapping/autofill), with U-02/OD-06 provider config server-side only; API keys never in browser/VITE; cost/latency/timeout budgets and audit metadata (provider/model/prompt version/outcome, no unnecessary raw PII).
+2. Implement consent enforcement: `ai_extraction`, `ai_form_filling`, `external_submission`, document storage/handoff purposes stored/versioned/revocable; block AI calls without active consent; staff cannot forge consent.
+3. Implement schema validation for all AI outputs; source/locator/confidence required; unsourced/low-confidence values marked needing input; never invent personal facts; reject invalid output; prompt-injection defense treats site/document content as untrusted and ignores embedded instructions.
+4. Implement extraction from authorized vault documents (text/fields) and mapping to RequirementSet/external field keys with normalization (dates, phone, address, names) and validation rules; flag ambiguities/missing values.
+5. Implement AI worker real runtime (replace health-only `apps/worker/src/ai/main.ts` wiring) with queue consumer/job-token context, bounded retries/timeouts, redacted logs.
+6. Tests: mock provider fixtures (valid/invalid schema, prompt injection, consent missing, PII redaction), extraction/mapping normalization, provenance/confidence, no real customer data.
+
+**Acceptance:** with consent + synthetic documents, AI returns schema-valid mapped values with source/confidence; missing/ambiguous fields flagged; no-invention/consent/injection tests pass; audit records provider/model/outcome.
+
+---
+
+### Step 4 — Site discovery agent & versioned Integration Registry
+
+**Status: ⬜ Not implemented** (architecture only).
+
+1. Add integration registry schema: `site_integrations` + revisions (canonical domain/URL patterns, program/post resolution, field map, requirement refs, auth method, CAPTCHA/OTP/payment/identity blockers, success signal/receipt spec, ToS/risk status, selectors, version, owner, test target, kill switch); global reference data + tenant enablement; RLS/audit.
+2. Implement site discovery agent in AI/orchestrator runtime: explores target site/instructions in background with allowlisted/controlled network/SSRF limits; produces schema-validated draft Integration Spec + RequirementSet with evidence; never auto-enables live submission.
+3. Implement policy review workflow (Owner/Admin/legal status per OD-02/OD-07): draft → reviewed/approved/prohibited → tenant enabled; UI for integration status/version/diff/kill switch.
+4. Implement selector/layout validation + canary checks (synthetic/mock/local site or approved synthetic account), drift detection, disable/flag integration; kill switches per integration/tenant/global audited.
+5. Tests: registry schema/versioning/RLS, discovery draft schema validation, ToS-disabled blocked, drift detection/kill switch, SSRF/allowlist checks; no live real-site customer data.
+
+**Acceptance:** AI draft cannot execute until approved/enabled; approved site spec version pinned by jobs; canary drift disables/flags; registry UI shows status/kill switch; tests pass.
+
+---
+
+### Step 5 — Autopilot Orchestrator, durable jobs & Operator instruction console
+
+**Status: ⬜ Not implemented** (queue contract + in-memory adapter + job tokens exist; production queue backend not selected).
+
+1. Select/implement production queue/job runtime per U-03E/P-22 (or approved backend); add durable automation job/stage/event tables, leases, idempotency, retries/backoff/timeouts, cancellation, budgets, audit.
+2. Implement Operator natural-language instruction intake API/UI in staff workspace: parse/resolve customer, target institution/site, program/post, deadline; show structured plan preview/clarification questions; record instruction/plan/audit; respect role/assignment.
+3. Implement orchestrator state machine: instruction → planning → site discovery → requirements → gap → awaiting_documents/QR → AI fill/validation → snapshot/authorization → optional approval gate → queue browser submission → receipt/evidence; persist resumable state and stage evidence.
+4. Implement pause/resume/retry/cancel/handoff waiting, notifications to Operator/Customer (in-app + configured channel), job timeline/exception queue UI, audit events; integrate existing notifications/activity safely.
+5. Tests: orchestrator unit/state machine with mock services; local end-to-end mock flow (instruction → mock discovery/requirements/gap → mock QR/upload/scan → mock AI fill → mock submission); retries/cancel/resume/idempotency; RLS/tenant isolation.
+
+**Acceptance:** one Operator instruction creates and drives a resumable job through all steps against local mocks; missing docs pause/resume; failures surface audibly/visibly; audit trail complete; no duplicate jobs.
+
+---
+
+### Step 6 — Browser worker, login/session/credential broker & human handoff
+
+**Status: ⬜ Not implemented** (worker browser entrypoint is health-only; Playwright previously deferred; no credential/session broker).
+
+1. Obtain approval/implement browser runtime/tooling (pinned dependency/browser binaries, isolation/container/VM, egress allowlist/SSRF controls, ephemeral job-scoped context/profile, read-only FS, CPU/memory/timeouts, no broad credentials).
+2. Implement browser worker against approved Integration Spec: navigate allowed URLs, login/session using approved mechanism, fill mapped snapshot fields, upload snapshot documents, validate before submit, submit, capture redacted evidence/receipt; stop on unexpected/ambiguous fields/account selection.
+3. Implement credential/session broker per OD-03: official API/OAuth/SSO; assisted kiosk/session handoff (customer enters own login/OTP privately; Operator never sees); remote handoff link if approved; optionally KMS/envelope-encrypted credential vault with short-lived decryption/audit/rotation only after separate approval; account creation flow with human terms/privacy acceptance and OTP; no password/OTP logging/storage.
+4. Implement human handoff UX/API: pause `awaiting_human_handoff` for CAPTCHA/OTP/MFA/payment/identity/terms/unexpected fields; in-shop/portal handoff screen; timeout/cancel/resume; audit completion without codes/secrets; manual-assisted fallback.
+5. Implement submission authorization boundary & idempotency: serialized transaction/locks revalidating token/snapshot hash/consent/authorization/approval gate/integration/ToS/kill switch/no duplicate before `authorized`; dispatch intent/issued/submitted/uncertain states; blind retry prohibited; `needs_review` reconciliation.
+6. Tests: local mock external site end-to-end (fill/upload/submit/receipt), SSRF/egress/isolation/no cross-job cookies, selector drift, CAPTCHA/OTP/login handoff no-bypass, duplicate/timeout reconciliation, kill switch; no real customer accounts/documents.
+
+**Acceptance:** approved mock site full flow submits with receipt/evidence; CAPTCHA/OTP/login pauses for human handoff and resumes; no bypass path; isolation/SSRF/duplicate tests pass.
+
+---
+
+### Step 7 — Auto-submit policy, submission evidence, site rollout & full end-to-end acceptance
+
+**Status: ⬜ Not implemented** (depends on Steps 1–6 + OD-01/02/04/07/08).
+
+1. Implement consent/auto-submit policy engine: standing customer authorization bound to tenant/agency/site/application/policy version/expiry/revocation; optional approval gate per site/risk; high-risk rules; snapshot invalidation on any data/document/integration/program change; revocation race handling.
+2. Implement submission evidence storage/retention/redaction per U-23: receipt/reference, timestamps, redacted screenshots/hashes, integration revision, approval/authorization IDs, access controls, deletion/retention hooks.
+3. Enable first approved real site integrations only after OD-02/OD-07 review; run canary/synthetic checks; monitor success/handoff/drift/duplicate/cost metrics; keep kill switches ready; manual fallback for prohibited/blocked sites.
+4. End-to-end acceptance across modules: Operator instruction → AI discovery/requirements → gap/QR → customer upload/scan → AI extraction/mapping → snapshot → auto-submit → receipt/evidence/audit; failure cases (missing docs, CAPTCHA/OTP, site drift, timeout, duplicate risk, consent revoked).
+5. Security review: tenant isolation tests with 2 orgs/staff/customers; no cross-tenant vault/submission; secret/OTP redaction; prompt-injection; audit immutability; worker token replay/revocation.
+
+**Acceptance:** full local/mock end-to-end passes; approved synthetic site test passes; all preconditions/duplicate/revocation/no-bypass tests pass; evidence visible to authorized roles only.
+
+---
+
+### Step 8 — Remaining product/UX gaps & operational polish
+
+**Status: 🟡 Partial / open items.**
+
+1. **Overview real data:** replace sample application/activity summaries with real counts/recent activity from existing APIs; keep honest empty/error/loading states.
+2. **Profile avatar / verification:** implement avatar persistence RPC/UI per existing private avatar bucket (or explicitly defer); profile/customer verification only after U-04 policy decision (no false badge).
+3. **Invitation email delivery:** choose provider/domain/U-27/U-13 decision; implement provider-neutral email outbox with safe token delivery/expiry; keep manual token fallback offline; do not log tokens.
+4. **Audit retention policy:** resolve OD-07/U-21/U-29 conflict before any purge/archival; implement archival/retention with immutable/hash-chain evidence if approved; keep preference honest until enforced.
+5. **Hosted verification:** run hosted rollback RLS tests for the 10 newer migrations; verify zero persisted rows; keep hosted/local schema in sync.
+6. **Live auth verification:** owner rotates credentials/removes exposed keys, configures local `.env.local` with public publishable key only; verify login/session flows; never use old exposed credentials.
+7. **Accessibility completion:** obtain approval for axe/Pa11y/Playwright tooling (U-14); run formal WCAG 2.2 AA audit, keyboard/screen-reader script, visual regression; fix findings.
+
+**Acceptance:** each item implemented with tests/docs or explicitly marked deferred with decision/blocker; no fake data or security weakening.
+
+---
+
+### Step 9 — QA, security, deployment & pre-launch
+
+**Status: ⬜ Pre-launch.**
+
+1. Expand automated suites: API/worker integration, orchestrator/browser mock E2E, RLS/tenant isolation, SSRF/egress, idempotency/duplicate reconciliation, handoff/no-bypass, deletion, vault scanning; API/worker/shared tests run in CI with web suite.
+2. Run full checks: all unit/integration/RLS tests, typecheck, lint, build, format, check:links, bundle-secret check, dependency audit; record actual results and non-runs honestly.
+3. Production readiness: hosting/region decision U-03E/U-25, production queue backend, observability/alerts/cost budgets, backup/restore/PITR policy, incident response/kill-switch drills, rate limits/quotas, retention/DPA/legal reviews.
+4. Production security checklist: secrets scanning, RLS audit, least-privilege service roles, no service-role in browser, worker isolation, audit integrity/anchors, deletion lifecycle verification, vulnerability/dependency review.
+5. Owner-only pre-launch credential rotation and deployment dry run; final security sign-off; only then production launch.
+6. Do not start Document Vault/AI/browser work without prerequisite decisions; do not bypass controls; do not claim WCAG/security certification without evidence.
+
+---
+
+## 4. Milestone dependency summary
+
+```text
+Step 0 Decisions
+  ├─→ Step 1 Vault + ClamAV ─→ Step 2 Requirements/Gap/QR ─┐
+  ├─→ Step 3 AI provider/extraction/mapping ───────────────┤
+  ├─→ Step 4 Site Discovery/Integration Registry ──────────┤
+  ├─→ Step 5 Orchestrator + Operator Console ──────────────┤
+  └─→ Step 6 Browser Worker + Handoff + Submission ────────┤
+                                                           ▼
+                                 Step 7 Auto-submit policy + E2E + evidence
+                                                           ▼
+                                 Step 8 Remaining portal/staff polish
+                                                           ▼
+                                 Step 9 QA/security/deployment/pre-launch
+```
+
+### Immediate next action
+
+**Start with Step 0 (owner decisions OD-01…OD-08 + prerequisites).** Until those are explicitly decided, Step 1–7 implementation remains blocked; safe documentation work may continue. After decisions, implement Step 1 (Document Vault core) first, then Step 2 (QR upload/gap), then Step 3/4/5/6/7 in dependency order with tests and honest reporting each step.
