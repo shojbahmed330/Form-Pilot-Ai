@@ -5905,3 +5905,23 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 
 - ClamAV scanner/promotion worker; DB-backed `DocumentAccessRepository`/`SignedUrlIssuer` wiring to Supabase (server-only); staff consented upload RPC/API; deletion-lifecycle full verification; `/portal/documents` upload UI; hosted migration apply + hosted rollback RLS for `20261215250000`.
 - Steps 2–9 remain pending/blocked by scope, decisions, and external/legal/provider actions.
+
+---
+
+# Autonomous Roadmap Execution Progress — Step 1C ClamAV Worker Foundation (2026-12-15)
+
+**Scope:** Worker module + tests only; no hosted/production DB, credentials, or scanner binary installed.
+
+## Completed
+
+- Added `apps/worker/src/vault/clamav-scanner.ts`:
+  - ClamAV command runner (execFile, timeout/maxBuffer, no path/stderr logging).
+  - `classifyClamAvResult`: exit 0 → clean, exit 1 → malicious, timeout/unknown/error → fail-closed error.
+  - `createClamAvDocumentScanner` with injectable runner/time for tests; thrown errors return generic error result without leaking secrets/paths.
+- Added `apps/worker/src/vault/scan-worker.ts`:
+  - `processVaultScanJob`: downloads quarantine object to temp, scans, cleans temp best-effort, promotes **only clean** objects to clean bucket, marks metadata clean; malicious/suspicious records blocked without promotion; download/scan/promotion failures mark error/fail closed; no path/secret leaks.
+- Added tests: `clamav-scanner.test.ts` (4 tests), `scan-worker.test.ts` (5 tests); **9/9 pass**; worker typecheck pass.
+
+## Not completed yet
+
+- Actual vault worker entrypoint/config, Supabase Storage/DB adapters, queue/job-token wiring, ClamAV binary/container installation and real scan test; hosted migration apply + hosted rollback RLS for `20261215250000`; signed-URL DB-backed repository/issuer; staff consented upload; `/portal/documents` upload UI; Steps 2–9.
