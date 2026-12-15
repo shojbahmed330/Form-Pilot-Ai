@@ -7,6 +7,7 @@ import {
   respondToApplicationApproval,
 } from "../api";
 import { Alert } from "../components/Alert";
+import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
@@ -28,17 +29,13 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-const STATUS_STYLES: Record<string, string> = {
-  draft: "border-slate-200 bg-slate-100 text-slate-700",
-  in_preparation: "border-blue-200 bg-blue-50 text-blue-800",
-  awaiting_internal_review: "border-amber-200 bg-amber-50 text-amber-800",
-  changes_requested: "border-amber-200 bg-amber-50 text-amber-800",
-  awaiting_customer_approval: "border-cyan-200 bg-cyan-50 text-cyan-900",
-  approved: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  submitted: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  rejected: "border-rose-200 bg-rose-50 text-rose-800",
-  cancelled: "border-slate-200 bg-slate-100 text-slate-700",
-};
+function statusTone(status: string): BadgeTone {
+  if (status === "in_preparation" || status === "awaiting_customer_approval") return "info";
+  if (status === "awaiting_internal_review" || status === "changes_requested") return "warning";
+  if (status === "approved" || status === "submitted") return "success";
+  if (status === "rejected") return "danger";
+  return "neutral";
+}
 
 function applicationError(error: unknown): string {
   if (error instanceof PortalDataError) return error.message;
@@ -225,13 +222,9 @@ export function ApplicationsPage() {
                   }
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                        STATUS_STYLES[application.status] ?? STATUS_STYLES.draft
-                      }`}
-                    >
+                    <Badge tone={statusTone(application.status)}>
                       {statusLabel(application.status)}
-                    </span>
+                    </Badge>
                     <span className="text-xs text-slate-600">
                       Updated {formatPortalDate(application.updatedAt)}
                     </span>

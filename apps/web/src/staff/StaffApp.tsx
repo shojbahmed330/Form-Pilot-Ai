@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "../auth/context";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
+import { Badge } from "../portal/components/Badge";
 import { Button } from "../portal/components/Button";
+import { Checkbox } from "../portal/components/Checkbox";
 import { EmptyState } from "../portal/components/EmptyState";
 import { Link } from "../portal/components/Link";
 import { LoadingSkeletonCard } from "../portal/components/LoadingSkeleton";
@@ -40,6 +42,29 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const ROLE_OPTIONS = ["owner", "admin", "operator", "reviewer"] as const;
+
+function StaffStateShell({
+  maxWidth = "max-w-xl",
+  children,
+}: {
+  maxWidth?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-h-screen overflow-x-hidden bg-[#f4f7fb] p-4 text-slate-900 sm:p-6">
+      <a
+        href="#app-main"
+        className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to workspace content
+      </a>
+      <main id="app-main" tabIndex={-1} className={`mx-auto ${maxWidth} space-y-4 outline-none`}>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Business workspace</h1>
+        {children}
+      </main>
+    </div>
+  );
+}
 
 type ApplicationTask = {
   id: string;
@@ -606,78 +631,74 @@ export function StaffApp({ pathname }: { pathname: string }) {
 
   if (loading) {
     return (
-      <main id="app-main" tabIndex={-1} className="min-h-screen bg-[#f4f7fb] p-6 outline-none">
-        <div className="mx-auto max-w-5xl space-y-4">
+      <StaffStateShell maxWidth="max-w-5xl">
+        <div className="space-y-4">
           <LoadingSkeletonCard label="Loading staff workspace" />
           <LoadingSkeletonCard label="Loading organization details" />
         </div>
-      </main>
+      </StaffStateShell>
     );
   }
 
   if (error !== null) {
     return (
-      <main id="app-main" tabIndex={-1} className="min-h-screen bg-[#f4f7fb] p-6 outline-none">
-        <div className="mx-auto max-w-xl space-y-4">
-          <Alert variant="error" title="Workspace unavailable">
-            {error}
-          </Alert>
-          <Button
-            type="button"
-            variant="portal"
-            onClick={() => {
-              void loadWorkspace();
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      </main>
+      <StaffStateShell>
+        <Alert variant="error" title="Workspace unavailable">
+          {error}
+        </Alert>
+        <Button
+          type="button"
+          variant="portal"
+          onClick={() => {
+            void loadWorkspace();
+          }}
+        >
+          Try again
+        </Button>
+      </StaffStateShell>
     );
   }
 
   if (workspace === null) {
     return (
-      <main id="app-main" tabIndex={-1} className="min-h-screen bg-[#f4f7fb] p-6 outline-none">
-        <div className="mx-auto max-w-xl">
-          <PortalCard>
-            <EmptyState
-              icon="shield"
-              title="No active staff membership"
-              description="This account is authenticated but is not linked to an active organization membership. Ask an organization Owner or Admin to invite you."
+      <StaffStateShell>
+        <PortalCard>
+          <EmptyState
+            icon="shield"
+            title="No active staff membership"
+            description="This account is authenticated but is not linked to an active organization membership. Ask an organization Owner or Admin to invite you."
+          />
+          <form
+            className="mt-5 space-y-3 border-t border-slate-200 pt-5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleAcceptInvitation();
+            }}
+          >
+            <TextField
+              label="Invitation token"
+              value={inviteAcceptToken}
+              onChange={(event) => setInviteAcceptToken(event.target.value)}
+              hint="Paste the one-time token shared by your organization Owner or Admin."
+              disabled={inviteAcceptBusy}
+              required
             />
-            <form
-              className="mt-5 space-y-3 border-t border-slate-200 pt-5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleAcceptInvitation();
-              }}
-            >
-              <TextField
-                label="Invitation token"
-                value={inviteAcceptToken}
-                onChange={(event) => setInviteAcceptToken(event.target.value)}
-                hint="Paste the one-time token shared by your organization Owner or Admin."
-                disabled={inviteAcceptBusy}
-                required
-              />
-              {inviteAcceptError === null ? null : (
-                <Alert variant="error" title="Invitation">
-                  {inviteAcceptError}
-                </Alert>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="portal" loading={inviteAcceptBusy}>
-                  Accept invitation
-                </Button>
-                <Button type="button" variant="secondary" onClick={() => void handleSignOut()}>
-                  Sign out
-                </Button>
-              </div>
-            </form>
-          </PortalCard>
-        </div>
-      </main>
+            {inviteAcceptError === null ? null : (
+              <Alert variant="error" title="Invitation">
+                {inviteAcceptError}
+              </Alert>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="portal" loading={inviteAcceptBusy}>
+                Accept invitation
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => void handleSignOut()}>
+                Sign out
+              </Button>
+            </div>
+          </form>
+        </PortalCard>
+      </StaffStateShell>
     );
   }
 
@@ -1147,9 +1168,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-slate-900">{task.title}</span>
-                        <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                          {task.label}
-                        </span>
+                        <Badge tone="neutral">{task.label}</Badge>
                       </div>
                       <p className="mt-1 text-xs leading-5 text-slate-600">{task.detail}</p>
                     </li>
@@ -1450,16 +1469,12 @@ export function StaffApp({ pathname }: { pathname: string }) {
                   void handleSaveSecuritySettings();
                 }}
               >
-                <label className="flex items-center gap-3 text-sm font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={securityInvitationsEnabled}
-                    onChange={(event) => setSecurityInvitationsEnabled(event.target.checked)}
-                    disabled={securityBusy}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
-                  />
-                  Allow staff invitations
-                </label>
+                <Checkbox
+                  label="Allow staff invitations"
+                  checked={securityInvitationsEnabled}
+                  onChange={(event) => setSecurityInvitationsEnabled(event.target.checked)}
+                  disabled={securityBusy}
+                />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <TextField
                     label="Maximum invitation expiry (days)"

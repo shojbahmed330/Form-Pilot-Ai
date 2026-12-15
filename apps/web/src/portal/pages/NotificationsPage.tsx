@@ -7,6 +7,7 @@ import {
   PortalDataError,
 } from "../api";
 import { Alert } from "../components/Alert";
+import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
@@ -187,15 +188,7 @@ export function NotificationsPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-slate-900">{item.title}</span>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                        unread
-                          ? "border-blue-200 bg-white text-blue-800"
-                          : "border-slate-200 bg-white text-slate-600"
-                      }`}
-                    >
-                      {unread ? "Unread" : "Read"}
-                    </span>
+                    <Badge tone={unread ? "info" : "neutral"}>{unread ? "Unread" : "Read"}</Badge>
                   </div>
                   {item.body ? (
                     <p className="mt-1 text-xs leading-5 text-slate-600">{item.body}</p>

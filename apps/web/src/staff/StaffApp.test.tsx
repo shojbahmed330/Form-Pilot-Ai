@@ -191,6 +191,40 @@ describe("StaffApp", () => {
     expect(await screen.findByText("No active staff membership")).toBeInTheDocument();
   });
 
+  it("provides a skip link and exactly one h1 in loading, error, and no-membership states", async () => {
+    loadStaffWorkspace.mockReturnValueOnce(new Promise(() => {}));
+    const loadingRender = renderApp("/app");
+
+    expect(screen.getByRole("heading", { name: "Business workspace", level: 1 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Skip to workspace content" })).toHaveAttribute(
+      "href",
+      "#app-main",
+    );
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+    expect(document.getElementById("app-main")).toHaveAttribute("tabindex", "-1");
+    loadingRender.unmount();
+
+    loadStaffWorkspace.mockRejectedValueOnce(new Error("network"));
+    const errorRender = renderApp("/app");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't load the staff workspace/i,
+    );
+    expect(screen.getByRole("heading", { name: "Business workspace", level: 1 })).toBeVisible();
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Skip to workspace content" })).toBeInTheDocument();
+    errorRender.unmount();
+
+    loadStaffWorkspace.mockResolvedValueOnce(null);
+    renderApp("/app");
+    expect(await screen.findByText("No active staff membership")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Business workspace", level: 1 })).toBeVisible();
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Skip to workspace content" })).toHaveAttribute(
+      "href",
+      "#app-main",
+    );
+  });
+
   it("updates a staff role and saves organization settings", async () => {
     loadStaffWorkspace.mockResolvedValue(workspace);
     updateStaffMemberRole.mockResolvedValue(undefined);

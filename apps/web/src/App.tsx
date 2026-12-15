@@ -20,16 +20,34 @@ type AppProps = {
 
 function HealthPage() {
   return (
-    <main id="app-main" tabIndex={-1} className="mx-auto max-w-3xl px-5 py-12 outline-none sm:px-8">
-      <h1 className="text-3xl font-semibold">ok</h1>
-      <p className="mt-3 text-slate-600">FormPilot AI Gate 1 web shell is running.</p>
-    </main>
+    <>
+      <a
+        href="#app-main"
+        className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to health content
+      </a>
+      <main
+        id="app-main"
+        tabIndex={-1}
+        className="mx-auto max-w-3xl px-5 py-12 outline-none sm:px-8"
+      >
+        <h1 className="text-3xl font-semibold">ok</h1>
+        <p className="mt-3 text-slate-600">FormPilot AI Gate 1 web shell is running.</p>
+      </main>
+    </>
   );
 }
 
 function FoundationPage() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
+      <a
+        href="#app-main"
+        className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to foundation content
+      </a>
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl flex-col gap-2 px-5 py-8 sm:px-8">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-accent">
@@ -40,14 +58,23 @@ function FoundationPage() {
             Gate 1 provides the buildable workspace and minimal web shell. Product, API, worker,
             queue, database, and automation features are not implemented.
           </p>
-          <nav aria-label="Foundation routes" className="mt-2 flex flex-wrap gap-4 text-sm">
-            <a className="font-semibold underline underline-offset-4" href="/app">
+          <nav aria-label="Foundation routes" className="mt-2 flex flex-wrap gap-2 text-sm">
+            <a
+              className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+              href="/app"
+            >
               Staff route
             </a>
-            <a className="font-semibold underline underline-offset-4" href="/portal">
+            <a
+              className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+              href="/portal"
+            >
               Customer portal route
             </a>
-            <a className="font-semibold underline underline-offset-4" href="/health">
+            <a
+              className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+              href="/health"
+            >
               Health status
             </a>
           </nav>

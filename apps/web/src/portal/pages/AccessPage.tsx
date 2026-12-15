@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOptionalAuth } from "../../auth/context";
 import { loadCustomerAccessGrants, PortalDataError, revokeCustomerAccessGrant } from "../api";
 import { Alert } from "../components/Alert";
+import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
@@ -18,11 +19,11 @@ const PURPOSE_LABELS: Record<string, string> = {
   "applications.manage": "Manage applications",
 };
 
-const STATUS_STYLES: Record<string, string> = {
-  active: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  revoked: "border-rose-200 bg-rose-50 text-rose-800",
-  expired: "border-slate-200 bg-slate-100 text-slate-700",
-};
+function statusTone(status: string): BadgeTone {
+  if (status === "active") return "success";
+  if (status === "revoked") return "danger";
+  return "neutral";
+}
 
 function accessError(error: unknown): string {
   if (error instanceof PortalDataError) return error.message;
@@ -162,13 +163,7 @@ export function AccessPage() {
                 description={`Granted ${formatPortalDate(grant.grantedAt)}`}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                      STATUS_STYLES[grant.status] ?? STATUS_STYLES.expired
-                    }`}
-                  >
-                    {statusLabel(grant.status)}
-                  </span>
+                  <Badge tone={statusTone(grant.status)}>{statusLabel(grant.status)}</Badge>
                   <span className="text-xs text-slate-600">
                     {grant.expiresAt
                       ? `Expires ${formatPortalDate(grant.expiresAt)}`

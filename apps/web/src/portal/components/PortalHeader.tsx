@@ -198,7 +198,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                 <Link
                   href="/portal/settings"
                   onClick={() => closeMenu(false)}
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
+                  className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
                 >
                   <PortalIcon name="settings" className="h-4 w-4 text-slate-600" />
                   Account settings
@@ -208,7 +208,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                   <Link
                     href="/portal/login"
                     onClick={() => closeMenu(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                    className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                   >
                     <PortalIcon name="lock" className="h-4 w-4 text-slate-600" />
                     Sign in
@@ -221,7 +221,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                     }}
                     disabled={signingOut}
                     aria-busy={signingOut}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <PortalIcon name="logout" className="h-4 w-4 text-slate-600" />
                     {signingOut ? "Signing out…" : "Sign out"}
@@ -231,7 +231,7 @@ export function PortalHeader({ pathname, onOpenNavigation }: PortalHeaderProps) 
                 <Link
                   href="/portal/support"
                   onClick={() => closeMenu(false)}
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
+                  className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
                 >
                   <PortalIcon name="sparkles" className="h-4 w-4 text-slate-600" />
                   Help &amp; support

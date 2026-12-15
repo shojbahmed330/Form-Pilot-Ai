@@ -30,6 +30,18 @@ describe("App", () => {
     expect(screen.queryByText(/customer dashboard/i)).not.toBeInTheDocument();
   });
 
+  it("provides a skip link to the foundation main landmark", () => {
+    renderApp();
+
+    expect(screen.getByRole("link", { name: "Skip to foundation content" })).toHaveAttribute(
+      "href",
+      "#app-main",
+    );
+    expect(document.getElementById("app-main")).toHaveAttribute("tabindex", "-1");
+    expect(document.querySelectorAll("main")).toHaveLength(1);
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+  });
+
   it("guards the staff placeholder and renders the customer portal shell", async () => {
     const { rerender } = renderApp({ pathname: "/app" });
     expect(
