@@ -5754,3 +5754,55 @@ Responsive check details:
 - Pushed all three commits to `origin/main` (`e6f1289..434c194 main -> main`); verified remote `refs/heads/main` = `434c1947181b5ded70a2f341c3cb345079421e21`.
 - A follow-up documentation correction recording this push was committed and pushed; final remote HEAD was re-verified.
 - Working tree clean except untracked `.serena/` local Serena tooling directory (not committed). No `.env.local`, credentials, Supabase config/database/Auth/remote data changes in this continuation.
+
+---
+
+# Owner Direction Update — AI Application Autopilot Architecture (2026-12-15)
+
+**Status:** Architecture and product/policy documentation updated to the owner-approved AI Application Autopilot direction (A-28). No product code, migrations, Supabase configuration/database/Auth/remote data, credentials, or `.env.local` were changed. Autopilot implementation modules are not built yet.
+
+## 1. What was implemented (documentation/architecture)
+
+- Added authoritative architecture documents:
+  - `docs/architecture/ai-application-autopilot.md` — end-to-end AI workflow: Operator natural-language instruction → AI site discovery → requirements extraction → vault gap analysis → missing-document QR/upload request → AI extraction/mapping/autofill → snapshot + consent/authorization policy → automatic submission via isolated browser worker → receipt/evidence/audit. Includes components, state machine, proposed data model, UI surfaces, error handling, security constraints, implementation phases, and OD-01…OD-08 decisions.
+  - `docs/architecture/document-requirements-and-qr-upload.md` — RequirementSet schema, requirement provenance/confidence, vault matching/gap rules, document request lifecycle, secure QR/short-lived upload token design (no PII in QR, auth required, ClamAV/validation/versioning, resume automation), APIs/entities/edge cases.
+  - `docs/architecture/site-automation-and-human-handoff.md` — AI site discovery draft → integration registry lifecycle (ToS/risk/tenant enablement/kill switch), isolated browser worker, login/account creation solutions (official API/OAuth, assisted kiosk/session handoff, remote handoff, future KMS encrypted credential vault), CAPTCHA/OTP/MFA/payment/identity human handoff (never bypass), drift/canary/resilience, evidence/testing.
+- Updated existing documents to remove/override conflicting old manual workflow assumptions:
+  - `docs/architecture/overview.md`
+  - `docs/phase-0/product-scope-correction.md`
+  - `docs/phase-0/product-requirements.md`
+  - `docs/phase-0/browser-automation-policy.md`
+  - `docs/phase-0/human-approval-workflow.md`
+  - `docs/phase-0/consent-and-privacy.md`
+  - `docs/phase-0/role-permission-matrix.md`
+  - `docs/phase-0/mvp-scope.md`
+  - `docs/phase-0/unresolved-decisions.md` (A-28 owner direction; OD-01…OD-08; A-07/P-07 annotated)
+  - `docs/architecture/decision-classification.md`
+  - `docs/architecture/final-decision-closure.md`
+  - `MASTER_ROADMAP.md`, `README.md`, `docs/audit/ui-implementation-tracker.md`, `answer.md`
+- Rules captured in architecture:
+  - Operator only gives instruction/message; AI does site discovery, requirements extraction, gap analysis, QR missing-doc request, extraction/mapping/autofill, and automatic submission under configured consent/authorization policy.
+  - Optional per-site/risk approval gates remain configurable; manual per-field staff entry is no longer the default bottleneck.
+  - Customer-owned vault/deletion/consent/audit approvals remain (A-27, U-07, U-19, U-26, U-28, U-29).
+  - CAPTCHA/OTP/MFA/payment/identity/rate-limit/access-control bypass and bot-detection evasion remain absolute prohibitions; jobs pause for human handoff/manual-assisted fallback.
+  - Login/account creation solutions documented with preferred official APIs/OAuth and assisted session handoff; encrypted credential vault requires separate owner/security approval.
+  - No secrets/OTPs/raw credentials in logs or screenshots; job-scoped worker tokens, tenant isolation, SSRF controls, duplicate prevention, kill switches, evidence/audit.
+
+## 2. What was NOT implemented and why
+
+- No autopilot code, orchestrator, AI site-discovery agent, requirements/gap engine, QR document-request service, Document Vault upload/scan pipeline, AI provider integration, browser worker, credential broker, submission evidence, or new migrations were implemented in this step. The request was to add the specified rules to the architecture; implementation requires OD-01…OD-08 and prerequisite vault/browser/AI/legal decisions.
+- Supabase configuration, database, Auth, remote data, credentials, and `.env.local` were untouched; no exposed/service-role/secret key was retrieved or used; live Supabase auth connectivity check remained skipped.
+- CAPTCHA/OTP/payment/identity/access-control bypass was NOT designed or approved; human-handoff/OAuth/API solutions are documented instead. If a fully unattended site requires bypass, it remains blocked/manual-assisted rather than violating controls.
+- No claims that the autopilot is functional; current implemented code remains the Task 20 portal/staff foundation and Task 19 accessibility/responsive foundation.
+
+## 3. Decisions still needed before autopilot implementation
+
+- **OD-01** Auto-submit authority model (standing authorization/full autopilot vs optional approval gate per site/risk).
+- **OD-02** Site discovery and execution scope (broad AI discovery with reviewed integration registry vs initial allowlist).
+- **OD-03** External credential/session handling (official API/OAuth vs kiosk/remote session handoff vs separately approved KMS encrypted credential vault).
+- **OD-04** CAPTCHA/OTP/MFA/payment/identity human-handoff UX and timeout rules.
+- **OD-05** QR document-request token expiry/auth/step-up/notification/quota policy.
+- **OD-06** AI provider/model/region/retention (U-02).
+- **OD-07** Per-site ToS/legal status and submission evidence retention/redaction (U-23).
+- **OD-08** High-risk site approval policy (U-30).
+- Prerequisites: Document Vault schema/storage/ClamAV pipeline (D-08–D-11/U-19R + legal review), browser runtime/tooling approval (Playwright/general browser worker), production queue backend, email/notification provider (U-27/U-13), and owner pre-launch credential rotation for live auth.

@@ -1,8 +1,8 @@
 # UI Implementation Tracker
 
-**Status:** Living tracker after Task 20.
+**Status:** Living tracker after Task 20; AI Application Autopilot architecture added 2026-12-15 (A-28, implementation not built).
 **Date:** 2026-12-15
-**Baseline:** `e6f1289` + Task 20 uncommitted work.
+**Baseline:** `e6f1289` + Task 20 (`716aece`) + Task 19 A5 continuation (`695fbe2`, docs `434c194`/`e9e1079`).
 
 Status: **Done** (real data/action, tested), **Partial** (real data but incomplete actions), **Blocked** (backend/schema missing), **Planned**.
 
@@ -39,7 +39,9 @@ Status: **Done** (real data/action, tested), **Partial** (real data but incomple
 
 ## Next implementation units
 
-1. Hosted SQL RLS rollback tests for the 10 newly applied migrations (local 16/16 pass; hosted read-only schema check passed, new tables 0 rows).
-2. Configure `.env.local` publishable key (never secret keys in `VITE_*`) and verify live browser Supabase auth.
-3. Document Vault UI only after D-08/D-09/D-10/D-11/U-19R engineering implementation and legal review (avatar/upload blocked).
-4. Update Overview sample-labeled application/activity summaries to use the now-real pages/APIs if desired.
+1. Owner decisions OD-01…OD-08 for the approved AI Application Autopilot architecture (`docs/architecture/ai-application-autopilot.md`) — auto-submit authority, site discovery/execution policy, credential/session handling, CAPTCHA/OTP/payment/identity handoff UX, QR token policy, AI provider U-02, ToS/evidence retention, high-risk approval.
+2. Document Vault upload/validation/ClamAV/version persistence and customer QR document-request flow (`docs/architecture/document-requirements-and-qr-upload.md`).
+3. Site integration registry, AI requirements/gap engine, provider-neutral AI extraction/mapping, isolated browser worker, human handoff and submission evidence (`docs/architecture/site-automation-and-human-handoff.md`).
+4. Hosted SQL RLS rollback tests for the 10 newly applied migrations (local 16/16 pass; hosted read-only schema check passed, new tables 0 rows).
+5. Configure `.env.local` publishable key (never secret keys in `VITE_*`) and verify live browser Supabase auth when owner rotation is complete.
+6. Update Overview sample-labeled application/activity summaries to use the now-real pages/APIs if desired.

@@ -1,10 +1,10 @@
 # FormPilot AI — Consent and Privacy
 
-**Status:** Proposed; legal questions unresolved
-**Version:** 1.0
-**Last updated:** 2026-12-12
-**Related:** ADR-012, `human-approval-workflow.md`, `document-lifecycle.md`
-**Implementation state:** Not implemented.
+**Status:** Updated for owner-approved AI Application Autopilot direction (2026-12-15); legal questions still unresolved
+**Version:** 1.1
+**Last updated:** 2026-12-15
+**Related:** ADR-012, `human-approval-workflow.md`, `../architecture/ai-application-autopilot.md`, `document-lifecycle.md`
+**Implementation state:** Not implemented for autopilot; existing profile/settings/access basics only.
 
 ---
 
@@ -31,10 +31,11 @@ Staff cannot silently grant, edit, or resurrect customer consent. Assisted captu
 |---|---|---|
 | **Service agreement** | Contract between the organization and the customer for the service | Not automatically consent for AI processing or external submission |
 | **Privacy notice** | Transparency document describing processing, recipients, retention, rights | Not a consent record by itself |
-| **Document storage authorization** | Separate authorization to store and access the customer's documents in the vault | Not permission to send documents to an AI provider |
-| **AI extraction consent** | Permission to send selected document content to an AI provider for extraction | Not permission to draft/fill values or submit externally |
-| **AI field-mapping consent** (`ai_form_filling` purpose) | Permission to map/draft values for an existing external application using AI | Not permission for external submission |
-| **External submission consent** | Permission to perform an external application submission on the customer's behalf | Not a substitute for internal review or customer approval of the exact snapshot |
+| **Document storage authorization** | Separate authorization to store, validate, scan, and access the customer's documents in the vault (including QR/upload requests) | Not permission to send documents to an AI provider |
+| **AI extraction consent** (`ai_extraction`) | Permission to send selected document/content to an AI provider for extraction | Not permission to map/fill values or submit externally |
+| **AI field-mapping/autofill consent** (`ai_form_filling`) | Permission for AI to discover/map requirements and prepare/populate application fields from authorized vault/profile data | Not permission for external submission |
+| **External submission consent/authorization** (`external_submission`) | Permission/authorization for AI/browser worker to submit an application on the customer's behalf; full autopilot uses recorded standing authorization bound to tenant/agency, site/application scope, policy version, expiry/revocation | Not permission to bypass CAPTCHA/OTP/payment/identity controls; optional approval gate may also be configured |
+| **Credential/session handoff authorization** | Permission to use approved assisted login/session handoff (or separately approved encrypted credential vault) for an external site | Not consent for unrelated sites/purposes; raw passwords/OTPs are never stored or logged |
 
 A service agreement may rely on contract as its legal basis; that does **not** automatically authorize AI processing or external automation.
 
@@ -43,10 +44,12 @@ A service agreement may rely on contract as its legal basis; that does **not** a
 | Processing activity | Proposed instrument | Proposed legal basis | Status |
 |---|---|---|---|
 | Service delivery / account relationship | `service_agreements` record | Contract | Proposed; legal sufficiency unresolved |
-| Document storage / vault processing | Separate document-storage authorization | Contract or consent (unresolved) | **Unresolved** |
+| Document storage / vault processing / QR upload | Separate document-storage authorization | Contract or consent (unresolved) | **Unresolved** |
+| AI site discovery & requirement extraction | Public site pages; no customer PII required for discovery; AI provider policy U-02 | Not a customer consent purpose unless PII is sent | **Unresolved** provider policy |
 | AI extraction | `consents` for `ai_extraction` | Consent (proposed) | **Unresolved** pending legal review |
-| AI-assisted field mapping for existing external forms | `consents` for `ai_form_filling` | Consent (proposed) | **Unresolved** pending legal review |
-| External submission | `consents` for `external_submission` | Consent (proposed) | **Unresolved** pending legal review |
+| AI-assisted requirements mapping/autofill for existing external forms | `consents` for `ai_form_filling` | Consent (proposed) | **Unresolved** pending legal review |
+| External submission (including autopilot auto-submit) | `consents` for `external_submission` (standing authorization bound to scope/policy) | Consent (proposed) | **Unresolved** pending legal review |
+| Credential/session handoff for external sites | Separate handoff authorization / approved credential policy | Consent/contract (unresolved) | **Unresolved** pending OD-03/legal |
 | Analytics | `consents` for `analytics` | Consent or aggregate basis (unresolved) | Deferred/unresolved |
 | Marketing | `consents` for `marketing` | Consent | Deferred |
 
@@ -71,12 +74,13 @@ A service agreement may rely on contract as its legal basis; that does **not** a
 |---|---|---|---|---|
 | `document_storage` | Vault storage/retrieval | Document features | Contract or consent — unresolved | Yes |
 | `ai_extraction` | Sending selected document content to AI for extraction | AI extraction | Consent proposed; legal review unresolved | Yes |
-| `ai_form_filling` | AI mapping/drafting of application values | AI-assisted filling | Consent proposed; legal review unresolved | Yes |
-| `external_submission` | Browser automation on customer's behalf | External submission | Consent proposed; legal review unresolved | Yes |
+| `ai_form_filling` | AI requirements mapping/autofill of application values | Autopilot filling | Consent proposed; legal review unresolved | Yes |
+| `external_submission` | Browser automation/auto-submission on customer's behalf under bound authorization | Autopilot submission | Consent proposed; legal review unresolved | Yes |
+| `credential_handoff` | Assisted login/session/OTP/CAPTCHA handoff or approved credential vault access | Sites requiring login/account | Consent/contract unresolved; OD-03 | Yes |
 | `analytics` | Aggregate/de-identified product improvement | Analytics | Unresolved; deferred | Yes |
 | `marketing` | Promotions | Marketing | Consent; deferred | Yes |
 
-Consent for `ai_extraction` must not imply `ai_form_filling` or `external_submission`. Document storage authorization must not imply AI processing.
+Consent for `ai_extraction` must not imply `ai_form_filling` or `external_submission`. Document storage authorization must not imply AI processing. Credential/session handoff must not imply permission for unrelated sites or purposes. Account creation terms/privacy acceptance by a human is separate from platform consents—AI must not silently accept external site terms on the customer's behalf.
 
 ## 5. Consent record
 
@@ -141,10 +145,11 @@ A verified guardian may consent for a minor or incapacitated customer. Relations
 
 | Action | Required authorization | Additional gate |
 |---|---|---|
-| Store/read profile and documents | `service_agreements` acceptance + `document_storage` authorization | Role/assignment |
+| Store/read/upload profile and documents (portal/QR) | `service_agreements` acceptance + `document_storage` authorization | Role/assignment or own-customer RLS |
 | Send document content to AI | `ai_extraction` consent | Current policy version |
-| AI map/draft values | `ai_form_filling` consent | Current policy version |
-| External submission | `external_submission` consent | Internal review + customer approval + snapshot hash + integration + expiry |
+| AI map/discover requirements/autofill values | `ai_form_filling` consent | Current policy version; AI provider policy U-02 |
+| External submission (autopilot) | `external_submission` authorization/consent | Snapshot hash + approved integration + expiry/revocation + any configured approval gate; no CAPTCHA/OTP/payment/identity bypass |
+| Login/session/OTP/CAPTCHA handoff or credential vault | `credential_handoff` authorization (or approved credential policy) | Job/tenant/site scope; human handoff for protected controls |
 | Analytics | `analytics` consent or approved aggregate basis | Aggregate/de-identified only |
 | Marketing | `marketing` consent | Separate opt-in; deferred |
 

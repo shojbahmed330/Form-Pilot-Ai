@@ -1,10 +1,10 @@
 # FormPilot AI
 
-FormPilot AI is an **AI-assisted B2B2C agency and customer application-processing platform** for agencies and small businesses managing applications on behalf of multiple customers.
+FormPilot AI is an **AI Application Autopilot** for B2B2C agencies and small businesses managing applications on behalf of multiple customers.
 
-The approved direction is a **B2B2C agency/operator model**: an organization is the tenant, staff prepare applications for **existing third-party websites**, customers grant purpose-specific consent and approve the exact submission, and no external submission occurs without both internal review and customer approval.
+The approved owner direction (2026-12-15) is full application automation: an Operator gives one natural-language instruction (for example, “Apply for Karim to CSE at XYZ University”), and the AI discovers the existing third-party website and its requirements, compares them against the customer-owned profile/document vault, generates a secure QR/upload request for missing documents, uses AI extraction/mapping to fill every field, and submits automatically under the configured consent/authorization policy. CAPTCHA, OTP/MFA, payment, identity-verification, rate-limit, and access-control bypasses are never permitted; jobs pause for human handoff or manual-assisted fallback.
 
-FormPilot AI is **not an AI form builder**. It does not create target forms or form-template experiences; it extracts and maps customer data to forms that already exist on allowlisted external sites. The Customer Document Vault is a supporting capability, not the main product. See [product scope correction](docs/phase-0/product-scope-correction.md).
+FormPilot AI is **not an AI form builder**. It does not create target forms or form-template experiences; it processes applications on forms that already exist on external sites. The Customer Document Vault is a supporting capability, not the main product. See [product scope correction](docs/phase-0/product-scope-correction.md) and the authoritative [AI Application Autopilot architecture](docs/architecture/ai-application-autopilot.md).
 
 ## Current status
 
@@ -22,15 +22,18 @@ FormPilot AI is **not an AI form builder**. It does not create target forms or f
 - A local deletion runner with idempotent requests, lease-based durable jobs, a PostgREST-backed deletion store, Storage/Auth/database adapters, seven-day deadline tracking, restore replay, and per-customer key destruction. Managed backup deletion remains **not guaranteed**.
 - Shared TypeScript, ESLint, Prettier, environment-validation, test, and CI foundations.
 
-**Implemented locally:** Gate 5A customer-domain contracts; local customer identity/profile schema and RLS; local customer deletion lifecycle, worker runtime, restore gate, and security tests; local Supabase verification; and a WIP customer portal foundation (Auth provider, auth pages, profile API, portal migration, avatar bucket, portal RLS test). The portal is **not yet wired into the app routes**.
+**Implemented locally / in Task 20:** Gate 5A customer-domain contracts; customer identity/profile schema and RLS; local customer deletion lifecycle, worker runtime, restore gate, and security tests; local + linked Supabase schema (21 migrations); Customer Portal slices (auth, profile, settings, access/revoke, support, applications, snapshot-bound customer approval, activity, notifications, deletion request); staff workspace (roles/members, invitations, assignments, applications/fields/review, task queue, security/retention settings, immutable audit trail); accessibility/responsive foundation. Live Supabase browser auth and customer Document Vault upload/scan are not verified/implemented.
 
-**Not implemented:** Production queue backend, durable queue storage, durable shared replay/revocation providers, authenticated API execution-context provider, external-site application processing, AI provider integration, browser automation, external submission, customer Document Vault persistence/upload/scanner, staff workspace, approval/consent persistence, production deployment, and production backup verification. Worker entrypoints run in explicit health-only mode unless the dedicated deletion runtime is explicitly configured. The in-memory replay store, test revocation provider, mock identity/API modules, and in-memory queue adapters are test-only. Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Playwright is deferred.
+**Not implemented (AI Application Autopilot):** Production queue backend, durable queue storage, shared replay/revocation providers, authenticated API execution-context provider, AI site discovery/requirement extraction, vault gap analysis and QR document-request/upload flow, AI extraction/field-mapping/autofill, browser worker automation, credential/session handoff broker, automated external submission, submission evidence, Document Vault persistence/upload/scanner, production deployment, and production backup verification. Worker entrypoints run in explicit health-only mode unless the dedicated deletion runtime is explicitly configured. Playwright/runtime tooling and AI provider decisions remain pending (OD-01…OD-08). Gate 3 is committed at `c40fd57`; Gate 4 Task 15 is committed at `c573abf` and Gate 4 is complete. Task 14 Phase 1 exit review awaits human acceptance; Phase 1 is not yet accepted. U-03C approves the queue contract/foundation only; production queue backend selection and U-03E remain deferred. U-03B, U-03D, U-34, U-35, and U-03C are approved. Task 20 and Task 19 A5 continuation are committed on `main`.
 
 Do not treat planning documents as evidence of runtime security testing.
 
 ## Start here
 
 - [Product scope correction](docs/phase-0/product-scope-correction.md)
+- [AI Application Autopilot architecture](docs/architecture/ai-application-autopilot.md)
+- [Document requirements & QR upload architecture](docs/architecture/document-requirements-and-qr-upload.md)
+- [Site automation & human handoff architecture](docs/architecture/site-automation-and-human-handoff.md)
 - [Phase 0 summary](docs/phase-0/phase-0-summary.md)
 - [Phase 1 implementation plan](docs/phase-0/phase-1-implementation-plan.md)
 - [Development runbook](docs/phase-0/development-runbook.md)
@@ -73,7 +76,7 @@ API (when running):
 - `GET /health` — API process health
 - `GET /ready` — API readiness status
 
-The staff route remains a placeholder. Customer auth/profile components and local Supabase migrations exist, but the portal is not yet a complete routed experience.
+The staff route renders the guarded StaffApp workspace backed by organization/assignment RPCs and RLS; the customer portal routes render the implemented Task 20 slices against the schema. AI Application Autopilot and Document Vault upload/scan remain future implementation slices.
 
 ## Local development
 

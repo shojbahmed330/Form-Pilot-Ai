@@ -1,220 +1,133 @@
 # FormPilot AI — Browser Automation Policy
 
-**Status:** Proposed; external sites unresolved (U-01). U-03D worker runtime approved; Playwright `1.66.0` deferred; no browser automation authorized.
-**Version:** 1.1
-**Last updated:** 2026-12-13
-**Related:** ADR-008, ADR-013, `human-approval-workflow.md`, `threat-model.md`
-**Implementation state:** No worker, integration, or automation exists.
+**Status:** Updated for owner-approved AI Application Autopilot direction (2026-12-15). Architecture target only; no browser worker/automation exists yet. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
 
-> **Status update (2026-12-13):** U-03D approves the worker runtime and isolation model. Playwright `1.66.0` and `@playwright/test` are deferred and must not be installed. Historical policy text below remains unchanged.
+**Related:** [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md), [`../architecture/site-automation-and-human-handoff.md`](../architecture/site-automation-and-human-handoff.md), [`human-approval-workflow.md`](human-approval-workflow.md)
 
 ---
 
 ## 1. Scope
 
-This policy governs the isolated browser worker that may fill and submit an application on an allowlisted external website after all approvals are valid.
+This policy governs AI site discovery, integration specifications, the isolated browser worker, account login/session handling, and automated form filling/submission on external websites after an Operator instruction and required customer authorization/consent.
 
-**MVP scope:** 2–3 explicitly approved integrations, selected by the user after technical and ToS review. **No open-web automation.**
+AI may discover broad target sites and draft integration specs. Live execution is allowed only for integrations enabled under policy (approved ToS/risk status, tenant enablement, kill switch ready).
 
 ## 2. Non-negotiable prohibitions
 
-- No CAPTCHA bypass.
-- No OTP bypass or interception.
-- No payment execution or card entry.
+- No CAPTCHA bypass, solving-farm abuse, or bot-detection evasion.
+- No OTP/MFA interception or bypass.
+- No payment execution or card entry by AI without explicit human authorization; no payment bypass.
 - No identity-verification bypass.
 - No rate-limit or access-control circumvention.
-- No use of stolen, shared, or scraped credentials.
-- No open-web crawling or arbitrary URL navigation.
-- No AI control of browser tools or credentials.
-- No unattended submission without both approvals.
-- No evasion of bot detection or site security controls.
+- No stolen, shared, or scraped credentials.
+- No use of AI-controlled browser tools outside the approved integration/snapshot scope.
+- No open-web arbitrary URL execution outside the integration allowlist/approval policy (discovery may research candidates; execution needs an approved integration spec).
+- No submission after consent/authorization revocation or snapshot mismatch.
 
-If a site requires a prohibited step, the job stops and hands off to a human.
+If a site requires a prohibited step, the job pauses for human handoff or manual-assisted fallback.
 
-## 3. Integration allowlist
+## 3. Site discovery and integration registry
 
-Each integration must have a versioned specification containing:
+Each integration has a versioned spec:
 
 | Field | Requirement |
 |---|---|
-| Site name and canonical domain | Exact host; no wildcards without review |
+| Site name and canonical domain | Exact host; URL patterns reviewed |
 | Approved URL patterns | Paths permitted for the workflow |
-| ToS status | `approved` / `prohibited` / `unreviewed`; unreviewed = disabled |
-| Legal review reference | Owner/date |
-| Authentication method | User-assisted login, session handoff, or approved mechanism |
-| Required fields | Mapping to the existing external site's fields |
+| Target program/post resolution | How program/department is mapped |
+| ToS/legal status | `approved` / `prohibited` / `unreviewed`; unreviewed/prohibited disabled for live submission |
+| Risk tier | Standard/high-risk; high-risk may require approval gate |
+| Authentication method | Public, user-assisted session handoff, OAuth/SSO/API, or approved credential vault |
+| Required fields/documents | Versioned RequirementSet mapping |
 | File upload rules | Types/sizes accepted |
-| Confirmation signal | What proves successful submission |
-| Rate limits | Per tenant/account/site |
-| Known failure modes | Selector drift, OTP, CAPTCHA, maintenance |
-| Test account | Synthetic only |
-| Change owner | Who maintains the spec |
-| Kill switch | Per-integration flag |
+| Confirmation signal | Receipt/reference/confirmation text proving success |
+| Rate limits/quotas | Per tenant/account/site |
+| Known blockers/failure modes | CAPTCHA, OTP, drift, maintenance |
+| Test target | Synthetic/mock/local test account where allowed |
+| Change owner/version | Who maintains spec and revision history |
+| Kill switch | Per integration, tenant, global |
 
-Integrations are global reference data; each tenant must explicitly enable one via `organization_site_access`.
+AI-discovered specs start as `draft`; schema validation, selector checks, and policy/ToS review are required before `approved` and tenant enablement.
 
 ## 4. Credentials and sessions
 
-**MVP default:** no storage of external-site passwords. Use user-assisted login/session handoff.
+**Preferred order:**
 
-- The worker uses an ephemeral browser context per job.
-- Cookies/local storage are destroyed after the job.
-- No cross-job or cross-tenant profile reuse.
-- If a site requires MFA/OTP, the job pauses for human entry.
-- If credential storage is later approved, it requires a separate design: envelope encryption, KMS, access audit, rotation, and a new threat model.
-- Secrets are never logged, screenshotted, or included in error messages.
+1. Official API/OAuth/SSO/partner integration (no password handling).
+2. Assisted kiosk/session handoff: customer enters credentials/OTP privately in an isolated browser/tablet session; Operator never sees passwords; session ephemeral; context destroyed after job.
+3. Remote secure handoff link for customer to complete login/OTP on their own device (session relay design required).
+4. Encrypted credential vault (future) only with separate owner/security approval: KMS/envelope encryption, short-lived worker decryption tokens, full access audit, rotation, revocation, compromise playbook, separate threat model.
 
-## 5. Worker isolation
+Rules:
 
-- Separate runtime/container from API and database.
-- One job per ephemeral browser context.
-- Read-only filesystem except a job-scoped temp directory.
-- CPU/memory/time limits.
-- No broad service-role key; use a short-lived job token.
-- Egress restricted to the integration allowlist.
-- No inbound access.
-- Browser binaries pinned and verified; supply-chain review.
-- Job token binds `iss=formpilot-api`, `aud=formpilot-worker`, `token_version=1`, `kid`, `jti`, `job_id`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `approval_request_ids`, `approval_ids`, `integration_id`, and expiry.
+- No plaintext credentials in DB/logs/screenshots/error messages.
+- OTPs/MFA codes never stored by FormPilot; entered directly via human handoff.
+- Account creation: AI may pre-fill forms; human explicitly accepts terms/privacy and completes verification. AI does not silently consent for the customer.
+- Cookies/local storage are job-scoped and destroyed; no cross-job/cross-tenant/cross-customer reuse.
 
-## 6. SSRF and network controls
+## 5. Worker isolation and network controls
 
-- Target URL comes from the integration spec, not user input.
-- Resolve DNS and reject private, loopback, link-local, multicast, and metadata addresses.
-- Re-check after redirects; limit redirects.
-- Block `169.254.169.254`, cloud metadata hostnames, and internal service names.
-- Egress firewall allowlist by host.
-- No arbitrary file://, ftp://, or data: navigation.
-- Uploads only to the integration's approved endpoints.
+- Separate isolated runtime/container; one job per ephemeral browser context.
+- Read-only filesystem except job-scoped temp directory; CPU/memory/time limits.
+- No broad service-role key; short-lived job token binds tenant, customer, application, snapshot hash, integration revision, authorization/consent IDs, expiry.
+- Egress restricted to integration hosts; SSRF protections (DNS/IP validation, redirect checks, block metadata/private/loopback/link-local, no file/data/ftp navigation).
+- Uploads only to integration-approved endpoints; no arbitrary URLs from user/site content.
+- Browser binaries/dependencies pinned and reviewed when browser worker is implemented.
 
-## 7. Submission preconditions
+## 6. Submission preconditions
 
-The worker must verify all of the following immediately before acting:
+Worker/orchestrator verifies immediately before acting:
 
-1. Job is queued/running and not cancelled.
-2. Job token is valid and unexpired; it binds `job_id`, `tenant_id`, `customer_id`, `application_id`, `snapshot_id`, `snapshot_hash`, `approval_request_ids`, `integration_id`, and expiry.
-3. Tenant, customer, application, snapshot, and integration match the approved snapshot.
-4. `external_submission` consent is active and policy-current.
-5. Internal approval is active, references its `approval_request_id`, and is bound to the snapshot hash/customer/application/integration.
-6. Customer approval is active, unexpired, references its `approval_request_id`, and is bound to the same hash/customer/application/integration.
-7. Application status is `approved` or `submission_queued`.
-8. Integration is enabled for the tenant and `tos_status='approved'`.
-9. No existing successful submission for this application/snapshot (idempotency).
-10. Snapshot hash, snapshot `integration_id`, and application `integration_id` match.
-11. The snapshot is not a custom-form snapshot (`integration_id` is not null).
-12. No approval request is unconsumed, replayed, or expired.
+1. Job queued/running, not cancelled/killed.
+2. Valid unexpired job token matching job/tenant/customer/application/snapshot/integration.
+3. Snapshot hash matches current application/submission snapshot; no data/integration change after authorization.
+4. Required customer consent/authorization is active and policy-current (AI processing, vault access, external submission).
+5. Any configured approval gate is active and bound to the same snapshot/integration/customer/application; full-autopilot policy records standing authorization where enabled.
+6. Integration enabled for tenant, ToS/risk policy `approved`, kill switch off.
+7. No successful/active duplicate submission for the same snapshot/idempotency key.
+8. Site requirements/fees/payment/identity constraints satisfied or handed off; no unpermitted blocker bypass.
 
-Failure at any check = abort, audit, and mark `needs_review` (or `cancelled` before external start).
+Failure = abort/audit/`needs_review` or cancelled as appropriate.
 
-**Authorization boundary:** before starting the external request, the worker must complete the serialized authorization transaction described in `human-approval-workflow.md` §8.2. The `submission_attempts` row must be `authorized` with `authorized_at`, approval IDs, snapshot hash, integration, and job ID before `external_started_at` is set. A status read alone is not authorization. If a crash leaves `authorized` without a known external send, reconcile before resuming.
+## 7. Execution rules
 
-## 8. Execution rules
+- Navigate only within approved URL patterns/spec.
+- Fill only mapped snapshot fields; never invent values.
+- Upload only snapshot document versions.
+- Auto-submit according to configured autopilot policy; pause for human handoff on CAPTCHA/OTP/MFA/payment/identity/login/terms/unexpected field/account ambiguity.
+- Record dispatch intent (`external_started_at`) before external submission request; distinguish confirmed submission (receipt/reference) from uncertain outcome.
+- Capture redacted evidence (screenshots/hashes/confirmation text) per retention policy.
+- Never blindly retry after timeout/uncertain response; reconcile first.
+- Respect revocation: before dispatch cancel/stop; after dispatch stop further actions and record known/uncertain outcome.
 
-- Navigate only within the integration's URL patterns.
-- Fill only mapped fields; never invent values.
-- Stop on unexpected fields, consent banners requiring legal acceptance, or account-selection ambiguity.
-- If the site displays multiple accounts/profiles, stop for human selection.
-- Record `external_started_at`/status `external_started` as dispatch intent immediately before issuing the external request.
-- Record `external_request_issued_at` best-effort when the request is initiated; it is not proof of delivery.
-- Confirmed submission requires `submitted` status plus receipt/reference/evidence.
-- Take a screenshot before submission and after confirmation (redacted where possible).
-- Capture confirmation text/reference.
-- Do not retry a submission blindly after a timeout; reconcile first.
-- A revocation after `external_started` cannot roll back the external action; stop further actions and record known/failed/uncertain outcome.
-- Bound total runtime; cancel on approval expiry before external start.
+## 8. Idempotency and duplicates
 
-## 9. Idempotency and duplicates
+- Unique idempotency key per application/snapshot/integration.
+- At most one active attempt for a snapshot.
+- Before retry, check site-side/receipt evidence for existing submission.
+- `needs_review` is preferable to duplicate submission; manual reconciliation is first-class.
+- Known failure retry requires reconciliation/new authorization transaction; uncertain outcome cannot auto-retry.
 
-- Each submission job has a unique idempotency key.
-- At most one active attempt per application/snapshot (`pending_authorization`, `authorized`, `external_started`, `submitted`, `needs_review`).
-- Before retry, check for an existing confirmation or site-side record.
-- `needs_review` is preferable to a duplicate submission.
-- Manual reconciliation is a first-class outcome.
-- A known-failed attempt may be retried only after reconciliation and a new authorization transaction; an uncertain attempt may not be retried blindly.
+## 9. Evidence and audit
 
-## 10. Evidence and audit
+Record job/worker/integration revision, timestamps, canonical URL, snapshot hash/ID, consent/authorization IDs, handoff outcomes (never OTP/password), confirmation reference/text, redacted screenshot hash/object path, redacted errors, and audit events for every transition. Evidence retention/redaction follows U-23 decision.
 
-Store:
+## 10. Rate limits, quotas, kill switch
 
-- job ID, worker ID, integration version
-- start/end timestamps
-- target URL (canonical, no secrets)
-- snapshot hash, snapshot ID, customer ID
-- approval IDs and `approval_request_id`s
-- confirmation reference/text
-- screenshot hash/object path
-- redacted error details
-- audit event for every state transition
+- Per tenant/integration/account/concurrency/daily caps; bounded backoff/retries; cost/time budgets and alerts.
+- Kill switch per integration/tenant/global stops new jobs, cancels running where possible, prevents retries, audits/alerts; explicit re-enable with audit.
 
-Evidence retention is unresolved (U-23). Screenshots may contain PII; restrict access and retention.
+## 11. ToS and legal
 
-## 11. Rate limits and quotas
+- Each integration requires ToS/legal review before live submission; AI discovery does not replace review.
+- Customer consent does not override site prohibitions.
+- Prohibited sites are disabled for automation; manual-assisted workflow may remain.
+- Store review owner/date and revision in integration registry.
 
-- Per tenant, per integration, per account.
-- Concurrency limits.
-- Daily submission caps.
-- Backoff on site errors.
-- Cost/usage alerts.
-- Kill switch per integration and globally.
+## 12. Testing (when implemented)
 
-## 12. Kill switch
+Unit tests for spec schema/precondition/token validation; local mock-site end-to-end; SSRF/egress; isolation/no shared cookies; cancellation/kill switch; duplicate reconciliation; selector drift/canary; consent/authorization mismatch; evidence redaction. No real customer accounts/documents in tests.
 
-Owner/Admin can disable:
+## 13. Open decisions
 
-- one integration for the tenant,
-- all submissions for the tenant,
-- the worker globally (platform operator).
-
-A kill switch:
-
-1. Stops new jobs.
-2. Requests cancellation of running jobs.
-3. Prevents retries.
-4. Emits audit and alerts.
-5. Requires explicit re-enable with audit.
-
-## 13. ToS and legal
-
-- Each integration requires written ToS/legal review before enablement.
-- User consent does not override a site's prohibition on automation.
-- The product must not advertise or facilitate circumvention.
-- If a site prohibits automation, the integration is disabled; manual workflow remains.
-- Legal review owner/date is stored in the integration spec.
-
-## 14. Testing
-
-- Unit tests for precondition checks and token validation.
-- Integration tests against a local mock site.
-- SSRF test suite (private IPs, redirects, DNS rebinding).
-- Isolation test: two jobs cannot share cookies.
-- Cancellation test mid-run.
-- Duplicate-submission reconciliation test.
-- Approval mismatch/expiry test.
-- ToS-disabled integration test.
-- Evidence/redaction test.
-
-No test may use a real customer account or real documents.
-
-## 15. Incident response
-
-| Incident | Response |
-|---|---|
-| Wrong account/application | Stop worker, preserve evidence, notify, manual correction |
-| Duplicate submission | Disable integration, reconcile, incident review |
-| Credential/session leak | Destroy contexts, rotate secrets, notify |
-| SSRF attempt | Block, alert, review egress logs |
-| Site ToS complaint | Disable integration, legal review |
-| Worker compromise | Kill worker, rotate tokens, audit jobs, isolate tenant |
-
-## 16. Unresolved
-
-- U-01 selected sites and ToS.
-- Playwright `1.66.0` and `@playwright/test` (deferred; not approved).
-- U-23 submission evidence retention.
-- Credential storage (deferred; default no).
-- Human handoff UX for OTP/CAPTCHA.
-- Per-site rate limits and quotas.
-- Whether screenshots can be retained or must be hashed only.
-
-## 17. No implementation claim
-
-No Playwright worker, allowlist, browser context, SSRF control, or kill switch exists. This is a design policy only.
+See OD-01…OD-08 in [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md): auto-submit authority, site scope/discovery review, credential/session handling, CAPTCHA/OTP/payment/identity handoff UX, QR upload policy, AI provider U-02, ToS/evidence retention U-23, high-risk site policy U-30.

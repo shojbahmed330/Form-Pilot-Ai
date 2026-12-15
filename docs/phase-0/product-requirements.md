@@ -1,10 +1,10 @@
 # FormPilot AI — Product Requirements
 
-**Status:** Proposed; product scope corrected 2026-12-14
-**Version:** 1.1
-**Last updated:** 2026-12-14
-**Primary reference:** [`product-scope-correction.md`](product-scope-correction.md)
-**Implementation state:** Partially implemented. Customer identity/profile contracts and local schema, deletion lifecycle, and a WIP customer portal foundation exist. External-site application processing, AI runtime, review/approval persistence, browser submission, and production deployment are not implemented.
+**Status:** Owner direction updated 2026-12-15 to **AI Application Autopilot**; supersedes manual Operator field-entry and mandatory staff-review assumptions. Product/legal/security decisions listed in `unresolved-decisions.md` still require resolution.
+**Version:** 1.2
+**Last updated:** 2026-12-15
+**Primary reference:** [`product-scope-correction.md`](product-scope-correction.md), [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md)
+**Implementation state:** Partially implemented foundation. Customer portal/staff basics, schema/RLS, snapshots and approvals exist from Tasks 1–20. AI Application Autopilot (site discovery, requirements/gap analysis, QR document requests, AI extraction/mapping, browser worker, human handoff, automatic submission, submission evidence) is **not implemented**.
 
 ---
 
@@ -12,11 +12,11 @@
 
 FormPilot AI is a B2B2C agency and customer application-processing platform for small businesses, shop owners, service providers, and agencies that manage applications on behalf of many customers.
 
-The organization is the tenant. Staff prepare customer profiles, collect documents, map data to the fields of **existing third-party websites**, review AI-generated values, obtain customer consent and approval, and submit an application to an allowlisted external website through an isolated browser worker.
+The organization is the tenant. FormPilot AI is an **AI Application Autopilot**: an Operator gives a natural-language instruction (who to apply for, where, and for which program/post), and the AI discovers the target external website and its requirements, compares them with the customer-owned profile/document vault, requests missing documents via a secure QR/upload flow, extracts and maps data, and fills and submits the application through an isolated browser worker according to the configured consent/authorization policy.
 
-FormPilot AI does **not** create the target forms or operate a form builder. It processes applications on forms that already exist on external sites.
+FormPilot AI does **not** create target forms or operate a form builder. It processes applications on forms that already exist on external sites.
 
-AI may assist with extraction and field mapping. AI may not consent, approve, or submit independently.
+AI performs end-to-end preparation and submission under policy. AI never invents personal facts, never bypasses CAPTCHA/OTP/payment/identity/access controls, and never grants customer consent on its own.
 
 ## 2. Problem
 
@@ -28,21 +28,22 @@ Agencies repeatedly re-key the same customer information into different forms, c
 |---|---|---|
 | **Owner** | Run the business safely and accountably | Complete audit trail, no cross-customer leakage, controllable costs |
 | **Admin** | Manage staff, customers, and settings | Fast onboarding, clear permissions, low support load |
-| **Operator** | Prepare many applications quickly | Reuse customer data, fewer manual fields, clear missing-information list |
-| **Reviewer** | Catch errors before submission | Side-by-side source and value, confidence flags, one-click approval/return |
-| **Customer** | Control their own data | Understand what is processed, grant/revoke consent, approve the exact submission |
+| **Operator** | Send one instruction per application and supervise automation | AI discovers requirements, collects missing documents, fills and submits; operator handles exceptions and handoffs |
+| **Reviewer** | Optional policy-based verification for high-risk/approval-gated sites | Review snapshot, sources, confidence flags; approve or return when a gate is configured |
+| **Customer** | Control their own data | Grant/revoke consent and authorization, upload missing documents via QR, monitor status, approve exact snapshot when policy requires |
 | **Platform operator** | Operate a reliable, lawful service | Stable jobs, bounded costs, incident readiness |
 
 ## 4. Product principles
 
-1. **Human control over consequential actions.** No external submission without internal review and customer approval.
+1. **AI executes end-to-end; humans govern.** AI performs discovery, requirements analysis, extraction, filling, and submission. Human control is enforced through customer consent/authorization, optional approval gates, human handoff for security controls, and kill switches—not manual field re-keying.
 2. **Tenant isolation by construction.** Organization is the hard boundary at API, database, storage, and worker layers.
 3. **Customer as data subject.** Customers have their own portal identity and rights; staff act under scoped authority.
-4. **Consent is granular.** Storage, AI extraction, AI field mapping, and external submission are separate purposes.
-5. **AI output is untrusted.** Schema validation, source attribution, confidence, and human review are mandatory.
-6. **Least privilege.** Operators and Reviewers see only assigned customers.
-7. **Evidence over assertion.** Consent, approval, and submission produce immutable evidence.
-8. **Honest status.** Documentation never claims implementation that does not exist.
+4. **Consent is granular.** Vault storage/processing, AI extraction, AI mapping/autofill, external submission, and credential/session handoff are separate purposes; customers grant/revoke them.
+5. **AI output is validated and attributed.** Schema validation, source attribution, confidence, and safe defaults are mandatory; AI never invents missing personal facts.
+6. **Least privilege.** Operators and Reviewers see only assigned customers; AI/worker access is job-scoped.
+7. **Evidence over assertion.** Consent, authorization, submissions, receipts, and handoffs produce immutable evidence.
+8. **No control bypass.** CAPTCHA, OTP/MFA, payment, identity verification, rate limits, and website access controls are never bypassed; jobs pause for human handoff or manual-assisted fallback.
+9. **Honest status.** Documentation never claims implementation that does not exist.
 
 ## 5. Functional requirements
 
@@ -73,46 +74,58 @@ Agencies repeatedly re-key the same customer information into different forms, c
 - **FR-DOC-06:** Deletion respects retention, legal hold, and audit requirements.
 - **FR-DOC-07:** Document access is limited to Owner/Admin, assigned Operator/Reviewer, or the owning customer.
 
-### 5.4 External application processing
+### 5.4 AI Application Autopilot (owner direction)
 
-- **FR-APP-01:** Authorized staff can create an application for an allowlisted external website and an existing customer.
-- **FR-APP-02:** The application references the external site's existing fields; FormPilot does not author the target form.
-- **FR-APP-03:** Staff can map customer profile values and authorized document data to those external fields.
-- **FR-APP-04:** An immutable application snapshot captures the exact values and file references to be submitted.
-- **FR-APP-05:** Application values retain provenance (staff, AI, import), source reference, and confidence where applicable.
-- **FR-APP-06:** Submission requires active consent, internal review, exact customer approval, a matching snapshot hash, an enabled integration, and unexpired approval.
-- **FR-APP-07:** Export formats for customer data or submission evidence remain unresolved.
+- **FR-APP-01:** Operator can instruct FormPilot in natural language to apply for a customer to a target institution/site/program/post; AI produces a structured plan and asks clarification when ambiguous.
+- **FR-APP-02:** AI discovers the target website/form and extracts required fields, formats, documents, deadlines, and blockers in the background with source/confidence metadata.
+- **FR-APP-03:** Requirements are versioned per integration; AI must not fabricate a requirement not supported by the site.
+- **FR-APP-04:** AI compares requirements with the customer-owned profile/document vault and produces a gap report.
+- **FR-APP-05:** Missing documents trigger a secure QR/short-lived upload request; customer uploads enter the vault after validation/scan and automation resumes automatically.
+- **FR-APP-06:** AI extracts and maps authorized vault/profile data to exact external fields with provenance/confidence; never invents personal facts.
+- **FR-APP-07:** An immutable snapshot captures exact values/file references/integration/program to be submitted; any change invalidates stale authorization/approval.
+- **FR-APP-08:** AI submits automatically according to the configured consent/authorization policy (full autopilot, or optional approval gate for configured sites/risk tiers).
+- **FR-APP-09:** Export formats for customer data or submission evidence remain unresolved.
 
 ### 5.5 AI assistance
 
-- **FR-AI-01:** AI extraction and field mapping run only after active customer consent for the relevant purpose.
-- **FR-AI-02:** AI output is schema-validated; invalid output is rejected.
-- **FR-AI-03:** Extracted values include source and confidence; unsourced values are marked as needing input.
-- **FR-AI-04:** AI may not invent missing personal facts.
-- **FR-AI-05:** AI has no access to browser credentials, privileged browser tools, or arbitrary URLs.
+- **FR-AI-01:** AI site discovery, document extraction, and field mapping/autofill run only with the required active customer consents/authorization and approved AI provider configuration (U-02).
+- **FR-AI-02:** AI output is schema-validated; invalid/unsourced output is rejected or marked needing input.
+- **FR-AI-03:** Extracted/mapped values include source reference and confidence.
+- **FR-AI-04:** AI may not invent missing personal facts or silently accept terms/privacy/consent.
+- **FR-AI-05:** AI/browser worker executes only within approved integration specs/snapshots/URL patterns; no arbitrary URL/credential access outside policy.
 - **FR-AI-06:** AI provider, model, prompt version, cost, and outcome are recorded without retaining unnecessary raw PII.
-- **FR-AI-07:** Provider selection remains unresolved pending the evaluation in `ai-provider-evaluation.md`.
+- **FR-AI-07:** Provider/model/region/retention selection is unresolved pending U-02 evaluation.
+- **FR-AI-08:** Page/document content is untrusted; AI must not follow instructions embedded in external content (prompt-injection protection).
 
 ### 5.6 External submission
 
-- **FR-SUB-01:** Only allowlisted integrations may be targeted; open-web automation is out of scope.
-- **FR-SUB-02:** A submission requires active external-submission consent, internal Reviewer approval, customer approval, a matching immutable snapshot hash, and an unexpired approval.
-- **FR-SUB-03:** The server revalidates all preconditions immediately before enqueueing and the worker revalidates immediately before acting.
-- **FR-SUB-04:** Submission is idempotent; duplicate attempts are prevented or reconciled.
-- **FR-SUB-05:** CAPTCHA, OTP, payment, and identity-verification steps are never bypassed; human handoff is required.
-- **FR-SUB-06:** A submission produces a receipt, evidence, status, and audit event.
-- **FR-SUB-07:** The initial 2–3 integrations are unresolved until the user selects them and ToS/technical feasibility are reviewed.
+- **FR-SUB-01:** Execution targets approved/enabled site integrations from the registry; AI may discover candidate sites, but live submission requires ToS/risk approval and an enabled integration.
+- **FR-SUB-02:** Submission requires active required customer consents/authorization, matching immutable snapshot/hash/integration, and any policy-configured approval gate; full autopilot requires recorded standing authorization.
+- **FR-SUB-03:** Server/orchestrator revalidates preconditions before enqueue and worker revalidates in an authorization boundary immediately before external dispatch.
+- **FR-SUB-04:** Submission is idempotent; duplicate/uncertain attempts are prevented or reconciled with `needs_review` rather than blind retry.
+- **FR-SUB-05:** CAPTCHA, OTP/MFA, payment, and identity-verification steps are never bypassed; human handoff/session handoff or manual-assisted fallback is required.
+- **FR-SUB-06:** A submission produces a receipt, redacted evidence, status, notification, and audit events.
+- **FR-SUB-07:** Initial site integrations/site-discovery scope require owner/legal decision (OD-02, U-01); AI-discovered drafts do not auto-enable live submission.
 
-### 5.7 Consent and approval
+### 5.7 Consent and authorization
 
-- **FR-CON-01:** Customers grant consent per purpose and policy version; staff cannot silently grant or edit it.
-- **FR-CON-02:** Consent is revocable, and revocation blocks new jobs, cancels pending jobs, and flags outputs.
+- **FR-CON-01:** Customers grant consent/authorization per purpose and policy version (vault/AI/submission/handoff); staff cannot silently grant or edit it.
+- **FR-CON-02:** Consent is revocable; revocation blocks new jobs, stops queued/running jobs before dispatch, and records outcome/evidence after dispatch.
 - **FR-CON-03:** A service agreement or privacy notice is not automatically consent for AI or submission.
 - **FR-CON-04:** Service delivery acceptance is recorded separately from consent, with its own version and evidence.
-- **FR-CON-05:** Approval is bound to the exact snapshot, target integration, tenant, customer, and expiry.
-- **FR-CON-06:** Any application-data or integration change invalidates prior approvals and requires a new snapshot.
+- **FR-CON-05:** Authorization/approval is bound to the exact snapshot, integration, tenant, customer, site/program, and expiry.
+- **FR-CON-06:** Any application-data, document, integration, or program change invalidates stale authorization/approval and requires a new snapshot.
 
-### 5.8 Audit and status
+### 5.8 AI Application Autopilot orchestration (owner direction)
+
+- **FR-AUTO-01:** Durable orchestrator manages instruction → discovery → requirements → gap → QR/document wait → fill → submission → evidence, with resumable states.
+- **FR-AUTO-02:** Site integrations are versioned with field maps, URL patterns, auth method, ToS/risk status, selectors, success signal, and kill switch.
+- **FR-AUTO-03:** Login/account creation supports approved mechanisms (official API/OAuth, private kiosk/session handoff, remote handoff, or separately approved encrypted credential vault) without exposing passwords/OTP.
+- **FR-AUTO-04:** Human handoff supports CAPTCHA/OTP/MFA/payment/identity/terms/unexpected-field pauses with full audit.
+- **FR-AUTO-05:** Job evidence includes redacted screenshots/hashes, confirmation reference, timestamps, integration revision, and actor/worker attribution; retention per U-23.
+- **FR-AUTO-06:** Kill switches exist per integration/tenant/global; selector drift/canary checks disable unstable integrations.
+
+### 5.9 Audit and status
 
 - **FR-AUD-01:** Audit events are append-only and include actor, tenant, action, target, outcome, and request ID.
 - **FR-AUD-02:** Customers can see their own consent and approval history, not internal staff notes.
@@ -134,7 +147,9 @@ Agencies repeatedly re-key the same customer information into different forms, c
 
 ## 7. Success measures (MVP)
 
-- Percentage of applications completed without re-keying customer data.
+- Percentage of applications completed end-to-end after a single Operator instruction without manual field entry.
+- Missing-document QR/upload completion rate and time-to-ready.
+- Automation handoff rate and successful resume rate.
 - AI extraction field accuracy against a reviewed benchmark, with false-positive rate.
 - Median time from document upload to reviewer-ready application.
 - Consent completion rate and revocation handling time.

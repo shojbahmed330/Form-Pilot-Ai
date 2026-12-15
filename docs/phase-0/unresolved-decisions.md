@@ -1,9 +1,11 @@
 # FormPilot AI — Unresolved Decisions Register
 
 **Status:** Living document
-**Version:** 1.0
-**Last updated:** 2026-12-13
+**Version:** 1.1
+**Last updated:** 2026-12-15
 **Rule:** A recommendation is not an approval. Only an explicit human decision changes status to Approved.
+
+> **Owner direction update (2026-12-15):** The product owner approved the **AI Application Autopilot** direction: Operator gives one instruction; AI discovers target sites/requirements, performs vault gap analysis, generates missing-document QR upload requests, uses AI extraction/mapping to fill forms, and automatically submits under the configured consent/authorization policy. Existing A-07 manual per-submission internal review + customer approval is superseded in part: optional approval gates may be configured per site/risk, but manual field entry/review is not the default bottleneck. CAPTCHA/OTP/MFA/payment/identity/access-control bypass remains prohibited; human handoff/session handoff is required. Architecture: [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md).
 
 ---
 
@@ -26,7 +28,7 @@
 | A-04 | Strict cross-organization isolation | Approved |
 | A-05 | Separate customer profile/documents/applications | Approved |
 | A-06 | Customer consent before relevant AI/automation | Approved |
-| A-07 | Internal review + customer approval before external submission | Approved |
+| A-07 | Internal review + customer approval before external submission | Approved historically; superseded in part by A-28 owner direction (optional approval gate per policy; full autopilot standing authorization supported) |
 | A-08 | Complete staff audit trail | Approved |
 | A-09 | MVP around business-to-many-customers | Approved |
 | A-10 | Assignment-based customer access | Approved |
@@ -47,6 +49,7 @@
 | A-25 | U-35 approved: job-token contract v2 with `token_version=2`, `authorization_version`, `instance_id`, paired approval records, v1 rejection, and runtime-issued authenticated context | Approved |
 | A-26 | U-03C approved: queue producer/consumer contract, tenant-scoped idempotency, lease/ack/nack/cancel lifecycle, tenant isolation, and a test-only in-memory foundation; production queue backend not selected | Approved |
 | A-27 | Global customer identity and customer-owned document vault approved (2026-12-14): one persistent Customer ID across shops; customer-owned profile and global vault; tenant/shop/application are contexts; per-application, expiring, revocable authorization; Customer ID alone never authorizes. See `docs/architecture/customer-document-vault-owner-decisions.md`. | Approved |
+| A-28 | AI Application Autopilot direction approved by owner (2026-12-15): Operator natural-language instruction drives full AI workflow—site discovery/requirements extraction, vault gap analysis, missing-document QR/upload requests, AI extraction/mapping/autofill, automatic submission under configured consent/authorization policy, evidence/audit; optional approval gate per site/risk; CAPTCHA/OTP/MFA/payment/identity/access-control bypass prohibited, human handoff required; login/session handoff/OAuth/API/optional approved encrypted credential vault architecture. Authoritative architecture: `docs/architecture/ai-application-autopilot.md`. | Approved (product direction); implementation decisions OD-01…OD-08 remain open |
 
 ## 3. Proposed (awaiting approval)
 
@@ -58,7 +61,7 @@
 | P-04 | `tenant_id` canonical column referencing organizations | Adopt | Naming inconsistency; RLS ambiguity |
 | P-05 | Approval binds snapshot + integration + expiry | Adopt | Replay/TOCTOU risk |
 | P-06 | Assisted consent requires evidence + witness, disabled by default | Adopt | Small-business friction vs consent integrity |
-| P-07 | No external-site password storage in MVP | Adopt | Credential breach risk |
+| P-07 | No external-site password storage in MVP | Superseded in part by A-28 / OD-03: assisted kiosk/session handoff default; encrypted credential vault requires separate owner/security approval | Credential breach risk |
 | P-08 | Staff MFA | Adopt mandatory | Account takeover risk |
 | P-09 | AI runs asynchronously via worker | Adopt | API latency/cost coupling |
 | P-10 | Private buckets + short-lived signed URLs | Adopt | Document exposure risk |
@@ -74,7 +77,7 @@
 
 | ID | Decision | Why it matters | Options | Blocking phase | Evidence/owner |
 |---|---|---|---|---|---|
-| U-01 | Exact 2–3 external sites/form families | Module B cannot be specified or tested without them | Candidate sites; ToS review; technical feasibility | Phase 7–10 | Product + legal |
+| U-01 | External site discovery scope, target site families, and execution enablement policy (broad AI discovery vs reviewed registry) | Autopilot execution needs ToS/risk review before enabling live submissions | Candidate sites; AI discovery draft + human/legal review; ToS review; kill switches | Phase 7–10 | Product + legal |
 | U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
 | U-03E | Production hosting provider | Frontend/API/worker deployment and region | Vercel/Cloudflare + Fly/Render/AWS/GCP | Phase 1/12 | Engineering + legal |
 | U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
@@ -104,6 +107,21 @@
 | U-32 | Whether multiple Owners are allowed | Ownership continuity vs control | Single Owner; multiple Owners | Phase 4 | Product |
 | U-33 | Service agreement template/versioning and document-storage legal basis | Contract vs consent; legal sufficiency | Contract for service; document storage contract or separate consent | Phase 2–5 | Legal |
 
+### 4.0 Owner-direction implementation decisions (OD-01…OD-08, 2026-12-15)
+
+These decisions are needed to implement the approved A-28 AI Application Autopilot architecture; they do not reopen A-28 direction or the no-bypass safety constraints.
+
+| ID | Decision | Why it matters | Options | Blocking phase | Evidence/owner |
+|---|---|---|---|---|---|
+| OD-01 | Auto-submit authority model | Defines when AI may submit without a per-application manual gate | Full autopilot standing authorization; optional approval gate per site/risk; hybrid | Autopilot implementation | Product + legal + security |
+| OD-02 | Site discovery/execution policy | Balances broad AI discovery with ToS/risk control | AI-discovered draft + review before enable; allowlisted only initially; site risk tiers | Site integration phase | Product + legal |
+| OD-03 | External-site credential/session handling | Walk-in customers need login/OTP/account creation support | Official API/OAuth; kiosk/session handoff; remote handoff; KMS encrypted credential vault | Browser worker/auth phase | Security + legal + product |
+| OD-04 | CAPTCHA/OTP/MFA/payment/identity handoff UX | No bypass allowed; automation must pause/resume safely | In-shop kiosk; customer portal/link; operator-assisted; timeout rules | Browser worker phase | Product + security |
+| OD-05 | QR document-request token policy | Secure missing-document collection | Token expiry, auth/step-up, notification channel, quotas/formats | Vault/QR phase | Security + product |
+| OD-06 | AI provider/model/region/retention (U-02) | PII transfer, cost, quality | Provider options + PoC | AI phase | Security + legal + product |
+| OD-07 | Site ToS/legal and submission evidence retention (U-23) | Legal enablement and evidence PII risk | Per-site review; retention periods/hash-only options | Automation launch | Legal + security |
+| OD-08 | High-risk site approval policy (U-30) | Government/visa/financial/identity risk | Extra approval gate; dual approval; manual-assisted only | Autopilot launch | Product + risk |
+
 ### 4.1 Decisions approved 2026-12-14 (vault)
 
 The product owner approved the following. The authoritative record, exact requirements, technical implications, dependencies, and limitations is `docs/architecture/customer-document-vault-owner-decisions.md`.
@@ -132,10 +150,10 @@ No unresolved item currently blocks the existing Customer Portal slice; screens 
 | Item | Status |
 |---|---|
 | Subscription billing | Deferred |
-| QR workflow | Deferred |
-| Open-web automation | Deferred |
+| QR workflow | Planned for AI Application Autopilot (architecture added 2026-12-15) |
+| AI site discovery | Planned under OD-02/integration registry policy |
 | Unlimited integrations | Deferred |
-| Playwright 1.66.0 browser automation | Deferred |
+| Browser automation runtime/tooling (Playwright version approval) | Planned; implementation dependency approval required |
 | Multiple AI providers | Deferred |
 | Enterprise analytics | Deferred |
 | Marketplace | Deferred |

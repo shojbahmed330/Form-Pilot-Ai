@@ -1,31 +1,52 @@
 # FormPilot AI — Architecture Overview
 
 ## Status
-Planning specification with partial local implementation. It is not proof of production functionality. See `product-scope-correction.md` and the README for the current verified state.
+
+Architecture target updated for the owner-approved **AI Application Autopilot** direction (2026-12-15). Existing repository implementation is partial foundation only; autopilot/orchestration/browser automation modules are not implemented yet. See [`ai-application-autopilot.md`](ai-application-autopilot.md) for the authoritative architecture.
 
 ## Intended product
-An AI-assisted B2B2C agency and customer application-processing platform. It organizes reusable customer profiles and documents, extracts and maps data to the **existing fields of allowlisted third-party websites**, supports staff review, obtains exact customer approval, and submits through controlled browser automation.
 
-It is not an AI form builder and does not create target forms or form-template experiences.
+FormPilot AI is an AI-powered B2B2C application-processing platform. An agency’s Operator gives a natural-language instruction (for example, “Apply for Karim to the CSE department at XYZ University”). The AI Autopilot discovers the target website and its requirements, compares them with the customer-owned profile/document vault, generates a secure QR/upload request for missing documents, uses AI extraction/mapping to fill every required field, applies the configured consent/authorization policy, and submits automatically through an isolated browser worker—recording receipts, evidence, and audit events.
 
-## Intended components
-1. React + Vite + TypeScript web client.
-2. Supabase Cloud for Auth, PostgreSQL, and Storage, after schema and security review.
-3. Trusted TypeScript server API for privileged operations; no service-role key in browser code.
-4. Provider-neutral AI adapter for extraction, field mapping, and drafting. Model output is untrusted and schema-validated.
-5. Isolated worker for document processing and permitted browser submission to existing external websites.
-6. Audit and observability for authorization decisions, consent, job state, and failures, while minimizing sensitive logs.
+It is not a form builder and does not create target forms.
 
 ## Core workflow
-Authenticate → select authorized workspace → provide purpose-specific consent → select profile/documents → AI extracts and maps values to an existing external site's fields → staff validate and review → customer approves the exact snapshot → permitted browser automation submits to the allowlisted site → record receipt and outcome.
 
-No external form submission without explicit human approval of the exact submission.
+1. Operator sends instruction/message.
+2. AI resolves customer, target institution/site, program/post, and plan.
+3. AI discovers site/portal and extracts required fields, documents, formats, deadlines, and blockers.
+4. Gap analyzer compares requirements with the customer vault/profile.
+5. Missing items produce a secure QR/upload request; customer uploads; documents validate, scan, and enter the vault; job resumes.
+6. AI extracts and maps vault data to the external form fields with provenance/confidence.
+7. Immutable snapshot is generated; consent/authorization policy is verified; optional approval gate runs if configured.
+8. Isolated browser worker fills/uploads/submits automatically to the approved integration.
+9. Confirmation receipt, evidence, notification, and audit are recorded.
 
-## Trust boundaries
-Browser/client to trusted API; API to Supabase; application to AI provider; worker to external websites; and one tenant/user to another. Each boundary needs authentication, authorization, validation, and data minimization.
+## Intended components
 
-## Non-functional requirements
-Tenant isolation, least privilege, revocable consent, document version integrity, idempotent jobs, bounded retries/timeouts, cancellation, auditability, and accessible responsive UI.
+1. React + Vite + TypeScript Operator Console, Customer Portal, and Owner/Admin workspace.
+2. Supabase Cloud for Auth, PostgreSQL/RLS, and private Storage.
+3. Trusted TypeScript API for privileged operations; no service-role/secret key in browser code.
+4. AI Orchestrator/workflow engine for durable jobs, stages, retries, QR document waits, and human handoffs.
+5. AI site-discovery/requirements agent + versioned site integration registry.
+6. Provider-neutral AI extraction/field-mapping adapter with schema validation and source/confidence.
+7. Customer Document Vault with upload, validation, ClamAV scanning, immutable versions, and gap analysis.
+8. Secure QR document-request/upload token service.
+9. Isolated browser worker for form filling, uploads, submission, evidence, and kill switches.
+10. Credential/session broker and human-handoff UI for login, account creation, CAPTCHA, OTP/MFA, payment, and identity checks.
+11. Append-only audit, notification, evidence, and observability systems.
 
-## Open decisions
-Workspace/tenant model; role matrix; supported sites and form types; consent and retention semantics; document lifecycle; worker queue/runtime; AI providers and data retention; billing/quotas; and applicable compliance obligations.
+## Trust boundaries and safety constraints
+
+Browser/client → trusted API → Supabase; API/orchestrator → AI provider; worker → approved external sites; tenant/customer boundaries. Every boundary requires authentication, authorization, schema validation, data minimization, and audit.
+
+CAPTCHA/OTP/MFA/payment/identity/access-control bypass and bot-detection evasion are never permitted. Blockers pause the job for human handoff or manual-assisted fallback.
+
+## Related documents
+
+- [`ai-application-autopilot.md`](ai-application-autopilot.md)
+- [`document-requirements-and-qr-upload.md`](document-requirements-and-qr-upload.md)
+- [`site-automation-and-human-handoff.md`](site-automation-and-human-handoff.md)
+- [`../phase-0/product-scope-correction.md`](../phase-0/product-scope-correction.md)
+- [`../phase-0/browser-automation-policy.md`](../phase-0/browser-automation-policy.md)
+- [`../phase-0/human-approval-workflow.md`](../phase-0/human-approval-workflow.md)
