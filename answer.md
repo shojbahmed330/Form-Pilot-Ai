@@ -5667,3 +5667,87 @@ Supabase CLI now resolves to the FormPilot-owning account; `supabase projects li
 - `supabase migration list --remote`: all 21 local migrations match remote (0 pending).
 - Hosted read-only sanity query: 21 applied migrations, 27 public tables, 24 public policies; `applications`, `organization_members`, `organization_invitations`, `application_fields`, `application_snapshots`, `customer_notifications`, `organization_audit_events`, `organization_settings` all 0 rows.
 - Not yet run: hosted rollback SQL RLS suites for the newly applied 10 migrations (local 16/16 pass; earlier hosted 3/3 pass). No commit/push.
+
+---
+
+# Task 19 — A5: Accessibility & Responsive Foundation Continuation (after Task 20)
+
+**Date:** 2026-12-15
+
+**Branch:** `main`
+
+**Baseline:** `e6f12893257f369da6709ed42a2e6ebc8abf43fd`; Task 20 commit `716aece6796701cda6ff67656d3ab842978d7af4`; Task 19 continuation implementation commit `695fbe253f9f6089c2044c1bad299cc912d92189`.
+
+**Status:** A5 accessibility/responsive foundation extended to the Task 20 customer and staff screens and validated with local unit/type/lint/build checks plus headless-browser responsive checks. Not a full WCAG audit. No Supabase configuration, database, Auth, remote data, `.env.local`, or credential changes.
+
+## 1. Inspection
+
+- Read `MASTER_ROADMAP.md`, Phase 3 docs, Task 19 A5 architecture/report, Task 18 routing/auth docs, and inspected all existing shared components/layouts/forms/routing state screens plus Task 20 additions: `AccessPage`, `ApplicationsPage`, `ActivityPage`, `NotificationsPage`, `SettingsPage`, `SupportPage`, `StaffApp`, `staff/api`, `App`, `PortalHeader`, `PortalLayout`, `AuthShell`, `ResponsiveNavigationDrawer`, `SessionError`, `SessionLoading`, `ForbiddenPage`, `NotFoundPage`, `ConfigNotice`, `useRouteMetadata`, and `styles.css`.
+- Gaps found:
+  - StaffApp loading/error/no-membership states had no skip link and no single `h1`.
+  - Native security checkbox in StaffApp lacked a 44px label target; no shared `Checkbox` existed.
+  - Task 20 status badges duplicated inline styling; no shared `Badge` existed.
+  - `SessionError`, `SessionLoading`, `ForbiddenPage`, `NotFoundPage`, and `ConfigNotice` lacked skip links; `SessionError`/`SessionLoading` mains were not focusable/targetable.
+  - `FoundationPage`/`HealthPage` lacked skip links; Foundation nav and account-menu actions were below 44px target height.
+  - New portal pages already inherited `PortalPageContainer` h1 and `PortalLayout` skip link/main; regression tests were added to lock this in.
+
+## 2. Implemented
+
+- Added shared `Checkbox` (native input, label association, unique hint/error IDs, `aria-describedby`, `aria-invalid` only on error, `aria-errormessage`, `min-h-11` label target, visible focus ring) and used it for the Staff security setting.
+- Added shared `Badge` (text-only tone variants: neutral/info/success/warning/danger/accent) and used it in `AccessPage`, `ApplicationsPage`, `NotificationsPage`, and StaffApp task labels.
+- Added `StaffStateShell` in StaffApp: skip link to `#app-main`, focusable `<main id="app-main" tabIndex={-1}>`, and exactly one visible `h1` ("Business workspace") across loading/error/no-membership states.
+- Added skip links/focusable main landmarks to `SessionError`, `SessionLoading`, `ForbiddenPage`, `NotFoundPage`, and `ConfigNotice` (now `<main>`).
+- Added skip links to `FoundationPage` and `HealthPage`; raised Foundation nav/return links and PortalHeader account-menu actions to `min-h-11`.
+- Added automated tests: `Badge.test.tsx`, `Checkbox.test.tsx`, `PortalAccessibility.test.tsx` (6 new portal routes), StaffApp early-state skip-link/h1 test, App Foundation skip-link test, `useRouteFocus.test.tsx`.
+
+## 3. Files changed
+
+- Added frontend: `apps/web/src/portal/components/Badge.tsx`, `Badge.test.tsx`, `Checkbox.tsx`, `Checkbox.test.tsx`, `apps/web/src/portal/PortalAccessibility.test.tsx`, `apps/web/src/routing/useRouteFocus.test.tsx`.
+- Modified frontend: `apps/web/src/App.tsx`, `App.test.tsx`, `auth/ForbiddenPage.tsx`, `auth/SessionError.tsx`, `auth/SessionLoading.tsx`, `portal/components/ConfigNotice.tsx`, `portal/components/PortalHeader.tsx`, `portal/pages/AccessPage.tsx`, `portal/pages/ApplicationsPage.tsx`, `portal/pages/NotificationsPage.tsx`, `routing/NotFoundPage.tsx`, `staff/StaffApp.tsx`, `staff/StaffApp.test.tsx`.
+- Docs updated: `docs/audit/phase-3-task-19-a5-accessibility-responsive-report.md`, `docs/architecture/web-accessibility-responsive.md`, `MASTER_ROADMAP.md`, `answer.md`.
+- No Supabase migrations, RLS/storage policies, Auth config, `.env.local`, API/worker, or remote data changes in this continuation.
+
+## 4. Validation results
+
+| Check | Result |
+|---|---|
+| `pnpm --filter @formpilot/web exec vitest run --maxWorkers=2` | **Pass** — 33 files, 216 tests |
+| `pnpm typecheck` | **Pass** |
+| `pnpm lint` | **Pass** |
+| `pnpm build` | **Pass** |
+| `pnpm test:scripts` | **Pass** — 6 tests |
+| `pnpm format:check` | Pass (after formatting) |
+| `pnpm check:links` | Pass — 66 Markdown files, 0 broken links |
+| `git diff --check` | Pass |
+| Headless Chrome CDP responsive check | **Pass** — 96/96 samples (16 routes × 6 widths), 0 failures |
+| Local/hosted SQL RLS tests | Not rerun in this frontend-only task (no Supabase changes); prior local 16/16 pass, hosted 3/3 pass; hosted rerun for the 10 applied Task 20 migrations still pending |
+
+Responsive check details:
+- Widths: 320, 375, 430, 768, 1024, 1440 px.
+- Routes: `/`, `/health`, `/app`, `/portal`, `/portal/profile`, `/portal/documents`, `/portal/access`, `/portal/applications`, `/portal/activity`, `/portal/notifications`, `/portal/settings`, `/portal/support`, `/portal/login`, `/portal/register`, `/portal/forgot-password`, `/portal/reset-password`.
+- Verified per sample: no horizontal overflow (`documentElement.scrollWidth`/`body.scrollWidth` ≤ viewport), exactly one accessible `h1`, one `main`, and a skip link.
+
+## 5. What was NOT done and why
+
+- **Full WCAG 2.2 AA audit, axe/Pa11y scan, screen-reader manual session, certified contrast ratios:** not available in current local dependencies; no new dependencies installed per "existing code and available local tests" constraint; no WCAG compliance claimed.
+- **Playwright visual regression / full E2E:** not installed/deferred; not added without approval.
+- **Live Supabase Auth connectivity check / authenticated browser run:** explicitly skipped by owner instruction; `.env.local` remains absent/untouched; `/app` preview in browser showed only the guarded auth-unconfigured state. Authenticated StaffApp was verified by component/DOM tests, not a live browser session.
+- **Credential rotation:** deferred by owner; no exposed/old credentials or service-role/secret keys were retrieved, used, or printed.
+- **Hosted rollback RLS tests for the 10 already-applied migrations:** not rerun here because this task was frontend-only and forbade Supabase changes; local suites remain 16/16 pass.
+- **Shared Textarea, Radio, generic FormField, second Dialog:** intentionally not created because no current screen uses them; `ResponsiveNavigationDrawer` remains the dialog/focus-trap implementation and `TextField`/`SelectField`/`Checkbox` cover current form fields.
+- **Out-of-scope product/policy items still pending:** Overview sample metrics; Profile avatar upload UI + profile verification policy; invitation email delivery (provider/domain/secret decision needed); audit retention auto-purge (conflicts with immutable audit/U-29; policy/archival decision needed); Document Vault upload/download/ClamAV (D-08–D-11/U-19R implementation + legal review); AI/OCR + browser automation (U-01/U-02); Platform Admin (not approved for MVP); pre-launch production security checklist execution/credential rotation.
+
+## 6. Decisions / blockers needed
+
+1. **U-14 localization/WCAG target and accessibility tooling approval** — approve dependencies (axe/Pa11y/Playwright) before a formal audit/E2E.
+2. **Invitation email delivery** — choose email provider/sending domain and how secrets will be stored; build provider-neutral outbox only if approved.
+3. **Audit retention purge/archival policy** — resolve conflict between auto-purge and immutable audit integrity (U-29) before any deletion/archival job.
+4. **Profile verification policy** — define who verifies profile/customer identity before adding verification badges; avatar persistence scope if desired.
+5. **Document Vault / AI / Platform Admin** — Vault needs D-08–D-11/U-19R implementation + legal review; AI needs U-01/U-02; Platform Admin needs product approval.
+6. **Owner pre-launch credential rotation and safe local auth configuration** — needed before live Supabase connectivity verification; do not use old exposed credentials.
+
+## 7. Git workflow
+
+- Task 20 work committed as `716aece6796701cda6ff67656d3ab842978d7af4` (`feat: complete task 20 customer portal and staff workflows`) per owner push instruction.
+- Task 19 continuation implementation committed as `695fbe253f9f6089c2044c1bad299cc912d92189` (`feat: complete task 19 accessibility responsive continuation`).
+- Docs commit and push confirmation are appended below after commit/push; `.serena/` local tooling directory remains untracked and is not part of the product commits.
