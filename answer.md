@@ -5951,3 +5951,17 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Updated `DocumentsPage`: real vault list, category/version/scan-status badges (Scan pending/Available/Unavailable/Scan error), real counts, empty/loading/error states, customer privacy copy; replaced read-only upload preview placeholder.
 - Added/updated tests: `DocumentsPage.test.tsx` (12 tests), `vault-api.test.ts` (3 tests) covering loading/empty/list/statuses/errors/retry/validation/upload/reload/upload error/preview and Storage/RPC payload + cleanup on RPC failure. Targeted 15/15 pass; full web suite **221 passed / 34 files**, web typecheck/build/lint/format/links/diff pass.
 - Remaining: actual vault worker runtime/DB/storage adapters + ClamAV container, DB-backed API repository/issuer wiring, deletion lifecycle full verification, hosted apply/verification; Steps 2–9.
+
+---
+
+# Autonomous Roadmap Execution Progress — Step 1F Vault Deletion Integration (2026-12-15)
+
+**Scope:** Local migration + rollback RLS test only; hosted untouched.
+
+- Added `supabase/migrations/20261215270000_document_vault_deletion_integration.sql`:
+  - `customer_document_versions_immutable_fields` trigger still blocks direct update/delete, but permits DELETE only when transaction-local `app.deletion_purge_customer_id` matches the version's customer.
+  - `customer_deletion_purge` clears active version pointer, deletes vault versions/documents/objects before identity, and reports combined `documents` count covering object index + documents + versions (preserves existing worker PurgeCounts contract).
+  - `customer_deletion_verify` includes object index + documents + versions in residual `documents` count.
+- Added `supabase/tests/document_vault_deletion_rls.sql`: verifies direct version delete blocked, purge deletes objects/documents/versions/identity with correct count, verify returns zero, unrelated customer preserved, second customer purge scoped; local pass.
+- Local migration applied; full local SQL suite now **19/19 pass**.
+- Remaining Step 1: actual worker runtime/DB/storage adapters + ClamAV binary wiring, DB-backed API repository/issuer wiring, hosted apply/rollback RLS verification; Steps 2–9.
