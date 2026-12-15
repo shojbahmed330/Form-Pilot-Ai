@@ -1,5 +1,4 @@
-import { asCustomerId, asShopId, asTenantId } from "@formpilot/shared/domain-ids";
-import { evaluateShopAccess, type ShopAccessGrant } from "@formpilot/shared/shop-authorization";
+import type { StaffRole } from "@formpilot/shared/permissions";
 import { requireCustomer, requireStaff } from "../auth/guards.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../http/errors.js";
@@ -14,23 +13,29 @@ export type DocumentScanStatus = "pending" | "clean" | "suspicious" | "malicious
 export type DocumentAccessRecord = {
   documentId: string;
   customerId: string;
-  tenantId: string;
-  shopId: string;
   status: DocumentStatus;
   scanStatus?: DocumentScanStatus;
   bucket: string;
   objectPath: string;
 };
 
+/**
+ * Staff authorization is delegated to a trusted database check that mirrors the
+ * customer_documents staff RLS policy. The API never derives staff access from
+ * a client-supplied tenant, shop, role, or assignment claim.
+ */
+export type StaffDocumentAccessContext = {
+  customerId: string;
+  tenantId: string;
+  authUserId: string;
+  role: StaffRole;
+};
+
 export type DocumentAccessRepository = {
   findDocument(documentId: string): Promise<DocumentAccessRecord | undefined>;
   isDeletionPending(customerId: string): Promise<boolean>;
   isCustomerDeleted(customerId: string): Promise<boolean>;
-  listGrants(input: {
-    customerId: string;
-    tenantId: string;
-    shopId: string;
-  }): Promise<ShopAccessGrant[]>;
+  canStaffReadDocument(input: StaffDocumentAccessContext): Promise<boolean>;
 };
 
 export type SignedUrlIssuer = {
@@ -60,12 +65,16 @@ export type SignedDocumentUrlResult = {
 /**
  * Centralized deletion-aware document authorization. This must run before any
  * signed URL is created or any document bytes are decrypted/streamed.
+ *
+ * Customer documents are customer-owned and shop-independent (A-27), so a
+ * customer may read only their own document. Staff access is resolved by the
+ * trusted database check, which requires an active tenant grant plus owner/
+ * admin or an explicit customer assignment.
  */
 export async function authorizeDocumentAccess(
   principal: Principal | null,
   request: SignedDocumentUrlRequest,
   repository: DocumentAccessRepository,
-  now: Date = new Date(),
 ): Promise<AuthorizedDocumentAccess> {
   const documentId = requireDocumentId(request.documentId);
   const expiresInSeconds = resolveTtl(request.expiresInSeconds);
@@ -91,7 +100,10 @@ export async function authorizeDocumentAccess(
   }
 
   if (await repository.isCustomerDeleted(document.customerId)) {
-    throw new ApiError("forbidden", "Document access is blocked because the customer is deleted.");
+    throw new ApiError(
+      "forbidden",
+      "Document access is blocked because the customer account is not active.",
+    );
   }
 
   if (principal === null) {
@@ -104,40 +116,16 @@ export async function authorizeDocumentAccess(
     if (document.customerId !== customer.customerId) {
       throw new ApiError("forbidden", "A customer may access only their own documents.");
     }
-
-    if (document.tenantId !== customer.tenantId) {
-      throw new ApiError(
-        "forbidden",
-        "The document tenant does not match the authenticated context.",
-      );
-    }
   } else {
     const staff = requireStaff(principal);
-
-    if (document.tenantId !== staff.tenantId) {
-      throw new ApiError(
-        "forbidden",
-        "The document tenant does not match the authenticated context.",
-      );
-    }
-
-    const grants = await repository.listGrants({
+    const allowed = await repository.canStaffReadDocument({
       customerId: document.customerId,
-      tenantId: document.tenantId,
-      shopId: document.shopId,
+      tenantId: staff.tenantId,
+      authUserId: staff.userId,
+      role: staff.role,
     });
-    const decision = evaluateShopAccess(
-      grants,
-      {
-        customerId: asCustomerId(document.customerId),
-        shopId: asShopId(document.shopId),
-        tenantId: asTenantId(document.tenantId),
-        purpose: "documents.read",
-      },
-      now,
-    );
 
-    if (!decision.allowed) {
+    if (!allowed) {
       throw new ApiError("forbidden", "The required document grant is missing or revoked.");
     }
   }
@@ -151,15 +139,9 @@ export async function issueSignedDocumentUrl(
   deps: {
     repository: DocumentAccessRepository;
     issuer: SignedUrlIssuer;
-    now?: Date;
   },
 ): Promise<SignedDocumentUrlResult> {
-  const access = await authorizeDocumentAccess(
-    principal,
-    request,
-    deps.repository,
-    deps.now ?? new Date(),
-  );
+  const access = await authorizeDocumentAccess(principal, request, deps.repository);
   let signed: { url: string; expiresAt: string };
 
   try {

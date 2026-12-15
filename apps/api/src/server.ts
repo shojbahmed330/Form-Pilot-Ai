@@ -1,10 +1,13 @@
 import { buildApp } from "./app.js";
 import { loadApiEnv } from "./config/env.js";
+import { loadDocumentAccessDependencies } from "./documents/runtime.js";
 import { createLoggerOptions } from "./observability/logger.js";
 
 const env = loadApiEnv();
+const documentAccess = loadDocumentAccessDependencies(process.env);
 const app = buildApp({
   logger: createLoggerOptions(env.logLevel),
+  ...(documentAccess === undefined ? {} : { documentAccess }),
 });
 
 async function shutdown(signal: NodeJS.Signals): Promise<void> {

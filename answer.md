@@ -5965,3 +5965,27 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Added `supabase/tests/document_vault_deletion_rls.sql`: verifies direct version delete blocked, purge deletes objects/documents/versions/identity with correct count, verify returns zero, unrelated customer preserved, second customer purge scoped; local pass.
 - Local migration applied; full local SQL suite now **19/19 pass**.
 - Remaining Step 1: actual worker runtime/DB/storage adapters + ClamAV binary wiring, DB-backed API repository/issuer wiring, hosted apply/rollback RLS verification; Steps 2–9.
+
+---
+
+# Autonomous Roadmap Execution Progress - Step 1G Vault DB/Storage Adapters (2026-12-15)
+
+**Scope:** Local-only code, migrations, and tests; hosted Supabase untouched.
+
+- Corrected document authorization to A-27 global-vault semantics in `apps/api/src/documents/access.ts`: a customer may read only their own customer-owned document from any shop context; staff access is delegated to the trusted database check `document_staff_can_read`, which mirrors the staff RLS policy (active member, active tenant grant with `documents.read`, owner/admin or customer assignment, no pending deletion). The previous shop-scoped grant model did not fit shop-independent vault documents.
+- Added API adapters:
+  - `apps/api/src/documents/supabase-repository.ts`: reads `customer_documents` + current `customer_document_versions`, returns clean bucket/path only when scan status is clean and both clean fields exist (malformed clean rows fail closed as `error`), checks any deletion request, treats missing/non-active identity as unavailable, and calls the trusted staff RPC.
+  - `apps/api/src/documents/supabase-signed-url-issuer.ts`: server-only Storage `object/sign` endpoint, validates bucket/path shape, resolves relative/absolute signed URLs, computes expiry; no service-role key or object path in errors.
+  - `apps/api/src/documents/runtime.ts` + `server.ts`: wires dependencies only when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are both present; half-configuration fails startup; otherwise the route remains 503.
+- Added worker adapters:
+  - `apps/worker/src/vault/supabase-vault-storage.ts`: quarantine object download to an isolated temp file (size cap, empty-object rejection, path traversal rejection), Storage move to the clean bucket, temp cleanup.
+  - `apps/worker/src/vault/supabase-vault-scan-store.ts`: service-role scan-state RPCs with strict response validation; unexpected shapes fail the job closed; errors contain no object path, version ID, or key.
+  - `apps/worker/src/vault/bootstrap.ts`: composes ClamAV scanner + Storage + scan store into `createVaultScanProcessor`.
+- Added local migrations:
+  - `20261215280000_document_scan_state_rpc.sql`: `document_scan_mark_clean` (atomic scan fields + object-index move from quarantine to clean), `document_scan_mark_blocked`, `document_scan_mark_error` (never downgrades clean/blocked). Execute is service-role only.
+  - `20261215290000_document_staff_access_rpc.sql`: `document_staff_can_read` boolean check mirroring staff RLS. Execute is service-role only.
+- Added rollback SQL tests: `document_scan_state_rpc.sql` (clean/index/idempotency/blocked/error-retry/foreign-path cases) and `document_staff_access_rpc.sql` (owner, assigned operator, unassigned operator, other org, revoked/expired grant, pending deletion).
+- Verification actually run locally: API **114 tests pass** (16 files), worker **265 passed / 7 skipped** (34 files), local SQL **21/21 pass**, API/worker typecheck + build pass, workspace lint pass, format/link/diff checks pass.
+- Live local Supabase adapter smoke passed: Storage upload -> move quarantine->clean -> signed URL -> download; `document_staff_can_read` via PostgREST returned true/false as expected; the built API repository/issuer resolved a synthetic clean document, checked deletion/identity/staff access, and downloaded bytes. Synthetic DB and Storage objects were removed afterwards (cleanup count 0).
+- Not run: the HTTP API route with a live Supabase Auth session resolver, live browser auth, hosted migration apply. `server.ts` still uses `noSessionResolver`, so the signed-download route remains unauthenticated/401 in a live deployment until Auth/session wiring is completed.
+- Remaining Step 1: worker queue/lease runtime + actual ClamAV binary/container, live Supabase Auth session resolver, hosted apply/rollback verification; then Steps 2-9.

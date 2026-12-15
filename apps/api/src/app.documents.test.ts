@@ -10,7 +10,6 @@ import { buildApp } from "./app.js";
 const customerId = "11111111-1111-4111-8111-111111111111";
 const otherCustomerId = "22222222-2222-4222-8222-222222222222";
 const tenantId = "33333333-3333-4333-8333-333333333333";
-const shopId = "55555555-5555-4555-8555-555555555555";
 const documentId = "66666666-6666-4666-8666-666666666666";
 
 const customer: Principal = {
@@ -24,8 +23,6 @@ function document(overrides: Partial<DocumentAccessRecord> = {}): DocumentAccess
   return {
     documentId,
     customerId,
-    tenantId,
-    shopId,
     status: "active",
     scanStatus: "clean",
     bucket: "customer-document-vault",
@@ -39,7 +36,7 @@ function createRepository(record: DocumentAccessRecord = document()): DocumentAc
     findDocument: async () => record,
     isDeletionPending: async () => false,
     isCustomerDeleted: async () => false,
-    listGrants: async () => [],
+    canStaffReadDocument: async () => true,
   };
 }
 
@@ -62,7 +59,6 @@ function appWith(
     documentAccess: {
       repository,
       issuer: createIssuer(),
-      now: () => new Date("2026-12-15T10:00:00.000Z"),
     },
   });
 }

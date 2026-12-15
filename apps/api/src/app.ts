@@ -17,7 +17,6 @@ import { createLoggerOptions } from "./observability/logger.js";
 export type DocumentAccessDependencies = {
   repository: DocumentAccessRepository;
   issuer: SignedUrlIssuer;
-  now?: Date | (() => Date);
 };
 
 export type AppDependencies = {
@@ -122,11 +121,6 @@ export function buildApp(deps: AppDependencies = {}) {
         throw new ApiError("validation_error", "Signed URL lifetime must be an integer.");
       }
 
-      const now =
-        typeof deps.documentAccess.now === "function"
-          ? deps.documentAccess.now()
-          : deps.documentAccess.now;
-
       const result = await issueSignedDocumentUrl(
         principal,
         {
@@ -138,7 +132,6 @@ export function buildApp(deps: AppDependencies = {}) {
         {
           repository: deps.documentAccess.repository,
           issuer: deps.documentAccess.issuer,
-          ...(now === undefined ? {} : { now }),
         },
       );
 
