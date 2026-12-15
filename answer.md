@@ -5925,3 +5925,14 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 ## Not completed yet
 
 - Actual vault worker entrypoint/config, Supabase Storage/DB adapters, queue/job-token wiring, ClamAV binary/container installation and real scan test; hosted migration apply + hosted rollback RLS for `20261215250000`; signed-URL DB-backed repository/issuer; staff consented upload; `/portal/documents` upload UI; Steps 2–9.
+
+---
+
+# Autonomous Roadmap Execution Progress — Step 1D Staff Consented Upload RPC (2026-12-15)
+
+**Scope:** Local migration + rollback RLS test only; hosted untouched.
+
+- Added `supabase/migrations/20261215260000_document_staff_upload_rpc.sql`: `staff_register_document_version` requires active staff member with role owner/admin/operator, active `documents.write` grant, and customer assignment for operators; validates customer, deletion pending, metadata consistency, MIME/size/hash/customer-prefixed storage path; creates/replaces immutable quarantine versions with `source='staff_upload'`, updates current version and deletion index.
+- Added `supabase/tests/document_staff_upload_rls.sql`: covers staff upload/version replacement, unassigned operator denial, wrong path denial, reviewer denial, customer denial of staff RPC, owning customer visibility, owner no-grant denial; local pass.
+- Local migration applied; full local SQL suite now **18/18 pass** (18 files); `pnpm format:check`, `pnpm check:links` (70 files, 0 broken), `git diff --check` pass.
+- Next remaining Step 1 items: actual vault worker runtime/DB/storage adapters + ClamAV container, DB-backed API repository/issuer wiring, deletion lifecycle full verification, `/portal/documents` upload UI, hosted apply/rollback verification.
