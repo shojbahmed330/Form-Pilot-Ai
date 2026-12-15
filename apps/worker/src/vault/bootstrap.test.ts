@@ -13,7 +13,6 @@ const job: VaultScanJob = {
   jobId: "job-1",
   documentVersionId: "11111111-1111-4111-8111-111111111111",
   customerId: "22222222-2222-4222-8222-222222222222",
-  tenantId: "33333333-3333-4333-8333-333333333333",
   sourceBucket: "customer-document-quarantine",
   sourcePath: "22222222-2222-4222-8222-222222222222/passport.pdf",
   targetBucket: "customer-document-vault",

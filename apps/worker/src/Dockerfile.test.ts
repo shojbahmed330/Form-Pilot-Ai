@@ -1,18 +1,27 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-function readDockerfile(name: "Dockerfile.ai" | "Dockerfile.browser"): string {
+type WorkerDockerfile = "Dockerfile.ai" | "Dockerfile.browser" | "Dockerfile.vault";
+
+const ALL_DOCKERFILES: readonly WorkerDockerfile[] = [
+  "Dockerfile.ai",
+  "Dockerfile.browser",
+  "Dockerfile.vault",
+];
+
+function readDockerfile(name: WorkerDockerfile): string {
   return readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 }
 
 describe("worker Dockerfiles", () => {
-  it("runs the runtime as a non-root user", () => {
-    expect(readDockerfile("Dockerfile.ai")).toContain("USER node");
-    expect(readDockerfile("Dockerfile.browser")).toContain("USER node");
+  it("runs every runtime as a non-root user", () => {
+    for (const name of ALL_DOCKERFILES) {
+      expect(readDockerfile(name)).toContain("USER node");
+    }
   });
 
   it("uses readiness for container health checks", () => {
-    for (const name of ["Dockerfile.ai", "Dockerfile.browser"] as const) {
+    for (const name of ALL_DOCKERFILES) {
       const dockerfile = readDockerfile(name);
       expect(dockerfile).toContain("HEALTHCHECK");
       expect(dockerfile).toContain("/ready");
@@ -21,18 +30,34 @@ describe("worker Dockerfiles", () => {
   });
 
   it("does not bake a shared worker identity into the image", () => {
-    for (const name of ["Dockerfile.ai", "Dockerfile.browser"] as const) {
-      expect(readDockerfile(name)).not.toContain("ENV WORKER_ID=");
+    for (const name of ALL_DOCKERFILES) {
+      const dockerfile = readDockerfile(name);
+      expect(dockerfile).not.toContain("ENV WORKER_ID=");
+      expect(dockerfile).not.toContain("ENV VAULT_WORKER_ID=");
     }
   });
 
   it("uses the isolated entrypoints", () => {
     expect(readDockerfile("Dockerfile.ai")).toContain('CMD ["node", "dist/ai/main.js"]');
     expect(readDockerfile("Dockerfile.browser")).toContain('CMD ["node", "dist/browser/main.js"]');
+    expect(readDockerfile("Dockerfile.vault")).toContain('CMD ["node", "dist/vault/main.js"]');
+  });
+
+  it("installs ClamAV only in the vault runtime", () => {
+    expect(readDockerfile("Dockerfile.vault").toLowerCase()).toContain("clamav");
+    expect(readDockerfile("Dockerfile.ai").toLowerCase()).not.toContain("clamav");
+    expect(readDockerfile("Dockerfile.browser").toLowerCase()).not.toContain("clamav");
+  });
+
+  it("keeps vault temp files outside the application directory", () => {
+    const dockerfile = readDockerfile("Dockerfile.vault");
+
+    expect(dockerfile).toContain("VAULT_SCAN_TEMP_DIR=/tmp/vault-scan");
+    expect(dockerfile).toContain("VAULT_HEALTH_PORT=3004");
   });
 
   it("does not install forbidden automation or queue packages", () => {
-    for (const name of ["Dockerfile.ai", "Dockerfile.browser"] as const) {
+    for (const name of ALL_DOCKERFILES) {
       const dockerfile = readDockerfile(name).toLowerCase();
       expect(dockerfile).not.toContain("playwright");
       expect(dockerfile).not.toContain("pg-boss");

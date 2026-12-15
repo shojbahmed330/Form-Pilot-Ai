@@ -9,7 +9,6 @@ const job: VaultScanJob = {
   jobId: "job-1",
   documentVersionId: "version-1",
   customerId: "customer-1",
-  tenantId: "tenant-1",
   sourceBucket: "customer-document-quarantine",
   sourcePath: "customer-1/doc.pdf",
   targetBucket: "customer-document-vault",

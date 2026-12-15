@@ -4,7 +4,6 @@ export type VaultScanJob = {
   jobId: string;
   documentVersionId: string;
   customerId: string;
-  tenantId: string;
   sourceBucket: string;
   sourcePath: string;
   targetBucket: string;

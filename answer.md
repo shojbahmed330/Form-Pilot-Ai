@@ -5989,3 +5989,33 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Live local Supabase adapter smoke passed: Storage upload -> move quarantine->clean -> signed URL -> download; `document_staff_can_read` via PostgREST returned true/false as expected; the built API repository/issuer resolved a synthetic clean document, checked deletion/identity/staff access, and downloaded bytes. Synthetic DB and Storage objects were removed afterwards (cleanup count 0).
 - Not run: the HTTP API route with a live Supabase Auth session resolver, live browser auth, hosted migration apply. `server.ts` still uses `noSessionResolver`, so the signed-download route remains unauthenticated/401 in a live deployment until Auth/session wiring is completed.
 - Remaining Step 1: worker queue/lease runtime + actual ClamAV binary/container, live Supabase Auth session resolver, hosted apply/rollback verification; then Steps 2-9.
+---
+
+# Autonomous Roadmap Execution Progress - Step 1H Scan Queue + Worker Runtime (2026-12-15)
+
+**Scope:** Local-only code, migration, tests, and local Supabase smoke; hosted Supabase untouched.
+
+- Added `supabase/migrations/20261215300000_document_scan_jobs.sql`:
+  - `document_scan_jobs` with one job per document version, queued/leased/completed/failed states, attempt/max_attempts, next-attempt time, lease owner/expiry, and sanitized error code constraints.
+  - Insert trigger on `customer_document_versions` enqueues pending versions exactly once; migration backfills pre-existing pending versions.
+  - Deny-by-default RLS with explicit revokes from public/anon/authenticated; claim/complete RPCs are service-role only.
+  - `document_scan_claim_job` leases with `for update skip locked`, increments attempts, reclaims expired leases, fails stale leases at max attempts, and derives quarantine source plus deterministic clean target (`<customer>/clean/<version>.<ext>`).
+  - `document_scan_complete_job` supports completed/retry/failed, idempotent completed replay, lease-owner enforcement, retry delay, and terminal failure at `max_attempts`.
+- Added `supabase/tests/document_scan_jobs.sql`: trigger/backfill behavior, privilege denial, claim payload, double-claim prevention, idempotent completion, lease mismatch, retry/attempt increment, expired-lease takeover, exhaustion, invalid inputs; local pass.
+- Added worker runtime:
+  - `apps/worker/src/vault/scan-job-queue.ts` + `supabase-vault-scan-queue.ts`: service-role RPC queue adapter with strict response validation (bucket/path/ownership/attempt bounds), safe worker IDs, and no ID/key leakage in errors.
+  - `apps/worker/src/vault/scan-loop.ts`: bounded batch loop; clean/suspicious/malicious complete the job; error/unexpected throw retries with capped exponential backoff or fails at max attempts; completion failures are logged without crashing the cycle.
+  - `apps/worker/src/vault/runtime.ts`: readiness-gated polling, single in-flight cycle, health server integration, graceful shutdown waiting for the active scan.
+  - `apps/worker/src/config/vault-env.ts`: required Supabase URL/service key, absolute temp root, worker ID, health/poll/batch/lease/ClamAV/timeout/retry/log settings with range validation.
+  - `apps/worker/src/vault/main.ts` + package scripts (`start:vault`, `dev:vault`) and `createVaultScanRuntime` composition in `bootstrap.ts`.
+  - Removed the misleading `tenantId` from `VaultScanJob`; vault documents are shop-independent under A-27.
+- Verification actually run locally:
+  - Worker suite **303 passed / 7 skipped** (39 files); API suite **114 passed** (16 files); local SQL suite **22/22 pass**.
+  - API/worker typecheck and worker build pass; workspace lint, formatting, link check, and `git diff --check` pass.
+  - Live local Supabase smoke through the built worker: a pending version was claimed, downloaded from quarantine, moved to the clean bucket, marked clean, completed, and downloaded via the service role. A second version was forced through scanner error -> queued retry (attempt 1) -> reclaimed as scan_status error -> clean promotion and completed job at attempt 2. Synthetic rows and storage objects were removed afterward (DB counts 0, storage objects 0).
+- Not run:
+  - Real ClamAV binary/signature updates and actual malware classification. The live smoke used an injected scanner returning clean/error; ClamAV classification logic is unit-tested only.
+  - `Dockerfile.vault` was added but the image was not built or run; signature volume/freshclam init, resource limits, and deployment manifest are not configured or verified.
+  - Hosted migration apply/verification for the six new local migrations.
+  - Live Supabase Auth session resolution; API `server.ts` still uses `noSessionResolver`.
+- Next: add vault Dockerfile/deployment manifest (with ClamAV install and signature update), then mark Step 1 complete and start Step 2 (requirements discovery + secure QR missing-document flow). Steps 2-9 remain.

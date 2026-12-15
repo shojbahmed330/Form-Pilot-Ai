@@ -1,0 +1,50 @@
+# syntax=docker/dockerfile:1
+
+FROM node:26.13.0-bookworm-slim AS build
+WORKDIR /workspace
+
+RUN npm install --global pnpm@12.27.0
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.json tsconfig.base.json ./
+COPY packages/config/package.json packages/config/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/testing/package.json packages/testing/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY apps/api/package.json apps/api/package.json
+COPY apps/worker/package.json apps/worker/package.json
+
+RUN pnpm install --frozen-lockfile
+
+COPY packages/config packages/config
+COPY packages/shared packages/shared
+COPY apps/worker apps/worker
+
+RUN pnpm --filter @formpilot/worker build
+RUN pnpm --filter @formpilot/worker deploy --prod /app
+
+FROM node:26.13.0-bookworm-slim AS runtime
+ENV NODE_ENV=production
+# Per-instance identity is supplied by the orchestrator, never baked in.
+ENV VAULT_HEALTH_HOST=0.0.0.0
+ENV VAULT_HEALTH_PORT=3004
+ENV VAULT_SCAN_TEMP_DIR=/tmp/vault-scan
+WORKDIR /app
+
+# ClamAV signatures must be provided by a mounted volume or a freshclam init
+# container. This worker only scans; a missing/stale database makes clamscan
+# fail, which the queue records as a retryable error (fail closed).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates clamav clamav-freshclam \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /tmp/vault-scan /var/lib/clamav \
+  && chown -R node:node /tmp/vault-scan /var/lib/clamav
+
+COPY --from=build /app /app
+
+USER node
+EXPOSE 3004
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD node -e "const port = process.env.VAULT_HEALTH_PORT || 3004; fetch('http://127.0.0.1:' + port + '/ready').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "dist/vault/main.js"]

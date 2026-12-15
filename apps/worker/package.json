@@ -12,9 +12,11 @@
     "start:ai": "node dist/ai/main.js",
     "start:browser": "node dist/browser/main.js",
     "start:deletion": "node dist/deletion/main.js",
+    "start:vault": "node dist/vault/main.js",
     "dev:ai": "pnpm build && node --watch dist/ai/main.js",
     "dev:browser": "pnpm build && node --watch dist/browser/main.js",
-    "dev:deletion": "pnpm build && node --watch dist/deletion/main.js"
+    "dev:deletion": "pnpm build && node --watch dist/deletion/main.js",
+    "dev:vault": "pnpm build && node --watch dist/vault/main.js"
   },
   "dependencies": {
     "jose": "6.3.1"

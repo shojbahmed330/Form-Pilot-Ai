@@ -31,6 +31,14 @@ describe("production boundary", () => {
     expect(read("./browser/main.ts")).toContain('mode: "health-only"');
   });
 
+  it("runs the vault scanner through the parsed environment and runtime", () => {
+    const main = read("./vault/main.ts");
+
+    expect(main).toContain("parseVaultWorkerEnv");
+    expect(main).toContain("createVaultScanRuntime");
+    expect(main).not.toContain("../testing/");
+  });
+
   it("does not import test-only context helpers from runtime source", () => {
     expect(read("./runtime/start-worker.ts")).not.toContain("../testing/");
     expect(read("./runtime/job-token.ts")).not.toContain("../testing/");

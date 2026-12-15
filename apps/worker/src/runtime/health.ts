@@ -5,7 +5,7 @@ import type { WorkerPool } from "@formpilot/shared/job-token";
 export type WorkerHealthState = {
   status: "starting" | "ready" | "stopping";
   workerId: string;
-  pool: WorkerPool;
+  pool: WorkerPool | "vault";
   activeJobs: number;
   startedAt: Date;
 };
