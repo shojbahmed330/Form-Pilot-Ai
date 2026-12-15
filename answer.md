@@ -5806,3 +5806,13 @@ Responsive check details:
 - **OD-07** Per-site ToS/legal status and submission evidence retention/redaction (U-23).
 - **OD-08** High-risk site approval policy (U-30).
 - Prerequisites: Document Vault schema/storage/ClamAV pipeline (D-08–D-11/U-19R + legal review), browser runtime/tooling approval (Playwright/general browser worker), production queue backend, email/notification provider (U-27/U-13), and owner pre-launch credential rotation for live auth.
+
+## 4. Validation & Git
+
+- `pnpm format:check`: pass.
+- `pnpm check:links`: pass — 69 Markdown files, 0 broken links.
+- `git diff --check`: pass.
+- Commit: `f3d05a5873637fdfcff243c27baa6097fc591b72` — `docs: add AI application autopilot architecture`.
+- Pushed to `origin/main` (`e9e1079..f3d05a5 main -> main`); verified remote `refs/heads/main` = `f3d05a5873637fdfcff243c27baa6097fc591b72`.
+- A follow-up documentation correction recording this push was committed and pushed; final remote HEAD was re-verified.
+- No code, tests, migrations, Supabase configuration/database/Auth/remote data, credentials, or `.env.local` were changed in this architecture update; `.serena/` remains untracked local tooling.
