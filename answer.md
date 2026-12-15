@@ -5887,3 +5887,21 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Step 1 remaining: ClamAV scanner/promotion worker, signed download API/route, staff consented upload RPC/API, full deletion lifecycle verification for vault objects, `/portal/documents` real upload UI, hosted migration apply + hosted rollback RLS test for the new vault migration.
 - Steps 2–9 not started (requirements/gap + QR flow, AI provider/extraction/mapping, site discovery/registry, orchestrator/operator console, browser worker/handoff/credentials, auto-submit policy/evidence, remaining polish, QA/deployment/pre-launch).
 - No real AI provider/external site credential/ToS/legal approval available; those remain owner/legal actions and cannot be fabricated.
+
+---
+
+# Autonomous Roadmap Execution Progress — Step 1B (2026-12-15)
+
+**Scope:** Local API layer only; no hosted/production DB or secrets touched.
+
+## Completed
+
+- Added `POST /v1/documents/:documentId/signed-url` to `apps/api/src/app.ts` with injected `documentAccess` repository/signed-URL issuer dependencies; unauthenticated/wrong-customer/pending-deletion/missing-grant/tenant-mismatch checks flow through existing deletion-aware `issueSignedDocumentUrl`; returns `dependency_unavailable` (503) when unconfigured; schema validates TTL 30–3600.
+- Extended `apps/api/src/documents/access.ts` with `DocumentAccessRecord.scanStatus` and denied non-clean scan states (`pending`/`suspicious`/`malicious`/`error`) before issuing any signed URL.
+- Added `apps/api/src/app.documents.test.ts` covering owning customer success, unauthenticated 401, cross-customer 403, non-clean scan 403, invalid expiry 400, unconfigured service 503.
+- Verified: targeted API tests 28 passed / 3 files; `pnpm --filter @formpilot/api typecheck` pass.
+
+## Remaining for Step 1
+
+- ClamAV scanner/promotion worker; DB-backed `DocumentAccessRepository`/`SignedUrlIssuer` wiring to Supabase (server-only); staff consented upload RPC/API; deletion-lifecycle full verification; `/portal/documents` upload UI; hosted migration apply + hosted rollback RLS for `20261215250000`.
+- Steps 2–9 remain pending/blocked by scope, decisions, and external/legal/provider actions.

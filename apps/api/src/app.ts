@@ -1,5 +1,10 @@
 import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
 import { noSessionResolver, type SessionResolver } from "./auth/session.js";
+import {
+  issueSignedDocumentUrl,
+  type DocumentAccessRepository,
+  type SignedUrlIssuer,
+} from "./documents/access.js";
 import { ApiError, toErrorResponse } from "./http/errors.js";
 import {
   buildHealthResponse,
@@ -9,11 +14,18 @@ import {
 import { resolveRequestId } from "./http/request-id.js";
 import { createLoggerOptions } from "./observability/logger.js";
 
+export type DocumentAccessDependencies = {
+  repository: DocumentAccessRepository;
+  issuer: SignedUrlIssuer;
+  now?: Date | (() => Date);
+};
+
 export type AppDependencies = {
   sessionResolver?: SessionResolver;
   readinessChecks?: () => Promise<ReadinessChecks>;
   logger?: NonNullable<FastifyServerOptions["logger"]>;
   now?: () => Date;
+  documentAccess?: DocumentAccessDependencies;
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -74,6 +86,65 @@ export function buildApp(deps: AppDependencies = {}) {
       reply.status(503).send(response);
     }
   });
+
+  app.post(
+    "/v1/documents/:documentId/signed-url",
+    {
+      schema: {
+        params: {
+          type: "object",
+          required: ["documentId"],
+          properties: {
+            documentId: { type: "string", minLength: 1 },
+          },
+        },
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            expiresInSeconds: { type: "integer", minimum: 30, maximum: 3600 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      if (deps.documentAccess === undefined) {
+        throw new ApiError("dependency_unavailable", "Document access service is not configured.");
+      }
+
+      const principal = await app.services.sessionResolver({
+        headers: { authorization: request.headers.authorization },
+      });
+      const params = request.params as { documentId: string };
+      const body = (request.body ?? {}) as { expiresInSeconds?: number };
+
+      if (body.expiresInSeconds !== undefined && !Number.isInteger(body.expiresInSeconds)) {
+        throw new ApiError("validation_error", "Signed URL lifetime must be an integer.");
+      }
+
+      const now =
+        typeof deps.documentAccess.now === "function"
+          ? deps.documentAccess.now()
+          : deps.documentAccess.now;
+
+      const result = await issueSignedDocumentUrl(
+        principal,
+        {
+          documentId: params.documentId,
+          ...(body.expiresInSeconds === undefined
+            ? {}
+            : { expiresInSeconds: body.expiresInSeconds }),
+        },
+        {
+          repository: deps.documentAccess.repository,
+          issuer: deps.documentAccess.issuer,
+          ...(now === undefined ? {} : { now }),
+        },
+      );
+
+      reply.send(result);
+    },
+  );
 
   return app;
 }

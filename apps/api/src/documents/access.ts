@@ -9,6 +9,7 @@ export const SIGNED_URL_MIN_TTL_SECONDS = 30;
 export const SIGNED_URL_MAX_TTL_SECONDS = 3_600;
 
 export type DocumentStatus = "active" | "expired" | "superseded" | "revoked" | "purged";
+export type DocumentScanStatus = "pending" | "clean" | "suspicious" | "malicious" | "error";
 
 export type DocumentAccessRecord = {
   documentId: string;
@@ -16,6 +17,7 @@ export type DocumentAccessRecord = {
   tenantId: string;
   shopId: string;
   status: DocumentStatus;
+  scanStatus?: DocumentScanStatus;
   bucket: string;
   objectPath: string;
 };
@@ -75,6 +77,10 @@ export async function authorizeDocumentAccess(
 
   if (document.status !== "active") {
     throw new ApiError("forbidden", "Document is not available.");
+  }
+
+  if (document.scanStatus !== undefined && document.scanStatus !== "clean") {
+    throw new ApiError("forbidden", "Document is not available until scanning is clean.");
   }
 
   if (await repository.isDeletionPending(document.customerId)) {
