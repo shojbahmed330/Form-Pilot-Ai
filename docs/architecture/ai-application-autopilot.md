@@ -1,6 +1,6 @@
 # FormPilot AI — AI Application Autopilot Architecture
 
-**Status:** Owner-approved product direction (2026-12-15). This document is the authoritative architecture target. It supersedes conflicting manual workflow assumptions in earlier Phase 0 documents. It describes intended design; the autopilot modules are **not implemented yet**.
+**Status:** Owner-approved product direction (2026-12-15). This document is the authoritative architecture target. It supersedes conflicting manual workflow assumptions in earlier Phase 0 documents. Step 3 local-safe contracts, consent/AI audit schema+RPCs, and AI worker extraction/mapping runtime with a disabled-by-default provider are implemented; the full autopilot/orchestrator/browser/live provider remain unimplemented.
 
 **Related:**
 
@@ -250,9 +250,11 @@ Summary:
 
 ## 14. Implementation state and next phases
 
-**Not implemented yet:** autopilot orchestrator, site discovery agent, requirement extraction, QR document requests, AI extraction/mapping, browser worker, credential/session broker, submission attempts/evidence, site integration registry.
+**Implemented locally (Step 3, local-safe):** shared AI/consent contracts, versioned consent policies/records with grant/revoke/check/assisted-capture RPCs and RLS, append-only `ai_runs` metadata audit, provider-neutral AI adapter boundary (external provider disabled by default), two-checkpoint consent gate, extraction/mapping processor with untrusted-content framing/schema validation/normalization/provenance/needs-input flags, hashed audit submissions, and AI worker queue/lease/job-token/authenticated-context loop + health runtime with redacted logs. Production API-mediated ports/context issuance, real provider, hosted apply and UI remain pending.
 
-**Existing foundations reusable:** Customer Portal auth/profile/settings/access/applications/activity/notifications; Staff workspace roles/invitations/assignments; immutable application snapshots; request/notification/audit tables; 21 hosted migrations; RLS test patterns.
+**Not implemented yet:** autopilot orchestrator, site discovery agent, requirement extraction (site pages), browser worker, credential/session broker, submission attempts/evidence, site integration registry, production notification/resume wiring.
+
+**Existing foundations reusable:** Customer Portal auth/profile/settings/access/applications/activity/notifications; Staff workspace roles/invitations/assignments; immutable application snapshots; request/notification/audit tables; 21 hosted migrations; RLS test patterns; Step 1 vault/scan and Step 2 requirements/gap/document-request flows; Step 3 local AI/consent contracts and worker runtime.
 
 Recommended implementation order after owner decisions:
 

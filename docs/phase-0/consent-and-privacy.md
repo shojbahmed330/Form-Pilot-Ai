@@ -4,7 +4,7 @@
 **Version:** 1.1
 **Last updated:** 2026-12-15
 **Related:** ADR-012, `human-approval-workflow.md`, `../architecture/ai-application-autopilot.md`, `document-lifecycle.md`
-**Implementation state:** Not implemented for autopilot; existing profile/settings/access basics only.
+**Implementation state:** Local-safe schema/RPCs/shared contracts/worker consent gate implemented in Step 3 (local only); hosted apply, production API/UI, legal text and full production enforcement remain pending.
 
 ---
 
@@ -242,6 +242,13 @@ Every consent grant, revocation, expiry, denial, re-consent, assisted capture, a
 - Cross-border transfer mechanism.
 - Whether analytics can use aggregate data without consent.
 
-## 15. No implementation claim
+## 15. Local implementation state (updated 2026-12-16)
 
-No consent UI, policy version, RPC, audit event, or revocation mechanism exists. This is a design specification only.
+Local-only Step 3 work implements the consent foundation described in this document:
+
+- Versioned immutable `consent_policies` and purpose-specific `consents` tables with customer/tenant RLS, portal/assisted capture evidence constraints, status lifecycle guards, `consent_epoch`, and append-only `organization_audit_events` entries.
+- Customer-session grant/revoke RPCs bound to `auth.uid()`/`app.current_customer_id()`; service-role assisted capture requires active authorized staff and same-customer evidence; `consent_check` enforces active policy version/purpose/expiry/revocation; staff cannot directly write consent tables or forge portal grants.
+- Shared contracts and the AI worker consent gate check `ai_extraction` and `ai_form_filling` separately at job start and immediately before provider invocation; no external AI provider is enabled by default.
+- Append-only `ai_runs` metadata records provider/model/prompt version/outcome/hashes/references only; worker audit submissions never include raw document text or PII.
+
+Not implemented yet: legal policy text/DPA/jurisdiction approvals (U-02/U-08/U-31/U-33), customer consent portal UI, hosted migration apply/RLS verification, production API-mediated consent/audit/context/queue ports, actual external AI provider adapter, orchestrator job cancellation on revocation, `service_agreements` recording flow, guardian capture process, and production revocation notification delivery. This section is an implementation status note, not a legal conclusion.

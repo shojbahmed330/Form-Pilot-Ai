@@ -26,9 +26,25 @@ describe("production boundary", () => {
     expect(tsconfig).toContain('"src/testing/**"');
   });
 
-  it("keeps both entrypoints in health-only mode", () => {
-    expect(read("./ai/main.ts")).toContain('mode: "health-only"');
+  it("keeps the browser entrypoint health-only and wires the AI worker runtime", () => {
+    const aiMain = read("./ai/main.ts");
+
+    expect(aiMain).toContain("createAiWorkerConfig");
+    expect(aiMain).toContain("createAiWorkerRuntime");
+    expect(aiMain).not.toContain('mode: "health-only"');
+    expect(aiMain).not.toContain("../testing/");
     expect(read("./browser/main.ts")).toContain('mode: "health-only"');
+  });
+
+  it("keeps AI production defaults fail-closed and provider-disabled", () => {
+    const bootstrap = read("./ai/bootstrap.ts");
+    const provider = read("./ai/provider.ts");
+
+    expect(bootstrap).toContain("createDisabledAiProviderAdapter");
+    expect(bootstrap).toContain("createUnavailableJobQueue");
+    expect(bootstrap).not.toContain("../testing/");
+    expect(provider).toContain("enabled: false");
+    expect(provider).not.toContain("fetch(");
   });
 
   it("runs the vault scanner through the parsed environment and runtime", () => {

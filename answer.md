@@ -6048,3 +6048,39 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
   - Production orchestrator resume sink adapter (service emits the ready signal; orchestrator is Step 5) and operator requirements/gap UI.
   - Live browser Supabase auth flow and live API session resolver (`server.ts` still uses `noSessionResolver`).
   - Real ClamAV container/image execution remains unverified (Step 1 note).
+
+---
+
+# Autonomous Roadmap Execution Progress - Step 3 AI Provider Adapter, Extraction & Mapping (2026-12-16)
+
+**Scope:** Local-only shared contracts, migrations/RPCs, worker runtime modules, tests, and local SQL verification; hosted Supabase untouched; no real AI provider calls or credentials.
+
+- Added shared AI/consent contracts in `packages/shared/src/ai.ts` (exported from `packages/shared/src/index.ts`, 15 tests; full shared 83 pass):
+  - Consent purposes (`document_storage`, `ai_extraction`, `ai_form_filling`, `external_submission`, `credential_handoff`, `analytics`, `marketing`), policy validation (immutable text hash), consent record constraints (portal customer proof; assisted/guardian evidence + signature), evaluation treating revoked/expired/policy-mismatched consent as absent, and separate AI operation purpose mapping (`extract_documents` -> `ai_extraction`, `suggest_requirements`/`map_fields` -> `ai_form_filling`).
+  - Provider-neutral AI provider config validation (explicit budgets/timeouts) and request/response shapes; prompt-injection-safe framing (`AI_SYSTEM_SAFETY_INSTRUCTIONS`, untrusted content blocks, delimiter neutralization); extraction/requirement-suggestion/field-mapping validation with provenance/source-locator/confidence rules, low-confidence/unsourced/missing-confidence needs-input flags, conservative date/phone/name/address/email/number/checkbox normalization and ambiguity detection, redacted AI audit metadata validation (refs/hashes only; rejects raw text/PII fields), and `redactPiiText`.
+- Added local-only migrations and rollback SQL test:
+  - `20261215350000_consent_ai_audit_schema.sql`: immutable versioned `consent_policies`, purpose-specific revocable `consents` with composite policy-purpose/evidence FKs, portal/assisted capture constraints, one-active-grant-per-purpose partial unique index, `customer_identities.consent_epoch`, lifecycle guards, audit triggers into append-only `organization_audit_events`, append-only `ai_runs` metadata (allowed input-ref keys only, 64-hex hashes, succeeded-requires-output hash, consent required at insert trigger), and RLS (customer own consents/policies; staff owner/admin/assignment + active `documents.read` grant; `ai_runs` owner/admin only; direct authenticated writes denied).
+  - `20261215360000_consent_ai_service_rpcs.sql`: customer-session `customer_consent_grant` / `customer_consent_revoke` bound to `auth.uid()`/`app.current_customer_id()` with tenant-relationship checks, advisory locking, policy-active checks, idempotent grant/revoke, and fresh-expiry handling; service-role `consent_record_assisted` requiring authorized staff + same-customer evidence + signature hash; `consent_check` enforcing active tenant/customer/consent/policy version/text hash; `ai_run_record` validating tenant/customer/application/consent/purpose, cleaned document-version authorization, requirement/profile refs, payload/hash rules, and returning audit metadata.
+  - `supabase/tests/consent_ai_controls.sql`: rollback test covering policy constraints/immutability, portal grant/idempotency/policy-active rejection, cross-tenant/customer isolation, staff cannot forge consent, consent evaluation (active/missing/policy mismatch/revoked/expired), AI run audit validation/immutability/direct raw-key rejection, RLS for customer/owner/operator/other tenant, role privileges, audit metadata/no raw PII, assisted capture authorization/evidence checks, and revocation blocking AI runs. Local SQL suite **24/24 pass**.
+- Replaced health-only `apps/worker/src/ai/main.ts` with a real AI worker runtime:
+  - `provider.ts`: provider-neutral adapter boundary; `createDisabledAiProviderAdapter` enabled=false by default; budget/latency/response validation; bounded timeout/abort wrapper; no API keys or external fetch in production code.
+  - `consent-gate.ts`: fail-closed consent port gate; malformed/denied consent blocks processing; purpose mapping.
+  - `processor.ts` + `prompting.ts` + `audit.ts`: two-checkpoint consent enforcement (job start and immediately before provider call), authorized document loading via API-mediated port, untrusted-content-framed extraction/mapping prompts, schema validation + authorized-source validation, needs-input/provenance/normalization results, hashed input/output audit metadata via API-mediated audit port, provider error redaction (never logs provider raw message or PII), provider/job timeout handling, disabled-provider fail-closed behavior.
+  - `ports.ts`: API-mediated ports for consent, authorized document/mapping inputs, audit, queue/lease, and job-token verification (worker has no service-role/DB/provider credentials).
+  - `job-loop.ts`: claims jobs, loads authenticated context boundary, binds untrusted claims to authenticated context, verifies job tokens (claims must match context), enforces bounded job timeout/abort, routes non-retryable failures to `fail`, retryable failures to capped exponential `retry`, fails at max attempts, and logs only redacted stable codes/IDs (no PII/content).
+  - `runtime.ts`, `bootstrap.ts`, `main.ts`: readiness-gated polling runtime with health server, graceful stop, config derived from strict worker env, production defaults fail-closed (queue returns no jobs; provider disabled; API ports unavailable), no testing imports; browser worker remains health-only.
+  - `apps/worker/src/testing/mock-ai-provider.ts`: test-only deterministic mock provider fixture (excluded from production dist).
+- Updated `apps/worker/src/production-boundary.test.ts` for the AI runtime entrypoint and fail-closed production defaults; dist scan confirms no testing modules, in-memory queue, verifier bypass, or `allowTestProviders` in production dist; browser entrypoint remains health-only.
+- Verification actually run locally:
+  - shared **83 tests pass** (9 files), shared typecheck/build pass.
+  - API **170 tests pass** (20 files), API typecheck pass.
+  - worker **346 passed / 7 skipped** (44 files), worker typecheck/build pass, production-boundary/dist scan pass.
+  - web **231 tests pass** (35 files), web typecheck pass.
+  - local SQL **24/24 rollback suites pass** on local Supabase stack (including `consent_ai_controls.sql`).
+  - workspace `pnpm lint`, `pnpm format:check`, `pnpm check:links`, and `git diff --check` pass.
+- Not run / remaining externally blocked:
+  - Hosted apply/RLS verification for Step 3 migrations (owner must approve exact target/migration); no hosted Supabase touched.
+  - Real AI provider/model/region/retention/DPA (U-02/OD-06) and real provider adapter/credentials; no external provider calls or keys configured.
+  - Production API-mediated ports: authenticated-context issuance, durable queue/revocation/replay providers, live consent/audit/source HTTP adapters; production AI runtime therefore starts fail-closed (health ready, no jobs claimed) until those adapters are approved/implemented.
+  - Customer consent portal UI, legal policy text/version seeding, actual `service_agreements` flow, guardian process, orchestrator job cancellation on revocation, and notification delivery.
+  - Live browser Supabase auth/session resolver and real ClamAV container remain as previously noted.
