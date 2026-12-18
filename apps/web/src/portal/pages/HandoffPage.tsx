@@ -5,7 +5,12 @@ import { Button } from "../components/Button";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
 import { PortalDataError } from "../api";
-import { loadCustomerHandoff, type CustomerHandoffView } from "../handoff-api";
+import {
+  completeRemoteHandoff,
+  isValidRemoteHandoffToken,
+  loadCustomerHandoff,
+  type CustomerHandoffView,
+} from "../handoff-api";
 import { formatPortalDate } from "../validation";
 
 const HANDOFF_LABELS: Record<string, string> = {
@@ -21,10 +26,19 @@ const HANDOFF_LABELS: Record<string, string> = {
   manual_fallback: "Manual-assisted step",
 };
 
+function readRemoteToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const token = new URLSearchParams(window.location.search).get("token");
+  return isValidRemoteHandoffToken(token) ? token : null;
+}
+
 export function HandoffPage({ handoffId }: { handoffId: string }) {
   const [handoff, setHandoff] = useState<CustomerHandoffView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [completing, setCompleting] = useState(false);
+  const [remoteNotice, setRemoteNotice] = useState<string | null>(null);
+  const remoteToken = readRemoteToken();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,7 +85,29 @@ export function HandoffPage({ handoffId }: { handoffId: string }) {
     return null;
   }
 
+  const completeRemote = async () => {
+    if (remoteToken === null || completing) return;
+    setCompleting(true);
+    setRemoteNotice(null);
+    setError(null);
+
+    try {
+      await completeRemoteHandoff(handoffId, remoteToken);
+      setRemoteNotice("The remote handoff step was recorded. Automation can continue safely.");
+      await load();
+    } catch (completeError) {
+      setRemoteNotice(
+        completeError instanceof PortalDataError
+          ? completeError.message
+          : "We couldn't complete this remote handoff. Please try again.",
+      );
+    } finally {
+      setCompleting(false);
+    }
+  };
+
   const isActive = handoff.status === "pending" || handoff.status === "in_progress";
+  const canCompleteRemote = remoteToken !== null && handoff.mode === "remote_handoff" && isActive;
   const isCompleted = handoff.status === "completed";
   const isCancelled = handoff.status === "cancelled";
   const isExpired = handoff.status === "expired";
@@ -141,7 +177,38 @@ export function HandoffPage({ handoffId }: { handoffId: string }) {
           )}
         </div>
 
+        {remoteNotice === null ? null : (
+          <div className="mt-4">
+            <Alert
+              variant={canCompleteRemote ? "error" : "info"}
+              title={canCompleteRemote ? "Remote handoff not completed" : "Remote handoff"}
+            >
+              {remoteNotice}
+            </Alert>
+          </div>
+        )}
+
+        {canCompleteRemote ? (
+          <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs leading-5 text-blue-900">
+            A secure remote handoff link is active for this session. Complete the protected step
+            privately on the site first, then confirm here. Never share passwords or one-time codes
+            in chat; FormPilot does not store them.
+          </div>
+        ) : null}
+
         <div className="mt-4 flex flex-wrap gap-2">
+          {canCompleteRemote ? (
+            <Button
+              type="button"
+              variant="portal"
+              disabled={completing}
+              onClick={() => {
+                void completeRemote();
+              }}
+            >
+              {completing ? "Completing…" : "Complete remote handoff"}
+            </Button>
+          ) : null}
           <Button type="button" variant="portal" onClick={() => void load()}>
             Refresh status
           </Button>

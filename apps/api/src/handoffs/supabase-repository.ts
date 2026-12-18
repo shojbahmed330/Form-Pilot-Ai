@@ -98,6 +98,12 @@ function mapSqlError(message: string): HandoffError {
   if (message.includes("human_handoff_expired")) {
     return new HandoffError("conflict", "Handoff has expired.");
   }
+  if (message.includes("human_handoff_token_expired")) {
+    return new HandoffError("conflict", "Remote handoff token has expired.");
+  }
+  if (message.includes("human_handoff_token_invalid")) {
+    return new HandoffError("conflict", "Remote handoff token is invalid.");
+  }
   if (
     message.includes("human_handoff_completion_invalid") ||
     message.includes("human_handoff_type_invalid") ||
@@ -105,6 +111,7 @@ function mapSqlError(message: string): HandoffError {
     message.includes("human_handoff_reason_invalid") ||
     message.includes("human_handoff_instructions_invalid") ||
     message.includes("human_handoff_expiry_invalid") ||
+    message.includes("human_handoff_token_expiry_invalid") ||
     message.includes("human_handoff_job_invalid")
   ) {
     return new HandoffError("invalid_input", "Handoff request is invalid.");
@@ -195,6 +202,47 @@ export class SupabaseHandoffRepository implements HandoffRepository {
     }
 
     return result.expired;
+  }
+
+  async issueRemoteToken(input: {
+    handoffId: string;
+    tokenHash: string;
+    expiresAt: string;
+  }): Promise<{ tokenId: string; expiresAt: string }> {
+    const result = await this.rpc<{ token_id?: unknown; expires_at?: unknown }>(
+      "/rest/v1/rpc/human_handoff_issue_remote_token",
+      {
+        p_handoff_id: input.handoffId,
+        p_token_hash: input.tokenHash,
+        p_expires_at: input.expiresAt,
+      },
+    );
+
+    if (typeof result.token_id !== "string" || typeof result.expires_at !== "string") {
+      throw new HandoffError(
+        "dependency_unavailable",
+        "Remote handoff token response was invalid.",
+      );
+    }
+
+    return { tokenId: result.token_id, expiresAt: result.expires_at };
+  }
+
+  async redeemRemoteToken(input: {
+    handoffId: string;
+    customerId: string;
+    tokenHash: string;
+    customerUserId: string;
+    evidenceHash: string | null;
+  }): Promise<StaffHandoffView> {
+    const row = await this.rpc<HandoffRow>("/rest/v1/rpc/human_handoff_redeem_remote_token", {
+      p_handoff_id: input.handoffId,
+      p_customer_id: input.customerId,
+      p_token_hash: input.tokenHash,
+      p_customer_user_id: input.customerUserId,
+      p_evidence_hash: input.evidenceHash,
+    });
+    return mapRow(row);
   }
 
   private async rpc<T>(path: string, body: Record<string, unknown>): Promise<T> {

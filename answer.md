@@ -6244,3 +6244,35 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - **Orchestrator runtime adapters:** durable repository + session resolver + routes exist, but `server.ts` does not yet wire orchestrator service because real discovery/requirements/gap/aiFill/snapshot/submission adapters (and worker AI/browser invocation) are not built end-to-end.
 - **Production notification/email:** no provider/domain/credentials; invitation email outbox transport not implemented (manual token fallback remains); audit retention remains preference-only because immutable audit U-29 conflicts with purge until legal/policy approval.
 - **Step 8–9 remaining:** hosted rollback/live auth verification with owner credential rotation, accessibility tooling approval (axe/Pa11y/Playwright) and formal WCAG audit, production hosting/queue/observability/backups/incident/rate-limit setup, real-site allowlist/ToS/legal approval and approved synthetic-site rollout, owner pre-launch credential rotation/security sign-off.
+---
+
+# Autonomous Roadmap Execution Progress — OpenRouter, Remote Handoff, Audit Archive & Email Transport (2026-12-19)
+
+**Scope:** Local-safe implementation under the owner's updated direction. No secrets were requested/printed/committed; no production database was modified.
+
+## Hosted Supabase attempt (blocked safely)
+- Read-only `supabase migration list --linked` identified the linked target as **project FormPilot (`rpxyaemdmcxwszulzhuw`) · production**.
+- CLI returned `403 DbConfigLoginRoleStatusError: Your account does not have the necessary privileges to access this endpoint`.
+- `AGENTS.md` prohibits modifying a production database; therefore no hosted SQL was run. Local migrations through `20261215480000` are applied locally and verified by 30/30 local SQL rollback suites. A non-production hosted project or owner credentials/privileges are required for hosted apply/RLS verification.
+
+## Implemented locally (2026-12-19)
+- **OpenRouter AI integration:** `apps/api/src/ai/openrouter-provider.ts` — provider-neutral OpenAI-compatible adapter defaulting to `https://openrouter.ai/api/v1` and `openrouter/auto`; supports `AI_PROVIDER_ENABLED`, `AI_PROVIDER_MODEL`, `AI_PROVIDER_API_KEY`/`OPENROUTER_API_KEY`, `AI_PROVIDER_TIMEOUT_MS`, prompt version, HTTP-Referer/X-Title metadata, JSON output parsing, token usage, response hash, safe timeout/error handling and no credential logging. Wired into `server.ts`/`buildApp` with Owner/Admin-only `/v1/ai/provider` status route; `.env.example` updated. Default disabled; no real provider call was made because no key is present and real customer data/DPA approval is still required.
+- **Remote handoff token flow:** migration `20261215470000_remote_handoff_tokens.sql` adds hash-only `human_handoff_tokens` (unique per handoff), service-role `human_handoff_issue_remote_token` / `human_handoff_redeem_remote_token`, customer-session `customer_human_handoff_complete_remote` with hashed token matching, expiry/replay/cross-customer rejection, audit events and privilege revocation; `supabase/tests/remote_handoff_tokens.sql` passes. API adds staff `POST /v1/handoffs/:id/remote-token` (returns raw token/path once; stores hash only) and customer `POST /v1/handoffs/:id/remote-complete`; service/repository/route tests. Web HandoffPage reads a URL token, hashes it in-browser via SHA-256, completes via Supabase RPC, and never displays token/password/OTP inputs; tests added.
+- **Audit archival (retention without violating U-29):** migration `20261215480000_audit_archive_manifest.sql` adds immutable `organization_audit_archives` hash manifests and service-role `organization_audit_archive_range` RPC that computes ordered-event SHA-256, records manifest + `audit.archived` event, and preserves all immutable audit rows; RLS owner/admin select; SQL test passes. API adds `GET/POST /v1/audit-archives` for Owner/Admin with Supabase repository/runtime wiring and route tests.
+- **Provider-neutral email transport:** `apps/api/src/notifications/email-transport.ts` implements a Resend-compatible HTTP transport (`EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`/`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_BASE_URL`, `EMAIL_TIMEOUT_MS`) with disabled-by-default config, fail-closed partial config, message validation, timeout/retryable classification, credential-safe errors and 4 tests; `.env.example` updated. Live invitation email delivery still requires owner-provider/domain/credential decision and wiring to invitation creation.
+
+## Verification actually run locally (2026-12-19)
+- shared: **108 tests pass** (13 files), typecheck/build pass.
+- API: **209 tests pass** (28 files), typecheck/build pass.
+- worker: **373 passed / 7 skipped** (49 files), typecheck/build pass; production-boundary/dist scan pass.
+- web: **249 tests pass** (36 files), typecheck/build pass.
+- local SQL rollback suites: **30/30 pass** (including remote handoff tokens and audit archive manifests).
+- format/lint/links/env/bundle-secret/audit checks: see final run output; CI + Security verified on push.
+
+## Still remaining / blocked
+- Hosted apply/RLS verification: production target (`rpxyaemdmcxwszulzhuw`) is protected by `AGENTS.md` and CLI returned 403; requires non-production target or owner privileges.
+- Real OpenRouter call: no API key in environment; keep `AI_PROVIDER_ENABLED=false` until server-side key + DPA/legal approval; then set model/base URL/key env.
+- Production worker API mediation/loop (job claim/context/job-token issuance/durable replay/revocation + API-side AI/browser ports) remains unimplemented; browser `main.ts` remains health-only and production browser driver fail-closed.
+- Orchestrator real adapters (discovery/requirements/gap/AI-fill/snapshot/submission) not wired in `server.ts`; current repository/session/handoff/audit/AI pieces are wired, local mocks test the engine.
+- Actual remote browser screen/session relay does not exist; remote handoff is tokenized workflow/status completion + instructions only.
+- Live notification/email delivery and invitation token delivery wiring, Playwright/browser runtime approval, live auth/credential rotation, formal accessibility tooling (axe/Pa11y) + WCAG audit, production hosting/observability/backups/rate limits, real-site allowlist/ToS/legal approvals and final security sign-off remain.

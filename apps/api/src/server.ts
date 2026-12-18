@@ -1,4 +1,6 @@
 import { buildApp } from "./app.js";
+import { loadOpenRouterProvider } from "./ai/openrouter-provider.js";
+import { loadAuditArchiveDependencies } from "./audit/runtime.js";
 import { loadSupabaseSessionResolver } from "./auth/supabase-session-resolver.js";
 import { loadApiEnv } from "./config/env.js";
 import { loadDocumentRequestDependencies } from "./document-requests/runtime.js";
@@ -11,12 +13,16 @@ const sessionResolver = loadSupabaseSessionResolver(process.env);
 const documentAccess = loadDocumentAccessDependencies(process.env);
 const documentRequests = loadDocumentRequestDependencies(process.env);
 const handoffs = loadHandoffDependencies(process.env);
+const aiProvider = loadOpenRouterProvider(process.env);
+const auditArchives = loadAuditArchiveDependencies(process.env);
 const app = buildApp({
   logger: createLoggerOptions(env.logLevel),
   ...(sessionResolver === undefined ? {} : { sessionResolver }),
   ...(documentAccess === undefined ? {} : { documentAccess }),
   ...(documentRequests === undefined ? {} : { documentRequests }),
   ...(handoffs === undefined ? {} : { handoffs }),
+  ...(aiProvider === undefined ? {} : { aiProvider }),
+  ...(auditArchives === undefined ? {} : { auditArchives }),
 });
 
 async function shutdown(signal: NodeJS.Signals): Promise<void> {

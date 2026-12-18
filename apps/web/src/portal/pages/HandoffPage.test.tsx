@@ -5,6 +5,7 @@ import { HandoffPage } from "./HandoffPage";
 
 const apiMocks = vi.hoisted(() => ({
   loadCustomerHandoff: vi.fn(),
+  completeRemoteHandoff: vi.fn(),
 }));
 
 vi.mock("../handoff-api", async (importOriginal) => {
@@ -12,6 +13,7 @@ vi.mock("../handoff-api", async (importOriginal) => {
   return {
     ...actual,
     loadCustomerHandoff: apiMocks.loadCustomerHandoff,
+    completeRemoteHandoff: apiMocks.completeRemoteHandoff,
   };
 });
 
@@ -30,7 +32,9 @@ const pendingHandoff = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState({}, "", "/");
   apiMocks.loadCustomerHandoff.mockResolvedValue(pendingHandoff);
+  apiMocks.completeRemoteHandoff.mockResolvedValue(undefined);
 });
 
 describe("HandoffPage", () => {
@@ -72,6 +76,47 @@ describe("HandoffPage", () => {
     });
     render(<HandoffPage handoffId={handoffId} />);
     expect(await screen.findByText("Handoff expired")).toBeInTheDocument();
+  });
+
+  it("completes a remote handoff with a URL token without rendering secret inputs", async () => {
+    const remoteToken = "A".repeat(43);
+    window.history.replaceState({}, "", `/portal/handoffs/${handoffId}?token=${remoteToken}`);
+    apiMocks.loadCustomerHandoff
+      .mockResolvedValueOnce({
+        ...pendingHandoff,
+        mode: "remote_handoff",
+        handoffType: "login_required",
+      })
+      .mockResolvedValueOnce({
+        ...pendingHandoff,
+        mode: "remote_handoff",
+        handoffType: "login_required",
+        status: "completed",
+        completedAt: "2026-12-16T10:05:00.000Z",
+      });
+
+    render(<HandoffPage handoffId={handoffId} />);
+
+    expect(await screen.findByText("Remote handoff")).toBeInTheDocument();
+    expect(screen.getByText(/secure remote handoff link is active/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/password|one-time code|otp|token/i)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(remoteToken)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Complete remote handoff" }));
+    await waitFor(() => {
+      expect(apiMocks.completeRemoteHandoff).toHaveBeenCalledWith(handoffId, remoteToken);
+    });
+    expect(await screen.findByText("Step completed")).toBeInTheDocument();
+  });
+
+  it("does not show remote completion for assisted kiosk or invalid tokens", async () => {
+    window.history.replaceState({}, "", `/portal/handoffs/${handoffId}?token=bad`);
+    render(<HandoffPage handoffId={handoffId} />);
+
+    expect(await screen.findByRole("heading", { name: "Human handoff required" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Complete remote handoff" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a safe error for invalid or foreign handoff and retries", async () => {

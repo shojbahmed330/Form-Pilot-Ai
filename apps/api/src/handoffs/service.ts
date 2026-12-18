@@ -1,7 +1,9 @@
-import type {
-  HumanHandoffMode,
-  HumanHandoffStatus,
-  HumanHandoffType,
+import { createHash, randomBytes } from "node:crypto";
+import {
+  HUMAN_HANDOFF_MAX_TTL_SECONDS,
+  type HumanHandoffMode,
+  type HumanHandoffStatus,
+  type HumanHandoffType,
 } from "@formpilot/shared/browser-automation";
 import { isUuid } from "@formpilot/shared/ids";
 import { requireCustomer, requireStaff } from "../auth/guards.js";
@@ -62,10 +64,34 @@ export type HandoffRepository = {
   }): Promise<StaffHandoffView>;
   cancel(handoffId: string): Promise<StaffHandoffView>;
   expireDue(nowIso: string): Promise<number>;
+  issueRemoteToken(input: {
+    handoffId: string;
+    tokenHash: string;
+    expiresAt: string;
+  }): Promise<{ tokenId: string; expiresAt: string }>;
+  redeemRemoteToken(input: {
+    handoffId: string;
+    customerId: string;
+    tokenHash: string;
+    customerUserId: string;
+    evidenceHash: string | null;
+  }): Promise<StaffHandoffView>;
+};
+
+export type IssuedRemoteHandoffToken = {
+  handoffId: string;
+  token: string;
+  path: string;
+  expiresAt: string;
 };
 
 const UUID_OR_NULL = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EVIDENCE_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const REMOTE_HANDOFF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
 
 export class HandoffError extends Error {
   readonly code:
@@ -119,9 +145,11 @@ function normalizeEvidenceHash(value: unknown): string | null {
 
 export class HandoffService {
   private readonly repository: HandoffRepository;
+  private readonly now: () => Date;
 
-  constructor(options: { repository: HandoffRepository }) {
+  constructor(options: { repository: HandoffRepository; now?: () => Date }) {
     this.repository = options.repository;
+    this.now = options.now ?? (() => new Date());
   }
 
   async getForStaff(principal: Principal | null, handoffId: string): Promise<StaffHandoffView> {
@@ -182,6 +210,103 @@ export class HandoffService {
     try {
       const expired = await this.repository.expireDue(now);
       return { expired };
+    } catch (error) {
+      throw this.mapRepositoryError(error);
+    }
+  }
+
+  async issueRemoteTokenForStaff(
+    principal: Principal | null,
+    handoffId: string,
+    ttlSecondsInput?: unknown,
+  ): Promise<IssuedRemoteHandoffToken> {
+    const staff = requireStaff(principal);
+    const handoff = await this.requireHandoff(handoffId);
+    await this.assertStaffCanAccess(staff, handoff);
+
+    if (handoff.mode !== "remote_handoff") {
+      throw new ApiError("conflict", "Remote handoff tokens require a remote handoff session.");
+    }
+
+    if (handoff.status !== "pending" && handoff.status !== "in_progress") {
+      throw new ApiError("conflict", "Handoff is no longer active.");
+    }
+
+    const nowMs = this.now().getTime();
+    const handoffExpiresMs = Date.parse(handoff.expiresAt);
+
+    if (!Number.isFinite(handoffExpiresMs) || handoffExpiresMs <= nowMs) {
+      throw new ApiError("conflict", "Handoff has expired.");
+    }
+
+    const ttlSeconds = ttlSecondsInput ?? HUMAN_HANDOFF_MAX_TTL_SECONDS;
+
+    if (
+      typeof ttlSeconds !== "number" ||
+      !Number.isInteger(ttlSeconds) ||
+      ttlSeconds < 30 ||
+      ttlSeconds > HUMAN_HANDOFF_MAX_TTL_SECONDS
+    ) {
+      throw new ApiError(
+        "validation_error",
+        `Remote handoff token TTL must be an integer between 30 and ${HUMAN_HANDOFF_MAX_TTL_SECONDS} seconds.`,
+      );
+    }
+
+    const expiresMs = Math.min(nowMs + ttlSeconds * 1_000, handoffExpiresMs);
+    const expiresAt = new Date(expiresMs).toISOString();
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = sha256Hex(token);
+
+    try {
+      const issued = await this.repository.issueRemoteToken({
+        handoffId: handoff.handoffId,
+        tokenHash,
+        expiresAt,
+      });
+      return {
+        handoffId: handoff.handoffId,
+        token,
+        path: `/portal/handoffs/${handoff.handoffId}?token=${encodeURIComponent(token)}`,
+        expiresAt: issued.expiresAt,
+      };
+    } catch (error) {
+      throw this.mapRepositoryError(error);
+    }
+  }
+
+  async completeRemoteForCustomer(
+    principal: Principal | null,
+    handoffId: string,
+    input: { token?: unknown; evidenceHash?: unknown } = {},
+  ): Promise<CustomerHandoffView> {
+    const customer = requireCustomer(principal);
+    const handoff = await this.requireCustomerHandoff(customer.customerId, handoffId);
+
+    if (handoff.mode !== "remote_handoff") {
+      throw new ApiError("conflict", "This handoff is not a remote handoff.");
+    }
+
+    if (typeof input.token !== "string" || !REMOTE_HANDOFF_TOKEN_PATTERN.test(input.token)) {
+      throw new ApiError("validation_error", "Remote handoff token is invalid.");
+    }
+
+    const evidenceHash = normalizeEvidenceHash(input.evidenceHash);
+    const customerUserId = isUuid(customer.userId) ? customer.userId : null;
+
+    if (customerUserId === null) {
+      throw new ApiError("forbidden", "A valid customer user identity is required.");
+    }
+
+    try {
+      const completed = await this.repository.redeemRemoteToken({
+        handoffId: handoff.handoffId,
+        customerId: customer.customerId,
+        tokenHash: sha256Hex(input.token),
+        customerUserId,
+        evidenceHash,
+      });
+      return toCustomerView(completed);
     } catch (error) {
       throw this.mapRepositoryError(error);
     }

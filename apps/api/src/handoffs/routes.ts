@@ -83,6 +83,72 @@ export function registerHandoffRoutes(app: FastifyInstance, deps: HandoffRouteDe
   );
 
   app.post(
+    "/v1/handoffs/:handoffId/remote-token",
+    {
+      schema: {
+        params: handoffIdParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            ttlSeconds: { type: "integer", minimum: 30, maximum: 900 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = await resolvePrincipal(request);
+      const params = request.params as { handoffId: string };
+      const body = readBody(request);
+
+      if (principal?.type === "customer") {
+        throw new ApiError("forbidden", "Customers cannot issue remote handoff tokens.");
+      }
+
+      const token = await deps.service.issueRemoteTokenForStaff(
+        principal,
+        params.handoffId,
+        body.ttlSeconds,
+      );
+      reply.status(201).send(token);
+    },
+  );
+
+  app.post(
+    "/v1/handoffs/:handoffId/remote-complete",
+    {
+      schema: {
+        params: handoffIdParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["token"],
+          properties: {
+            token: { type: "string", minLength: 43, maxLength: 43 },
+            evidenceHash: { type: "string", maxLength: 128 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = await resolvePrincipal(request);
+      const params = request.params as { handoffId: string };
+      const body = readBody(request);
+
+      if (principal?.type !== "customer") {
+        throw new ApiError("forbidden", "Only the customer can complete a remote handoff.");
+      }
+
+      reply.send({
+        handoff: await deps.service.completeRemoteForCustomer(principal, params.handoffId, {
+          token: body.token,
+          evidenceHash: body.evidenceHash,
+        }),
+      });
+    },
+  );
+
+  app.post(
     "/v1/handoffs/:handoffId/cancel",
     { schema: { params: handoffIdParams } },
     async (request, reply) => {

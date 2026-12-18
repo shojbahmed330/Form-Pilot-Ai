@@ -1,4 +1,8 @@
 import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import type { OpenRouterProvider } from "./ai/openrouter-provider.js";
+import { registerAuditArchiveRoutes } from "./audit/routes.js";
+import type { AuditArchiveService } from "./audit/service.js";
+import { requireStaff } from "./auth/guards.js";
 import { noSessionResolver, type SessionResolver } from "./auth/session.js";
 import {
   issueSignedDocumentUrl,
@@ -34,6 +38,8 @@ export type AppDependencies = {
   documentRequests?: DocumentRequestService;
   orchestrator?: AutomationOrchestratorService;
   handoffs?: HandoffService;
+  aiProvider?: OpenRouterProvider;
+  auditArchives?: AuditArchiveService;
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -67,6 +73,34 @@ export function buildApp(deps: AppDependencies = {}) {
     registerHandoffRoutes(app, {
       service: deps.handoffs,
       sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.auditArchives !== undefined) {
+    registerAuditArchiveRoutes(app, {
+      service: deps.auditArchives,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.aiProvider !== undefined) {
+    app.get("/v1/ai/provider", async (request, reply) => {
+      const principal = await app.services.sessionResolver({
+        headers: { authorization: request.headers.authorization },
+      });
+      const staff = requireStaff(principal);
+
+      if (staff.role !== "owner" && staff.role !== "admin") {
+        throw new ApiError("forbidden", "Only Owners and Admins can inspect AI provider status.");
+      }
+
+      reply.send({
+        provider: deps.aiProvider!.config.provider,
+        model: deps.aiProvider!.config.model,
+        enabled: deps.aiProvider!.config.enabled,
+        timeoutMs: deps.aiProvider!.config.timeoutMs,
+        promptVersion: deps.aiProvider!.config.promptVersion,
+      });
     });
   }
 

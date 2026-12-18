@@ -55,6 +55,19 @@ function createRepository(overrides: Partial<HandoffRepository> = {}) {
     }),
     cancel: vi.fn<HandoffRepository["cancel"]>(async () => ({ ...record, status: "cancelled" })),
     expireDue: vi.fn(async () => 2),
+    issueRemoteToken: vi.fn<HandoffRepository["issueRemoteToken"]>(async (input) => ({
+      tokenId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      expiresAt: input.expiresAt,
+    })),
+    redeemRemoteToken: vi.fn<HandoffRepository["redeemRemoteToken"]>(async (input) => ({
+      ...record,
+      mode: "remote_handoff",
+      status: "completed",
+      completedAt: "2026-12-18T11:00:00.000Z",
+      completedByType: "customer",
+      completedByCustomerUserId: input.customerUserId,
+      evidenceHash: input.evidenceHash,
+    })),
     ...overrides,
   };
   return repository;
@@ -200,6 +213,83 @@ describe("handoff API routes", () => {
     });
     expect(foreignRead.statusCode).toBe(404);
     await foreignCustomer.app.close();
+  });
+
+  it("issues a hash-only remote handoff token to staff and completes it as the owning customer", async () => {
+    const remoteRepo = createRepository({
+      findById: vi.fn(async () => handoffRecord({ mode: "remote_handoff" })),
+    });
+    const staffApp = buildApp({
+      logger: false,
+      sessionResolver: async () => owner,
+      handoffs: new HandoffService({
+        repository: remoteRepo,
+        now: () => new Date("2026-12-18T11:00:00.000Z"),
+      }),
+    });
+
+    const issued = await staffApp.inject({
+      method: "POST",
+      url: `/v1/handoffs/${handoffId}/remote-token`,
+      payload: { ttlSeconds: 300 },
+    });
+    expect(issued.statusCode).toBe(201);
+    const issuedBody = issued.json() as {
+      handoffId: string;
+      token: string;
+      path: string;
+      expiresAt: string;
+    };
+    expect(issuedBody.handoffId).toBe(handoffId);
+    expect(issuedBody.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(issuedBody.path).toContain(`/portal/handoffs/${handoffId}?token=`);
+    expect(issuedBody.expiresAt).toBe("2026-12-18T11:05:00.000Z");
+    expect(remoteRepo.issueRemoteToken).toHaveBeenCalledWith({
+      handoffId,
+      tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      expiresAt: "2026-12-18T11:05:00.000Z",
+    });
+    expect(JSON.stringify(issuedBody)).not.toContain("tokenHash");
+    await staffApp.close();
+
+    const customerApp = buildApp({
+      logger: false,
+      sessionResolver: async () => customer,
+      handoffs: new HandoffService({ repository: remoteRepo }),
+    });
+    const completed = await customerApp.inject({
+      method: "POST",
+      url: `/v1/handoffs/${handoffId}/remote-complete`,
+      payload: { token: issuedBody.token, evidenceHash: "e".repeat(64) },
+    });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json()).toMatchObject({
+      handoff: {
+        handoffId,
+        mode: "remote_handoff",
+        status: "completed",
+        completedAt: "2026-12-18T11:00:00.000Z",
+      },
+    });
+    expect(remoteRepo.redeemRemoteToken).toHaveBeenCalledWith({
+      handoffId,
+      customerId,
+      tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      customerUserId,
+      evidenceHash: "e".repeat(64),
+    });
+    await customerApp.close();
+
+    const invalid = await buildApp({
+      logger: false,
+      sessionResolver: async () => customer,
+      handoffs: new HandoffService({ repository: remoteRepo }),
+    }).inject({
+      method: "POST",
+      url: `/v1/handoffs/${handoffId}/remote-complete`,
+      payload: { token: "too-short" },
+    });
+    expect(invalid.statusCode).toBe(400);
   });
 
   it("requires authentication and restricts expiry to Owner/Admin", async () => {
