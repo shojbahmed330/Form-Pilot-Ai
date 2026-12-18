@@ -36,13 +36,24 @@ export function classifyClamAvResult(result: ScanCommandResult): VaultScanStatus
   return "error";
 }
 
-export function createClamAvRunner(binary = "clamscan"): ScanCommandRunner {
+export function createClamAvRunner(
+  binary = "clamscan",
+  options: { databaseDir?: string } = {},
+): ScanCommandRunner {
+  const databaseDir = options.databaseDir ?? process.env.VAULT_CLAMAV_DB_DIR ?? "/var/lib/clamav";
+
   return ({ filePath, timeoutMs }) =>
     new Promise((resolve) => {
       execFile(
         binary,
-        ["--no-summary", "--infected", filePath],
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+        ["--no-summary", "--infected", "--database", databaseDir, filePath],
+        {
+          timeout: timeoutMs,
+          windowsHide: true,
+          maxBuffer: 1024 * 1024,
+          // ClamAV refuses to scan as root; the container runs as `node`.
+          env: { ...process.env, LANG: "C", LC_ALL: "C" },
+        },
         (error) => {
           if (error === null) {
             resolve({ exitCode: 0, timedOut: false });

@@ -39,6 +39,19 @@ RUN apt-get update \
   && mkdir -p /tmp/vault-scan /var/lib/clamav \
   && chown -R node:node /tmp/vault-scan /var/lib/clamav
 
+# Build the signature database once at image build time so the container can
+# start scanning immediately. The scan loop still runs a scheduled freshclam
+# refresh (see scan-loop.ts) and fails closed if the database goes stale.
+RUN freshclam --quiet --datadir=/var/lib/clamav \
+  && chown -R node:node /var/lib/clamav \
+  && clamscan --version
+
+# Scanning is memory-heavy: the compose/orchestrator must grant at least 1 GiB
+# RSS (ClamAV loads the signature set into memory). Unset here because Docker
+# only honours these at runtime.
+ENV VAULT_CLAMAV_DB_DIR=/var/lib/clamav \
+    VAULT_SCAN_TIMEOUT_MS=60000
+
 COPY --from=build /app /app
 
 USER node
