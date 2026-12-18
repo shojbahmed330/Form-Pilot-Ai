@@ -12,4 +12,5 @@ export * from "./job-token.js";
 export * from "./jobs.js";
 export * from "./permissions.js";
 export * from "./qr-upload.js";
+export * from "./requirements.js";
 export * from "./shop-authorization.js";

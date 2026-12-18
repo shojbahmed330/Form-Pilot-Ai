@@ -44,6 +44,18 @@ function requireClient(): SupabaseClient {
 function mapDataError(error: { message?: string }, fallback: string): string {
   const message = error.message?.toLowerCase() ?? "";
 
+  if (message.includes("document_upload_token_invalid")) {
+    return "This document request link is not valid for your account.";
+  }
+
+  if (message.includes("document_request_closed")) {
+    return "This document request is no longer accepting uploads.";
+  }
+
+  if (message.includes("document_request_item_closed")) {
+    return "This document has already been accepted for the request.";
+  }
+
   if (message.includes("customer_deletion_pending")) {
     return "Your account is being deleted, so profile changes are blocked.";
   }

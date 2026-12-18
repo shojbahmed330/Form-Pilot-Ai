@@ -6019,3 +6019,32 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
   - Hosted migration apply/verification for the six new local migrations.
   - Live Supabase Auth session resolution; API `server.ts` still uses `noSessionResolver`.
 - Next: add vault Dockerfile/deployment manifest (with ClamAV install and signature update), then mark Step 1 complete and start Step 2 (requirements discovery + secure QR missing-document flow). Steps 2-9 remain.
+---
+
+# Autonomous Roadmap Execution Progress - Step 2 Requirements/Gap/QR Flow (2026-12-16)
+
+**Scope:** Local-only code, migrations, tests, and local Supabase verification; hosted Supabase untouched.
+
+- Added shared contracts in `packages/shared/src/requirements.ts` (and domain IDs in `domain-ids.ts`): requirement kinds `field|document|constraint|blocker`, origins `explicit|inferred` (inferred cannot be `validated`), RequirementSet/RequirementItem/GapReport/DocumentRequest types and validation, gap analysis (`buildGapReport` covering ready/missing/expired/scan_pending/unavailable/needs_replacement/ambiguous/needs_confirmation/needs_review), requestable-gap selection, request progress/resume policy, token policy (43-char base64url raw token, SHA-256 hash, max TTL 900s, max uses 5), and opaque QR URL builder. Shared tests 68 pass.
+- Added local migrations:
+  - `20261215310000_document_requirements_requests.sql`: requirement sets/items with provenance, gap reports/items, document requests/items, hashed upload tokens, request events, RLS, trusted service-role RPCs.
+  - `20261215320000_customer_document_request_rpc.sql`: authenticated customer-session security-definer RPCs (`customer_document_request_redeem`, `customer_document_request_register_upload`) resolved from `auth.uid()`/`app.current_customer_id()`; token hash only, token/request/customer agreement, cross-customer rejection, single-use lock-safe redemption.
+  - `20261215330000_document_request_service_rpcs.sql`: service-role staff management check (active member/org, active `applications.manage` grant, owner/admin or assignment, no pending deletion), `token_issued` audit trigger without hash leakage, terminal cancel with token revocation, refresh handling time expiry and terminal ready state, stable lock ordering.
+  - `20261215340000_customer_document_request_view_and_scan_refresh.sql`: authenticated customer request status view by request ID (no customer ID argument, safe fields only) and scan-clean auto-refresh trigger advancing bound request items/request to ready and emitting notification/event once.
+- Added API Implementation in `apps/api/src/document-requests/`:
+  - Service layer: requirement set creation (validates schema; draft/unvalidated sets cannot produce gap reports or requests), gap report creation, document request creation (1–30 day expiry, requestable gaps only), token issuance (opaque 32-byte base64url, SHA-256 stored, TTL/max-use bounds, rate limits, no PII in QR), customer view/refresh/cancel/redeem/register flows, staff authorization delegated to trusted DB check, resume sink hook.
+  - Supabase service-role repository with strict response parsing/fail-closed validation; runtime wiring requiring `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DOCUMENT_REQUEST_QR_BASE_URL` together (invalid/missing config fails startup; disabled when all absent); `.env.example` documented.
+  - HTTP routes registered via `buildApp({ documentRequests })`: create requirement set, create gap report, create request, issue upload token, get request, refresh, cancel. Service/repository/runtime/route tests pass; full API 170 tests pass.
+- Added web customer flow:
+  - `apps/web/src/portal/document-request-api.ts`: browser SHA-256 token hashing, safe reason mapping, item-level file validation, single-use redeem, request-ID status refresh via customer view RPC, upload registration via customer RPC; no storage path/PII exposure.
+  - `/portal/document-requests/:token` route (authenticated only, `document-request` layout), `DocumentRequestPage` with loading/error/expired/revoked/exhausted/not-authorized/cancelled states, per-item upload/retry, scan-pending honesty, completion notice, refresh-by-ID, accessible mobile-first controls; 10 page tests pass; full web 231 tests pass.
+- Added/expanded `supabase/tests/document_requirements_requests.sql` rollback test: schema constraints, provenance/RLS, token TTL cap/audit no-hash, service redemption bindings/replay/expiry/revocation, upload registration mismatch, scan-state readiness semantics, staff management authorization, cancel/token revoke/idempotency, refresh expiry persistence, authenticated customer redeem/upload/view and cross-customer denial, scan-clean auto-refresh trigger and notification. Local SQL suite **23/23 pass**.
+- Verification actually run locally:
+  - API **170 tests pass** (20 files), shared **68 pass** (8 files), worker **305 pass / 7 skipped** (39 files), web **231 pass** (35 files).
+  - API/shared/web typecheck pass; targeted lint and formatting pass; local SQL 23/23 pass on running local Supabase stack.
+- Not run / remaining externally blocked:
+  - Hosted apply/rollback RLS verification for the 10 local-only migrations (requires owner approval of target/migrations).
+  - Production notification/email channel (U-13/U-27) beyond in-app `customer_notifications` rows.
+  - Production orchestrator resume sink adapter (service emits the ready signal; orchestrator is Step 5) and operator requirements/gap UI.
+  - Live browser Supabase auth flow and live API session resolver (`server.ts` still uses `noSessionResolver`).
+  - Real ClamAV container/image execution remains unverified (Step 1 note).

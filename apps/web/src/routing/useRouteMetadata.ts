@@ -17,10 +17,16 @@ function setMetaDescription(content: string): void {
 }
 
 export function useRouteMetadata(match: RouteMatch): void {
-  const title = match.notFound ? "Page not found" : (match.route?.title ?? "FormPilot AI");
+  const title = match.notFound
+    ? "Page not found"
+    : match.layout === "document-request"
+      ? "Document request"
+      : (match.route?.title ?? "FormPilot AI");
   const description = match.notFound
     ? "The requested FormPilot AI page was not found."
-    : (match.route?.description ?? DEFAULT_DESCRIPTION);
+    : match.layout === "document-request"
+      ? "Upload the documents requested for your FormPilot AI application."
+      : (match.route?.description ?? DEFAULT_DESCRIPTION);
 
   useEffect(() => {
     document.title = `${title} | ${APP_TITLE}`;

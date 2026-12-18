@@ -166,6 +166,14 @@ export default function App({ pathname }: AppProps = {}) {
     return <NotFoundPage />;
   }
 
+  if (match.layout === "document-request") {
+    return (
+      <ProtectedRoute returnTo={currentPathname}>
+        <PortalApp pathname={currentPathname} />
+      </ProtectedRoute>
+    );
+  }
+
   const route = match.route;
 
   if (route === null) {

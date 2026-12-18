@@ -13,6 +13,11 @@ export type DocumentVersionId = BrandedId<"DocumentVersionId">;
 export type ProfileVersionId = BrandedId<"ProfileVersionId">;
 export type AccessGrantId = BrandedId<"AccessGrantId">;
 export type QrUploadSessionId = BrandedId<"QrUploadSessionId">;
+export type RequirementSetId = BrandedId<"RequirementSetId">;
+export type GapReportId = BrandedId<"GapReportId">;
+export type DocumentRequestId = BrandedId<"DocumentRequestId">;
+export type DocumentRequestItemId = BrandedId<"DocumentRequestItemId">;
+export type UploadTokenId = BrandedId<"UploadTokenId">;
 export type DeletionRequestId = BrandedId<"DeletionRequestId">;
 export type DeletionJobId = BrandedId<"DeletionJobId">;
 
@@ -42,6 +47,15 @@ export const asAccessGrantId = (value: string): AccessGrantId =>
   asBrandedId(value, "Access grant ID");
 export const asQrUploadSessionId = (value: string): QrUploadSessionId =>
   asBrandedId(value, "QR upload session ID");
+export const asRequirementSetId = (value: string): RequirementSetId =>
+  asBrandedId(value, "Requirement set ID");
+export const asGapReportId = (value: string): GapReportId => asBrandedId(value, "Gap report ID");
+export const asDocumentRequestId = (value: string): DocumentRequestId =>
+  asBrandedId(value, "Document request ID");
+export const asDocumentRequestItemId = (value: string): DocumentRequestItemId =>
+  asBrandedId(value, "Document request item ID");
+export const asUploadTokenId = (value: string): UploadTokenId =>
+  asBrandedId(value, "Upload token ID");
 export const asDeletionRequestId = (value: string): DeletionRequestId =>
   asBrandedId(value, "Deletion request ID");
 export const asDeletionJobId = (value: string): DeletionJobId =>

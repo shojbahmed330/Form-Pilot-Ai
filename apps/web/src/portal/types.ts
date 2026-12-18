@@ -74,6 +74,66 @@ export type VaultDocumentUploadResult = {
   scanStatus: VaultDocumentScanStatus;
 };
 
+export const DOCUMENT_REQUEST_ITEM_STATUSES = [
+  "missing",
+  "uploaded",
+  "validating",
+  "scan_pending",
+  "ready",
+  "needs_replacement",
+  "available",
+  "unavailable",
+  "ambiguous",
+  "cancelled",
+] as const;
+
+export type DocumentRequestItemStatus = (typeof DOCUMENT_REQUEST_ITEM_STATUSES)[number];
+
+export const DOCUMENT_REQUEST_STATUSES = [
+  "open",
+  "notified",
+  "uploading",
+  "validating",
+  "scan_pending",
+  "ready",
+  "partially_ready",
+  "expired",
+  "cancelled",
+] as const;
+
+export type DocumentRequestStatus = (typeof DOCUMENT_REQUEST_STATUSES)[number];
+
+export type DocumentRequestItemRecord = {
+  id: string;
+  requirementItemId: string;
+  kind: string;
+  key: string;
+  label: string;
+  status: DocumentRequestItemStatus;
+  documentCategory?: VaultDocumentCategory;
+  acceptedMimeTypes?: string[];
+  maxSizeBytes?: number;
+  formatHint?: string;
+};
+
+export type DocumentRequestRecord = {
+  requestId: string;
+  status: DocumentRequestStatus;
+  expiresAt: string;
+  applicationTitle?: string;
+  applicationDestination?: string;
+  items: DocumentRequestItemRecord[];
+};
+
+export type DocumentRequestRedeemResult =
+  | { ok: true; request: DocumentRequestRecord }
+  | { ok: false; reason: string };
+
+export type DocumentRequestUploadResult = {
+  requestId: string;
+  status: DocumentRequestItemStatus;
+};
+
 export type AccessGrantRecord = {
   id: string;
   purposes: string[];

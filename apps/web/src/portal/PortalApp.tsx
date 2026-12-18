@@ -52,6 +52,11 @@ const ActivityPage = lazy(() =>
 const NotificationsPage = lazy(() =>
   import("./pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })),
 );
+const DocumentRequestPage = lazy(() =>
+  import("./pages/DocumentRequestPage").then((module) => ({
+    default: module.DocumentRequestPage,
+  })),
+);
 
 function PortalRouteFallback() {
   return (
@@ -67,6 +72,18 @@ type PortalAppProps = {
 
 export function PortalApp({ pathname }: PortalAppProps) {
   const normalized = pathname.replace(/\/+$/, "") || "/portal";
+
+  if (normalized.startsWith("/portal/document-requests/")) {
+    const token = normalized.slice("/portal/document-requests/".length);
+
+    return (
+      <PortalLayout pathname="/portal/documents">
+        <Suspense fallback={<PortalRouteFallback />}>
+          <DocumentRequestPage token={token} />
+        </Suspense>
+      </PortalLayout>
+    );
+  }
 
   if (normalized === "/portal/register") {
     return (

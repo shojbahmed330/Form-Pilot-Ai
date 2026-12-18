@@ -6,6 +6,8 @@ import {
   type SignedUrlIssuer,
 } from "./documents/access.js";
 import { ApiError, toErrorResponse } from "./http/errors.js";
+import { registerDocumentRequestRoutes } from "./document-requests/routes.js";
+import type { DocumentRequestService } from "./document-requests/service.js";
 import {
   buildHealthResponse,
   buildReadinessResponse,
@@ -25,6 +27,7 @@ export type AppDependencies = {
   logger?: NonNullable<FastifyServerOptions["logger"]>;
   now?: () => Date;
   documentAccess?: DocumentAccessDependencies;
+  documentRequests?: DocumentRequestService;
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -39,6 +42,13 @@ export function buildApp(deps: AppDependencies = {}) {
   app.decorate("services", {
     sessionResolver: deps.sessionResolver ?? noSessionResolver,
   });
+
+  if (deps.documentRequests !== undefined) {
+    registerDocumentRequestRoutes(app, {
+      service: deps.documentRequests,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
 
   app.addHook("onSend", async (request, reply, payload) => {
     reply.header("x-request-id", request.id);

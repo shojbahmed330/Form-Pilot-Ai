@@ -1,6 +1,6 @@
 import { STAFF_ROLES, type StaffRole } from "@formpilot/shared";
 
-export type RouteLayout = "foundation" | "auth" | "portal" | "staff" | "none";
+export type RouteLayout = "foundation" | "auth" | "portal" | "staff" | "document-request" | "none";
 export type RouteAccess = "public" | "authenticated" | "staff";
 
 export type AppRoute = {
@@ -163,6 +163,10 @@ export function matchRoute(pathname: string): RouteMatch {
 
   if (route !== null) {
     return { route, normalizedPath, notFound: false, layout: route.layout };
+  }
+
+  if (normalizedPath.startsWith("/portal/document-requests/")) {
+    return { route: null, normalizedPath, notFound: false, layout: "document-request" };
   }
 
   if (normalizedPath.startsWith("/portal/")) {
