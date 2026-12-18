@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { diffIntegrationSpecs } from "@formpilot/shared/integrations";
+import { parseOperatorInstruction } from "@formpilot/shared/orchestrator";
 import { useAuth } from "../auth/context";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
@@ -13,11 +14,17 @@ import { PortalCard } from "../portal/components/PortalCard";
 import { formatPortalDate } from "../portal/validation";
 import {
   acceptStaffInvitation,
+  cancelStaffAutomationJob,
   createStaffApplication,
   createStaffAssignment,
+  createStaffAutomationJob,
   createStaffInvitation,
+  loadStaffAutomationJobs,
   loadStaffWorkspace,
   loadStaffIntegrationRegistry,
+  pauseStaffAutomationJob,
+  resumeStaffAutomationJob,
+  retryStaffAutomationJob,
   deleteStaffApplicationField,
   recordStaffApplicationReview,
   setStaffApplicationField,
@@ -32,6 +39,7 @@ import {
   updateOrganization,
   updateOrganizationSettings,
   updateStaffMemberRole,
+  type StaffAutomationJob,
   type StaffIntegrationEntry,
   type StaffIntegrationRegistry,
   type StaffWorkspace,
@@ -43,6 +51,7 @@ type StaffPage =
   | "staff"
   | "customers"
   | "applications"
+  | "autopilot"
   | "integrations"
   | "settings"
   | "not-found";
@@ -309,6 +318,12 @@ const NAV_ITEMS: Array<{
     roles: ["owner", "admin", "operator", "reviewer"],
   },
   {
+    id: "autopilot",
+    href: "/app/autopilot",
+    label: "Autopilot",
+    roles: ["owner", "admin", "operator"],
+  },
+  {
     id: "integrations",
     href: "/app/integrations",
     label: "Integrations",
@@ -323,6 +338,7 @@ function resolvePage(pathname: string): StaffPage {
   if (normalized === "/app/staff") return "staff";
   if (normalized === "/app/customers") return "customers";
   if (normalized === "/app/applications") return "applications";
+  if (normalized === "/app/autopilot") return "autopilot";
   if (normalized === "/app/integrations") return "integrations";
   if (normalized === "/app/settings") return "settings";
   return "not-found";
@@ -330,6 +346,18 @@ function resolvePage(pathname: string): StaffPage {
 
 function truncateDiffValue(value: string, maxLength = 70): string {
   return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
+}
+
+function newAutomationIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `ui-${crypto.randomUUID()}`;
+  }
+
+  return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function automationStatusLabel(status: string): string {
+  return status.replace(/_/g, " ");
 }
 
 function staffError(error: unknown): string {
@@ -360,6 +388,17 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [integrationsError, setIntegrationsError] = useState<string | null>(null);
   const [integrationBusyId, setIntegrationBusyId] = useState<string | null>(null);
   const [killSwitchReason, setKillSwitchReason] = useState<Record<string, string>>({});
+  const [automationJobs, setAutomationJobs] = useState<StaffAutomationJob[] | null>(null);
+  const [automationLoading, setAutomationLoading] = useState(false);
+  const [automationError, setAutomationError] = useState<string | null>(null);
+  const [automationBusyId, setAutomationBusyId] = useState<string | null>(null);
+  const [instructionText, setInstructionText] = useState("");
+  const [instructionCustomerId, setInstructionCustomerId] = useState("");
+  const [instructionPreview, setInstructionPreview] = useState<ReturnType<
+    typeof parseOperatorInstruction
+  > | null>(null);
+  const [automationInstructionError, setAutomationInstructionError] = useState<string | null>(null);
+  const [automationActionReason, setAutomationActionReason] = useState<Record<string, string>>({});
   const [inviteAcceptToken, setInviteAcceptToken] = useState("");
   const [inviteAcceptBusy, setInviteAcceptBusy] = useState(false);
   const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
@@ -426,6 +465,33 @@ export function StaffApp({ pathname }: { pathname: string }) {
   useEffect(() => {
     void loadIntegrations();
   }, [loadIntegrations]);
+
+  const loadAutomationJobs = useCallback(async () => {
+    if (
+      !configured ||
+      status !== "authenticated" ||
+      page !== "autopilot" ||
+      workspace === null ||
+      !["owner", "admin", "operator"].includes(workspace.role)
+    ) {
+      return;
+    }
+
+    setAutomationLoading(true);
+    setAutomationError(null);
+
+    try {
+      setAutomationJobs(await loadStaffAutomationJobs());
+    } catch (loadError) {
+      setAutomationError(staffError(loadError));
+    } finally {
+      setAutomationLoading(false);
+    }
+  }, [configured, page, status, workspace]);
+
+  useEffect(() => {
+    void loadAutomationJobs();
+  }, [loadAutomationJobs]);
 
   useEffect(() => {
     if (workspace !== null) {
@@ -712,6 +778,98 @@ export function StaffApp({ pathname }: { pathname: string }) {
       });
     } finally {
       setIntegrationBusyId(null);
+    }
+  };
+
+  const handlePreviewInstruction = () => {
+    setAutomationInstructionError(null);
+
+    try {
+      setInstructionPreview(parseOperatorInstruction(instructionText));
+    } catch {
+      setInstructionPreview(null);
+      setAutomationInstructionError("Enter an instruction between 1 and 2000 characters.");
+    }
+  };
+
+  const handleCreateAutomationJob = async () => {
+    if (automationBusyId !== null) return;
+    const instruction = instructionText.trim();
+    const customerId = instructionCustomerId.trim();
+
+    if (instruction.length === 0) {
+      setAutomationInstructionError("Enter an operator instruction first.");
+      return;
+    }
+
+    if (customerId.length === 0) {
+      setAutomationInstructionError("Enter the customer ID resolved for this instruction.");
+      return;
+    }
+
+    setAutomationBusyId("create");
+    setNotice(null);
+    setAutomationInstructionError(null);
+
+    try {
+      const result = await createStaffAutomationJob({
+        customerId,
+        instruction,
+        idempotencyKey: newAutomationIdempotencyKey(),
+      });
+      setNotice({
+        variant: "success",
+        message: result.created
+          ? "Autopilot job created from the operator instruction."
+          : "Existing autopilot job reused for this instruction.",
+      });
+      setInstructionText("");
+      setInstructionCustomerId("");
+      setInstructionPreview(null);
+      await loadAutomationJobs();
+    } catch (actionError) {
+      setAutomationInstructionError(staffError(actionError));
+    } finally {
+      setAutomationBusyId(null);
+    }
+  };
+
+  const handleAutomationAction = async (
+    job: StaffAutomationJob,
+    action: "pause" | "resume" | "retry" | "cancel",
+  ) => {
+    if (automationBusyId !== null) return;
+    const reason = (automationActionReason[job.id] ?? "").trim();
+
+    if (action === "pause" && reason.length === 0) {
+      setNotice({ variant: "error", message: "Enter a reason before pausing the job." });
+      return;
+    }
+
+    setAutomationBusyId(job.id);
+    setNotice(null);
+
+    try {
+      if (action === "pause") {
+        await pauseStaffAutomationJob(job.id, reason);
+      } else if (action === "resume") {
+        await resumeStaffAutomationJob(job.id);
+      } else if (action === "retry") {
+        await retryStaffAutomationJob(job.id);
+      } else {
+        await cancelStaffAutomationJob(job.id, reason.length > 0 ? reason : undefined);
+      }
+
+      setAutomationActionReason((current) => ({ ...current, [job.id]: "" }));
+      setNotice({
+        variant: "success",
+        message: `Autopilot job ${action === "retry" ? "retry requested" : `${action}d`}.`,
+      });
+      await loadAutomationJobs();
+    } catch (actionError) {
+      setNotice({ variant: "error", message: staffError(actionError) });
+    } finally {
+      setAutomationBusyId(null);
     }
   };
 
@@ -1531,6 +1689,339 @@ export function StaffApp({ pathname }: { pathname: string }) {
               ) : null}
             </PortalCard>
           </>
+        ) : null}
+
+        {page === "autopilot" ? (
+          !["owner", "admin", "operator"].includes(workspace.role) ? (
+            <Alert variant="error" title="Operator role required">
+              Only Owners, Admins, and Operators can use the Autopilot console.
+            </Alert>
+          ) : (
+            <>
+              <Alert variant="info" title="AI Application Autopilot">
+                Send one operator instruction to create a durable, resumable job. The orchestrator
+                records each stage, pauses for missing documents or optional exact-snapshot
+                approval, and supports pause/resume/retry/cancel with an audit timeline.
+              </Alert>
+
+              <PortalCard
+                title="New autopilot job"
+                description="Natural-language instruction plus the resolved customer ID."
+              >
+                <div className="space-y-4">
+                  <TextField
+                    label="Operator instruction"
+                    value={instructionText}
+                    onChange={(event) => setInstructionText(event.target.value)}
+                    placeholder="Apply for Karim to CSE at XYZ University by 2027-01-15"
+                    hint="Include customer name, institution/site, program or post, and deadline when known."
+                    disabled={automationBusyId !== null}
+                  />
+                  <TextField
+                    label="Customer ID"
+                    value={instructionCustomerId}
+                    onChange={(event) => setInstructionCustomerId(event.target.value)}
+                    hint="UUID of the customer this instruction applies to; server RPC enforces assignment and grant authorization."
+                    disabled={automationBusyId !== null}
+                  />
+                  {automationInstructionError === null ? null : (
+                    <Alert variant="error" title="Instruction">
+                      {automationInstructionError}
+                    </Alert>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={automationBusyId !== null}
+                      onClick={handlePreviewInstruction}
+                    >
+                      Preview plan
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="portal"
+                      loading={automationBusyId === "create"}
+                      disabled={automationBusyId !== null}
+                      onClick={() => void handleCreateAutomationJob()}
+                    >
+                      Create autopilot job
+                    </Button>
+                  </div>
+
+                  {instructionPreview === null ? null : (
+                    <section
+                      aria-label="Plan preview"
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700"
+                    >
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        Structured plan preview
+                      </h3>
+                      <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <div>
+                          <dt className="font-semibold text-slate-500">Customer</dt>
+                          <dd>{instructionPreview.customerName ?? "Needs clarification"}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-500">Institution / site</dt>
+                          <dd>{instructionPreview.institutionName ?? "Needs clarification"}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-500">Program / post</dt>
+                          <dd>{instructionPreview.programName ?? "Needs clarification"}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-slate-500">Deadline</dt>
+                          <dd>{instructionPreview.deadline ?? "Needs clarification"}</dd>
+                        </div>
+                        {instructionPreview.siteUrl === undefined ? null : (
+                          <div className="sm:col-span-2">
+                            <dt className="font-semibold text-slate-500">Site URL</dt>
+                            <dd className="break-all">{instructionPreview.siteUrl}</dd>
+                          </div>
+                        )}
+                      </dl>
+                      {instructionPreview.clarificationQuestions.length === 0 ? (
+                        <p className="mt-3 text-emerald-800">
+                          Ready for planning. The job will still require consent, integration
+                          approval, and policy gates at execution time.
+                        </p>
+                      ) : (
+                        <div className="mt-3">
+                          <p className="font-semibold text-amber-900">Clarification questions</p>
+                          <ul
+                            className="mt-1 list-disc space-y-1 pl-5"
+                            aria-label="Clarification questions"
+                          >
+                            {instructionPreview.clarificationQuestions.map((question) => (
+                              <li key={question}>{question}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </div>
+              </PortalCard>
+
+              {automationError !== null ? (
+                <>
+                  <Alert variant="error" title="Autopilot jobs unavailable">
+                    {automationError}
+                  </Alert>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void loadAutomationJobs()}
+                  >
+                    Try again
+                  </Button>
+                </>
+              ) : automationLoading && automationJobs === null ? (
+                <LoadingSkeletonCard label="Loading autopilot jobs" />
+              ) : automationJobs === null || automationJobs.length === 0 ? (
+                <PortalCard>
+                  <EmptyState
+                    icon="sparkles"
+                    title="No autopilot jobs yet"
+                    description="Create a job from an operator instruction to see its stage timeline here."
+                  />
+                </PortalCard>
+              ) : (
+                <ul className="space-y-4" aria-label="Autopilot jobs">
+                  {automationJobs.map((job) => {
+                    const reasonDraft = automationActionReason[job.id] ?? "";
+                    const canPause = !["paused", "submitted", "cancelled", "failed"].includes(
+                      job.status,
+                    );
+                    const canResume =
+                      job.status === "paused" || job.status === "awaiting_human_handoff";
+                    const canRetry = job.status === "failed" || job.status === "needs_review";
+                    const canCancel = !["submitted", "cancelled"].includes(job.status);
+
+                    return (
+                      <li
+                        key={job.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                              Job {job.id}
+                            </p>
+                            <h3 className="mt-1 text-base font-semibold text-slate-950">
+                              {job.instructionText}
+                            </h3>
+                          </div>
+                          <Badge
+                            tone={
+                              job.status === "submitted"
+                                ? "success"
+                                : job.status === "failed"
+                                  ? "danger"
+                                  : job.status === "cancelled"
+                                    ? "neutral"
+                                    : "info"
+                            }
+                          >
+                            {automationStatusLabel(job.status)}
+                          </Badge>
+                        </div>
+
+                        <dl className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
+                          <div>
+                            <dt className="font-semibold text-slate-500">Customer / application</dt>
+                            <dd className="break-all font-mono">
+                              {job.customerId} · {job.applicationId}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold text-slate-500">Attempts / budget</dt>
+                            <dd>
+                              {job.attempt}/{job.maxAttempts} · $
+                              {(job.costSpentCents / 100).toFixed(2)} / $
+                              {(job.costBudgetCents / 100).toFixed(2)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold text-slate-500">References</dt>
+                            <dd className="break-all">
+                              {[
+                                job.requirementSetId ? `req ${job.requirementSetId}` : null,
+                                job.gapReportId ? `gap ${job.gapReportId}` : null,
+                                job.documentRequestId ? `request ${job.documentRequestId}` : null,
+                                job.snapshotId ? `snapshot ${job.snapshotId}` : null,
+                                job.receiptReference ? `receipt ${job.receiptReference}` : null,
+                              ]
+                                .filter((item): item is string => item !== null)
+                                .join(" · ") || "—"}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {job.errorCode === null && job.pauseReason === null ? null : (
+                          <Alert
+                            variant={job.errorCode === null ? "info" : "error"}
+                            title={job.errorCode === null ? "Paused" : "Failure"}
+                          >
+                            {job.errorCode ?? job.pauseReason}
+                          </Alert>
+                        )}
+
+                        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                          <div>
+                            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                              Stages
+                            </h4>
+                            <ol
+                              className="mt-1 space-y-1 text-xs text-slate-700"
+                              aria-label={`Stages for ${job.id}`}
+                            >
+                              {job.stages.map((stage) => (
+                                <li key={stage.id}>
+                                  {stage.stage} · {stage.status} · attempt {stage.attempt}
+                                  {stage.errorCode === null ? "" : ` · ${stage.errorCode}`}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                              Timeline
+                            </h4>
+                            <ol
+                              className="mt-1 space-y-1 text-xs text-slate-700"
+                              aria-label={`Timeline for ${job.id}`}
+                            >
+                              {job.events.map((event) => {
+                                const statusValue =
+                                  typeof event.metadata.status === "string"
+                                    ? event.metadata.status
+                                    : null;
+                                const errorValue =
+                                  typeof event.metadata.error_code === "string"
+                                    ? event.metadata.error_code
+                                    : null;
+                                return (
+                                  <li key={event.id}>
+                                    {event.event}
+                                    {event.stage === null ? "" : ` · ${event.stage}`}
+                                    {statusValue === null ? "" : ` · ${statusValue}`}
+                                    {errorValue === null ? "" : ` · ${errorValue}`}
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+                          <TextField
+                            label={`Action reason for ${job.id}`}
+                            value={reasonDraft}
+                            onChange={(event) =>
+                              setAutomationActionReason((current) => ({
+                                ...current,
+                                [job.id]: event.target.value,
+                              }))
+                            }
+                            hint="Required to pause; optional for cancel."
+                            disabled={automationBusyId !== null}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            {canPause ? (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                loading={automationBusyId === job.id}
+                                disabled={automationBusyId !== null}
+                                onClick={() => void handleAutomationAction(job, "pause")}
+                              >
+                                Pause job
+                              </Button>
+                            ) : null}
+                            {canResume ? (
+                              <Button
+                                type="button"
+                                variant="portal"
+                                loading={automationBusyId === job.id}
+                                disabled={automationBusyId !== null}
+                                onClick={() => void handleAutomationAction(job, "resume")}
+                              >
+                                Resume job
+                              </Button>
+                            ) : null}
+                            {canRetry ? (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                loading={automationBusyId === job.id}
+                                disabled={automationBusyId !== null}
+                                onClick={() => void handleAutomationAction(job, "retry")}
+                              >
+                                Retry job
+                              </Button>
+                            ) : null}
+                            {canCancel ? (
+                              <Button
+                                type="button"
+                                variant="danger"
+                                loading={automationBusyId === job.id}
+                                disabled={automationBusyId !== null}
+                                onClick={() => void handleAutomationAction(job, "cancel")}
+                              >
+                                Cancel job
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )
         ) : null}
 
         {page === "integrations" ? (

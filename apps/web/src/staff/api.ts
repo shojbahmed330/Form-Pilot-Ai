@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
+import { parseOperatorInstruction } from "@formpilot/shared/orchestrator";
 import { supabase } from "../lib/supabase";
 
 export class StaffDataError extends Error {
@@ -521,6 +522,272 @@ export async function setStaffIntegrationKillSwitch(
   }
 }
 
+export type StaffAutomationStage = {
+  id: string;
+  jobId: string;
+  stage: string;
+  status: string;
+  attempt: number;
+  outputRefs: Record<string, unknown>;
+  errorCode: string | null;
+  createdAt: string;
+};
+
+export type StaffAutomationEvent = {
+  id: string;
+  jobId: string;
+  stage: string | null;
+  event: string;
+  actorType: string;
+  actorMemberId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type StaffAutomationJob = {
+  id: string;
+  customerId: string;
+  applicationId: string;
+  operatorMemberId: string | null;
+  status: string;
+  instructionText: string;
+  plan: Record<string, unknown> | null;
+  integrationId: string | null;
+  requirementSetId: string | null;
+  gapReportId: string | null;
+  documentRequestId: string | null;
+  snapshotId: string | null;
+  snapshotHash: string | null;
+  receiptReference: string | null;
+  attempt: number;
+  maxAttempts: number;
+  costBudgetCents: number;
+  costSpentCents: number;
+  approvalRequired: boolean;
+  approvalGrantedAt: string | null;
+  approvalGrantedByMemberId: string | null;
+  pauseReason: string | null;
+  resumeStatus: string | null;
+  errorCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  stages: StaffAutomationStage[];
+  events: StaffAutomationEvent[];
+};
+
+export async function loadStaffAutomationJobs(): Promise<StaffAutomationJob[]> {
+  const client = requireClient();
+  const jobsResult = await client
+    .from("automation_jobs")
+    .select(
+      "id,customer_id,application_id,operator_member_id,status,instruction_text,plan_json,integration_id,requirement_set_id,gap_report_id,document_request_id,snapshot_id,snapshot_hash,receipt_reference,attempt,max_attempts,cost_budget_cents,cost_spent_cents,approval_required,approval_granted_at,approval_granted_by_member_id,pause_reason,resume_status,error_code,created_at,updated_at,finished_at",
+    )
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (jobsResult.error !== null || jobsResult.data === null) {
+    throw new StaffDataError("We could not load autopilot jobs. Please try again.");
+  }
+
+  const jobIds = jobsResult.data.map((row) => String(row.id));
+  let stagesData: Array<Record<string, unknown>> = [];
+  let eventsData: Array<Record<string, unknown>> = [];
+
+  if (jobIds.length > 0) {
+    const [stagesResult, eventsResult] = await Promise.all([
+      client
+        .from("automation_job_stages")
+        .select("id,job_id,stage,status,attempt,output_refs,error_code,created_at")
+        .in("job_id", jobIds)
+        .order("created_at", { ascending: true }),
+      client
+        .from("automation_job_events")
+        .select("id,job_id,stage,event,actor_type,actor_member_id,metadata,created_at")
+        .in("job_id", jobIds)
+        .order("created_at", { ascending: true }),
+    ]);
+
+    if (stagesResult.error !== null || eventsResult.error !== null) {
+      throw new StaffDataError("We could not load autopilot timelines. Please try again.");
+    }
+
+    stagesData = stagesResult.data ?? [];
+    eventsData = eventsResult.data ?? [];
+  }
+
+  const stagesByJob = new Map<string, StaffAutomationStage[]>();
+  const eventsByJob = new Map<string, StaffAutomationEvent[]>();
+
+  for (const row of stagesData) {
+    const jobId = String(row.job_id);
+    const existing = stagesByJob.get(jobId) ?? [];
+    existing.push({
+      id: String(row.id),
+      jobId,
+      stage: String(row.stage),
+      status: String(row.status),
+      attempt: Number(row.attempt),
+      outputRefs:
+        row.output_refs !== null && typeof row.output_refs === "object"
+          ? (row.output_refs as Record<string, unknown>)
+          : {},
+      errorCode: row.error_code === null ? null : String(row.error_code),
+      createdAt: String(row.created_at),
+    });
+    stagesByJob.set(jobId, existing);
+  }
+
+  for (const row of eventsData) {
+    const jobId = String(row.job_id);
+    const existing = eventsByJob.get(jobId) ?? [];
+    existing.push({
+      id: String(row.id),
+      jobId,
+      stage: row.stage === null ? null : String(row.stage),
+      event: String(row.event),
+      actorType: String(row.actor_type),
+      actorMemberId: row.actor_member_id === null ? null : String(row.actor_member_id),
+      metadata:
+        row.metadata !== null && typeof row.metadata === "object"
+          ? (row.metadata as Record<string, unknown>)
+          : {},
+      createdAt: String(row.created_at),
+    });
+    eventsByJob.set(jobId, existing);
+  }
+
+  return jobsResult.data.map((row) => {
+    const id = String(row.id);
+
+    return {
+      id,
+      customerId: String(row.customer_id),
+      applicationId: String(row.application_id),
+      operatorMemberId: row.operator_member_id === null ? null : String(row.operator_member_id),
+      status: String(row.status),
+      instructionText: String(row.instruction_text),
+      plan:
+        row.plan_json !== null && typeof row.plan_json === "object"
+          ? (row.plan_json as Record<string, unknown>)
+          : null,
+      integrationId: row.integration_id === null ? null : String(row.integration_id),
+      requirementSetId: row.requirement_set_id === null ? null : String(row.requirement_set_id),
+      gapReportId: row.gap_report_id === null ? null : String(row.gap_report_id),
+      documentRequestId: row.document_request_id === null ? null : String(row.document_request_id),
+      snapshotId: row.snapshot_id === null ? null : String(row.snapshot_id),
+      snapshotHash: row.snapshot_hash === null ? null : String(row.snapshot_hash),
+      receiptReference: row.receipt_reference === null ? null : String(row.receipt_reference),
+      attempt: Number(row.attempt),
+      maxAttempts: Number(row.max_attempts),
+      costBudgetCents: Number(row.cost_budget_cents),
+      costSpentCents: Number(row.cost_spent_cents),
+      approvalRequired: Boolean(row.approval_required),
+      approvalGrantedAt: row.approval_granted_at === null ? null : String(row.approval_granted_at),
+      approvalGrantedByMemberId:
+        row.approval_granted_by_member_id === null
+          ? null
+          : String(row.approval_granted_by_member_id),
+      pauseReason: row.pause_reason === null ? null : String(row.pause_reason),
+      resumeStatus: row.resume_status === null ? null : String(row.resume_status),
+      errorCode: row.error_code === null ? null : String(row.error_code),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+      finishedAt: row.finished_at === null ? null : String(row.finished_at),
+      stages: stagesByJob.get(id) ?? [],
+      events: eventsByJob.get(id) ?? [],
+    };
+  });
+}
+
+export async function createStaffAutomationJob(input: {
+  customerId: string;
+  instruction: string;
+  idempotencyKey: string;
+}): Promise<{ jobId: string; created: boolean; status: string }> {
+  const client = requireClient();
+  let parsed: ReturnType<typeof parseOperatorInstruction>;
+
+  try {
+    parsed = parseOperatorInstruction(input.instruction);
+  } catch {
+    throw new StaffDataError("Enter an instruction between 1 and 2000 characters.");
+  }
+
+  const plan = {
+    instructionText: parsed.instructionText,
+    ...(parsed.customerName === undefined ? {} : { customerName: parsed.customerName }),
+    ...(parsed.institutionName === undefined ? {} : { institutionName: parsed.institutionName }),
+    ...(parsed.programName === undefined ? {} : { programName: parsed.programName }),
+    ...(parsed.deadline === undefined ? {} : { deadline: parsed.deadline }),
+    ...(parsed.siteUrl === undefined ? {} : { siteUrl: parsed.siteUrl }),
+    customerId: input.customerId,
+    clarificationQuestions: parsed.clarificationQuestions,
+    readyForPlanning: parsed.readyForPlanning,
+  };
+
+  const { data, error } = await client.rpc("staff_create_automation_job", {
+    p_customer_id: input.customerId,
+    p_instruction_text: input.instruction,
+    p_idempotency_key: input.idempotencyKey,
+    p_plan_json: plan,
+    p_application_id: null,
+  });
+
+  if (error !== null || data === null) {
+    throw new StaffDataError(mapStaffRpcError(error?.message ?? ""));
+  }
+
+  const record = data as Record<string, unknown>;
+  return {
+    jobId: String(record.id),
+    created: Boolean(record.created),
+    status: String(record.status),
+  };
+}
+
+export async function pauseStaffAutomationJob(jobId: string, reason: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_pause_automation_job", {
+    p_job_id: jobId,
+    p_reason: reason,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function resumeStaffAutomationJob(jobId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_resume_automation_job", { p_job_id: jobId });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function retryStaffAutomationJob(jobId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_retry_automation_job", { p_job_id: jobId });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function cancelStaffAutomationJob(jobId: string, reason?: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_cancel_automation_job", {
+    p_job_id: jobId,
+    p_reason: reason ?? null,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
 function mapStaffRpcError(message: string): string {
   const normalized = message.toLowerCase();
 
@@ -652,6 +919,42 @@ function mapStaffRpcError(message: string): string {
   }
   if (normalized.includes("site_integration_not_found")) {
     return "That integration was not found.";
+  }
+  if (normalized.includes("automation_customer_not_authorized")) {
+    return "You are not authorized for this customer's applications.";
+  }
+  if (normalized.includes("automation_instruction_invalid")) {
+    return "Enter an instruction between 1 and 2000 characters.";
+  }
+  if (normalized.includes("automation_idempotency_key_invalid")) {
+    return "The instruction request key is invalid. Please try again.";
+  }
+  if (normalized.includes("automation_idempotency_conflict")) {
+    return "This request key conflicts with a different instruction. Please try again.";
+  }
+  if (normalized.includes("automation_job_not_found")) {
+    return "That autopilot job was not found.";
+  }
+  if (normalized.includes("automation_job_not_cancellable")) {
+    return "This job can no longer be cancelled.";
+  }
+  if (normalized.includes("automation_job_not_pausable")) {
+    return "This job cannot be paused right now.";
+  }
+  if (
+    normalized.includes("automation_job_not_paused") ||
+    normalized.includes("automation_job_not_resumable")
+  ) {
+    return "This job is not paused or waiting for handoff.";
+  }
+  if (normalized.includes("automation_job_not_retryable")) {
+    return "Only failed or needs-review jobs can be retried.";
+  }
+  if (
+    normalized.includes("automation_plan_invalid") ||
+    normalized.includes("automation_reason_invalid")
+  ) {
+    return "The autopilot request payload is invalid.";
   }
 
   return "The staff operation could not be completed. Please try again.";

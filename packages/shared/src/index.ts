@@ -12,6 +12,7 @@ export * from "./ids.js";
 export * from "./integrations.js";
 export * from "./job-token.js";
 export * from "./jobs.js";
+export * from "./orchestrator.js";
 export * from "./permissions.js";
 export * from "./qr-upload.js";
 export * from "./requirements.js";

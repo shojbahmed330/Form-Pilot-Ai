@@ -8,6 +8,8 @@ import {
 import { ApiError, toErrorResponse } from "./http/errors.js";
 import { registerDocumentRequestRoutes } from "./document-requests/routes.js";
 import type { DocumentRequestService } from "./document-requests/service.js";
+import { registerAutomationRoutes } from "./orchestrator/routes.js";
+import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import {
   buildHealthResponse,
   buildReadinessResponse,
@@ -28,6 +30,7 @@ export type AppDependencies = {
   now?: () => Date;
   documentAccess?: DocumentAccessDependencies;
   documentRequests?: DocumentRequestService;
+  orchestrator?: AutomationOrchestratorService;
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -46,6 +49,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.documentRequests !== undefined) {
     registerDocumentRequestRoutes(app, {
       service: deps.documentRequests,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.orchestrator !== undefined) {
+    registerAutomationRoutes(app, {
+      service: deps.orchestrator,
       sessionResolver: app.services.sessionResolver,
     });
   }
