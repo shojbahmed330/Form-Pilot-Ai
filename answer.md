@@ -6186,3 +6186,18 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
   - Remote handoff session relay and actual human completion UI/API flow (customer page shows status/instructions only; no OTP/password fields or client-side completion bypass).
   - API HTTP routes for handoff/submission actions (SQL RPCs + worker service ports exist locally; live API Supabase repository/worker wiring pending).
   - Hosted apply/RLS verification for Step 6 migrations, real site ToS/legal approvals, and Step 7 standing auto-submit policy/submission evidence retention/site rollout/end-to-end multi-module acceptance.
+
+---
+
+# Autonomous Roadmap Execution Progress - Step 7 Partial Auto-Submit Policy & Evidence/Handoff Foundation (2026-12-16)
+
+**Scope:** Local-only shared policy evaluator + existing local evidence/submission/security foundations; no real site enablement, legal/ToS approval, hosted apply, or external submission.
+
+- Added shared `packages/shared/src/auto-submit.ts` (exported from index, 4 tests; shared total 108 pass):
+  - `evaluateAutoSubmitPolicy` composes the integration execution gate and submission preconditions: default exact-snapshot approval gate (unattended live submission denied unless explicit `unattendedLiveSubmissionApproved`), high-risk sites always require approval + assigned reviewer even with unattended approval (OD-08), stale snapshot hash / stale integration revision invalidation, consent revoked after checkpoint, missing external_submission consent, duplicate submission, and kill-switch blocks; returns `allowed/reason/requiresApproval/requiresAssignedReviewer/highRisk/canDispatchNow`.
+- Existing local evidence/submission foundation reused: `submission_attempts` stores hash/reference-only evidence under allowlisted keys (`receiptHash`, `screenshotHashes`, `pageUrlHash`, `confirmationTextHash`, `errorCode`), receipt reference, immutable terminal rows, staff-only RLS, and append-only organization audit events; `human_handoff_sessions` stores no passwords/OTP/secrets and expires/cancels/completes with audit.
+- Local mock/security test coverage across Steps 1–6: vault/ClamAV, requirements/gap/QR, AI extraction/mapping with prompt-injection/consent/PII redaction, Integration Registry/discovery SSRF, orchestrator missing-doc pause/resume/submission with retries/budget/idempotency, browser mock-site submit/handoff-resume/drift/SSRF/timeout/duplicate/cookie isolation, two-org RLS/audit immutability, worker token/replay/revocation tests. **Not done:** a single integrated multi-module test process and a real approved-site synthetic run.
+- Verification actually run for this increment: shared auto-submit tests 4/4 pass, shared typecheck pass; full shared/API/worker/web/SQL suites were green at Step 6 commit (`fb28462`): shared 104 (now 108 with this increment), API 184, worker 368 pass/7 skipped, web 242, SQL 27/27; workspace format/lint/links/diff and build/typecheck pass.
+- Remaining externally blocked / not implemented:
+  - Real-site enablement and rollout require OD-01/OD-02/OD-04/OD-07/OD-08 owner/legal approvals (per-site ToS, auto-submit authority, high-risk policy, evidence retention U-23); no real site or customer data was used or enabled.
+  - Evidence retention/deletion hooks and legal retention period; production notification/email channel (U-13/U-27); production browser runtime/Playwright approval; production queue/API repository wiring; hosted apply/RLS verification for all local Step 3–6 migrations; Steps 8–9 remaining polish/pre-launch items (hosted verification, live auth/credential rotation, accessibility tooling approval, deployment/security sign-off).
