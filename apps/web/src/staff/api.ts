@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
 import { supabase } from "../lib/supabase";
 
 export class StaffDataError extends Error {
@@ -319,6 +320,207 @@ export async function updateOrganizationSettings(
   }
 }
 
+export type StaffIntegrationRevision = {
+  id: string;
+  version: number;
+  status: string;
+  spec: IntegrationSpec;
+  specHash: string;
+  createdAt: string;
+  reviewedAt: string | null;
+};
+
+export type StaffIntegrationEntry = {
+  id: string;
+  canonicalDomain: string;
+  canonicalUrl: string;
+  displayName: string;
+  institutionName: string | null;
+  programName: string | null;
+  status: string;
+  tosStatus: string;
+  riskTier: string;
+  healthStatus: string;
+  currentRevisionId: string | null;
+  ownerLabel: string;
+  updatedAt: string;
+  revisions: StaffIntegrationRevision[];
+  enablement: {
+    enabled: boolean;
+    integrationRevisionId: string;
+    enabledAt: string;
+    disabledAt: string | null;
+  } | null;
+  killSwitches: Array<{
+    id: string;
+    scope: string;
+    active: boolean;
+    reason: string;
+    activatedAt: string;
+    deactivatedAt: string | null;
+    organizationId: string | null;
+    integrationId: string | null;
+  }>;
+};
+
+export type StaffIntegrationRegistry = {
+  organizationId: string;
+  entries: StaffIntegrationEntry[];
+};
+
+export async function loadStaffIntegrationRegistry(
+  organizationId: string,
+): Promise<StaffIntegrationRegistry> {
+  const client = requireClient();
+  const [integrationsResult, revisionsResult, enablementsResult, switchesResult] =
+    await Promise.all([
+      client
+        .from("site_integrations")
+        .select(
+          "id,canonical_domain,canonical_url,display_name,institution_name,program_name,status,tos_status,risk_tier,health_status,current_revision_id,owner_label,updated_at",
+        )
+        .order("display_name", { ascending: true }),
+      client
+        .from("site_integration_revisions")
+        .select("id,integration_id,version,status,spec_json,spec_hash,created_at,reviewed_at")
+        .order("version", { ascending: false }),
+      client
+        .from("site_integration_tenant_enablements")
+        .select(
+          "id,organization_id,integration_id,integration_revision_id,enabled,enabled_at,disabled_at",
+        )
+        .eq("organization_id", organizationId),
+      client
+        .from("site_integration_kill_switches")
+        .select("id,scope,integration_id,organization_id,active,reason,activated_at,deactivated_at")
+        .order("activated_at", { ascending: false }),
+    ]);
+
+  if (
+    integrationsResult.error !== null ||
+    integrationsResult.data === null ||
+    revisionsResult.error !== null ||
+    revisionsResult.data === null ||
+    enablementsResult.error !== null ||
+    enablementsResult.data === null ||
+    switchesResult.error !== null ||
+    switchesResult.data === null
+  ) {
+    throw new StaffDataError("We could not load the integration registry. Please try again.");
+  }
+
+  const revisionsByIntegration = new Map<string, StaffIntegrationRevision[]>();
+
+  for (const row of revisionsResult.data) {
+    let spec: IntegrationSpec;
+
+    try {
+      spec = validateIntegrationSpec(row.spec_json);
+    } catch {
+      throw new StaffDataError("The integration registry contains an invalid site spec.");
+    }
+
+    const revision: StaffIntegrationRevision = {
+      id: row.id,
+      version: row.version,
+      status: row.status,
+      spec,
+      specHash: row.spec_hash,
+      createdAt: row.created_at,
+      reviewedAt: row.reviewed_at ?? null,
+    };
+    const existing = revisionsByIntegration.get(row.integration_id) ?? [];
+    existing.push(revision);
+    revisionsByIntegration.set(row.integration_id, existing);
+  }
+
+  const enablementByIntegration = new Map<
+    string,
+    NonNullable<StaffIntegrationEntry["enablement"]>
+  >();
+
+  for (const row of enablementsResult.data) {
+    if (row.organization_id !== organizationId) {
+      continue;
+    }
+
+    enablementByIntegration.set(row.integration_id, {
+      enabled: row.enabled,
+      integrationRevisionId: row.integration_revision_id,
+      enabledAt: row.enabled_at,
+      disabledAt: row.disabled_at ?? null,
+    });
+  }
+
+  const entries: StaffIntegrationEntry[] = integrationsResult.data.map((row) => ({
+    id: row.id,
+    canonicalDomain: row.canonical_domain,
+    canonicalUrl: row.canonical_url,
+    displayName: row.display_name,
+    institutionName: row.institution_name ?? null,
+    programName: row.program_name ?? null,
+    status: row.status,
+    tosStatus: row.tos_status,
+    riskTier: row.risk_tier,
+    healthStatus: row.health_status,
+    currentRevisionId: row.current_revision_id ?? null,
+    ownerLabel: row.owner_label,
+    updatedAt: row.updated_at,
+    revisions: revisionsByIntegration.get(row.id) ?? [],
+    enablement: enablementByIntegration.get(row.id) ?? null,
+    killSwitches: switchesResult.data
+      .filter(
+        (killSwitch) =>
+          killSwitch.active &&
+          (killSwitch.integration_id === null || killSwitch.integration_id === row.id),
+      )
+      .map((killSwitch) => ({
+        id: killSwitch.id,
+        scope: killSwitch.scope,
+        active: killSwitch.active,
+        reason: killSwitch.reason,
+        activatedAt: killSwitch.activated_at,
+        deactivatedAt: killSwitch.deactivated_at ?? null,
+        organizationId: killSwitch.organization_id ?? null,
+        integrationId: killSwitch.integration_id ?? null,
+      })),
+  }));
+
+  return { organizationId, entries };
+}
+
+export async function setStaffIntegrationEnablement(
+  integrationId: string,
+  enabled: boolean,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_set_site_integration_enablement", {
+    p_integration_id: integrationId,
+    p_enabled: enabled,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function setStaffIntegrationKillSwitch(
+  integrationId: string | null,
+  active: boolean,
+  reason: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_set_site_integration_kill_switch", {
+    p_integration_id: integrationId,
+    p_active: active,
+    p_reason: reason,
+  });
+
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
 function mapStaffRpcError(message: string): string {
   const normalized = message.toLowerCase();
 
@@ -435,6 +637,21 @@ function mapStaffRpcError(message: string): string {
   }
   if (normalized.includes("invalid_verification_status")) {
     return "Verification status is not valid.";
+  }
+  if (normalized.includes("site_integration_not_approved")) {
+    return "This integration is not approved for tenant enablement.";
+  }
+  if (normalized.includes("site_integration_tos_not_approved")) {
+    return "Legal/ToS approval is required before enabling this integration.";
+  }
+  if (normalized.includes("site_integration_revision_not_approved")) {
+    return "The current site spec revision is not approved.";
+  }
+  if (normalized.includes("site_integration_kill_switch_invalid")) {
+    return "Enter a short kill-switch reason (up to 500 characters).";
+  }
+  if (normalized.includes("site_integration_not_found")) {
+    return "That integration was not found.";
   }
 
   return "The staff operation could not be completed. Please try again.";

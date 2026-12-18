@@ -1,6 +1,6 @@
 # FormPilot AI — AI Application Autopilot Architecture
 
-**Status:** Owner-approved product direction (2026-12-15). This document is the authoritative architecture target. It supersedes conflicting manual workflow assumptions in earlier Phase 0 documents. Step 3 local-safe contracts, consent/AI audit schema+RPCs, and AI worker extraction/mapping runtime with a disabled-by-default provider are implemented; the full autopilot/orchestrator/browser/live provider remain unimplemented.
+**Status:** Owner-approved product direction (2026-12-15). This document is the authoritative architecture target. It supersedes conflicting manual workflow assumptions in earlier Phase 0 documents. Step 3 local-safe AI contracts/consent/audit/extraction-mapping runtime and Step 4 local-safe Integration Registry + SSRF-guarded draft discovery + staff registry UI are implemented; the full autopilot/orchestrator/browser/live provider/live-site discovery remain unimplemented.
 
 **Related:**
 
@@ -252,7 +252,9 @@ Summary:
 
 **Implemented locally (Step 3, local-safe):** shared AI/consent contracts, versioned consent policies/records with grant/revoke/check/assisted-capture RPCs and RLS, append-only `ai_runs` metadata audit, provider-neutral AI adapter boundary (external provider disabled by default), two-checkpoint consent gate, extraction/mapping processor with untrusted-content framing/schema validation/normalization/provenance/needs-input flags, hashed audit submissions, and AI worker queue/lease/job-token/authenticated-context loop + health runtime with redacted logs. Production API-mediated ports/context issuance, real provider, hosted apply and UI remain pending.
 
-**Not implemented yet:** autopilot orchestrator, site discovery agent, requirement extraction (site pages), browser worker, credential/session broker, submission attempts/evidence, site integration registry, production notification/resume wiring.
+**Implemented locally (Step 4, local-safe):** versioned `site_integrations`/revisions, TypeScript Integration Spec validation/diff/execution gate, tenant enablement pinned to approved revisions, audited per-integration/tenant/global kill switches, append-only canary/drift results, service-role review/canary/authorization RPCs, SSRF-guarded discovery agent producing schema-validated draft specs/requirement suggestions/evidence (no auto-enablement), and `/app/integrations` staff UI with status, revision diff, tenant enablement, and kill switch controls. Live-site discovery wiring, legal/ToS review console, production browser execution and the orchestrator remain pending.
+
+**Not implemented yet:** autopilot orchestrator, production site discovery execution in worker jobs, browser worker, credential/session broker, submission attempts/evidence, production notification/resume wiring, hosted apply of local migrations.
 
 **Existing foundations reusable:** Customer Portal auth/profile/settings/access/applications/activity/notifications; Staff workspace roles/invitations/assignments; immutable application snapshots; request/notification/audit tables; 21 hosted migrations; RLS test patterns; Step 1 vault/scan and Step 2 requirements/gap/document-request flows; Step 3 local AI/consent contracts and worker runtime.
 

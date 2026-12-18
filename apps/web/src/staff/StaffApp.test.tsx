@@ -16,9 +16,15 @@ const submitStaffApplicationForReview = vi.fn();
 const recordStaffApplicationReview = vi.fn();
 const updateOrganizationSettings = vi.fn();
 const acceptStaffInvitation = vi.fn();
+const loadStaffIntegrationRegistry = vi.fn();
+const setStaffIntegrationEnablement = vi.fn();
+const setStaffIntegrationKillSwitch = vi.fn();
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
+  loadStaffIntegrationRegistry: (...args: unknown[]) => loadStaffIntegrationRegistry(...args),
+  setStaffIntegrationEnablement: (...args: unknown[]) => setStaffIntegrationEnablement(...args),
+  setStaffIntegrationKillSwitch: (...args: unknown[]) => setStaffIntegrationKillSwitch(...args),
   updateStaffMemberRole: (...args: unknown[]) => updateStaffMemberRole(...args),
   removeStaffMember: (...args: unknown[]) => removeStaffMember(...args),
   updateOrganization: (...args: unknown[]) => updateOrganization(...args),
@@ -118,6 +124,110 @@ const workspace = {
   ],
 };
 
+const integrationSpec = {
+  canonicalDomain: "example.edu",
+  canonicalUrl: "https://example.edu/admissions/apply",
+  displayName: "Example University Admissions",
+  institutionName: "Example University",
+  programName: "Computer Science",
+  urlPatterns: ["/admissions/apply"],
+  fieldMap: [
+    {
+      externalKey: "full_name",
+      label: "Full name",
+      semanticKey: "full_name",
+      source: "profile" as const,
+      required: true,
+      selector: "#full_name",
+      inputType: "text",
+    },
+  ],
+  requirementRefs: ["full_name"],
+  authMethod: "public" as const,
+  blockers: [{ type: "captcha" as const, selector: "#captcha" }],
+  successSignal: { selector: "#confirmation", receiptFormat: "unknown" as const },
+  selectors: [
+    { name: "full_name", selector: "#full_name", required: true, kind: "field" as const },
+    { name: "submit", selector: "#submit", required: true, kind: "submit" as const },
+  ],
+  testTargetUrl: "https://example.edu/admissions/apply",
+  riskTier: "standard" as const,
+  tosNotes: "Synthetic test site",
+};
+
+function registryFixture(
+  overrides: {
+    enabled?: boolean;
+    killSwitchActive?: boolean;
+  } = {},
+) {
+  const enabled = overrides.enabled ?? false;
+  const killSwitchActive = overrides.killSwitchActive ?? false;
+
+  return {
+    organizationId: "org-1",
+    entries: [
+      {
+        id: "int-1",
+        canonicalDomain: "example.edu",
+        canonicalUrl: "https://example.edu/admissions/apply",
+        displayName: "Example University Admissions",
+        institutionName: "Example University",
+        programName: "Computer Science",
+        status: "approved",
+        tosStatus: "approved",
+        riskTier: "standard",
+        healthStatus: "passing",
+        currentRevisionId: "rev-2",
+        ownerLabel: "platform-legal",
+        updatedAt: "2026-12-16T10:00:00.000Z",
+        revisions: [
+          {
+            id: "rev-2",
+            version: 2,
+            status: "approved",
+            spec: { ...integrationSpec, displayName: "Example University Graduate Admissions" },
+            specHash: "b".repeat(64),
+            createdAt: "2026-12-16T10:00:00.000Z",
+            reviewedAt: "2026-12-16T10:05:00.000Z",
+          },
+          {
+            id: "rev-1",
+            version: 1,
+            status: "superseded",
+            spec: integrationSpec,
+            specHash: "a".repeat(64),
+            createdAt: "2026-12-15T10:00:00.000Z",
+            reviewedAt: "2026-12-15T10:05:00.000Z",
+          },
+        ],
+        enablement: enabled
+          ? {
+              enabled: true,
+              integrationRevisionId: "rev-2",
+              enabledAt: "2026-12-16T10:10:00.000Z",
+              disabledAt: null,
+            }
+          : null,
+        killSwitches: killSwitchActive
+          ? [
+              {
+                id: "switch-1",
+                scope: "tenant",
+                active: true,
+                reason: "Emergency maintenance",
+                activatedAt: "2026-12-16T10:15:00.000Z",
+                deactivatedAt: null,
+                organizationId: "org-1",
+                integrationId: "int-1",
+              },
+            ]
+          : [],
+      },
+    ],
+  };
+}
+
 function renderApp(pathname = "/app", overrides: Partial<AuthContextValue> = {}) {
   return render(
     <AuthContext.Provider value={{ ...baseAuth, ...overrides }}>
@@ -140,6 +250,9 @@ beforeEach(() => {
   recordStaffApplicationReview.mockReset();
   updateOrganizationSettings.mockReset();
   acceptStaffInvitation.mockReset();
+  loadStaffIntegrationRegistry.mockReset();
+  setStaffIntegrationEnablement.mockReset();
+  setStaffIntegrationKillSwitch.mockReset();
 });
 
 describe("StaffApp", () => {
@@ -536,5 +649,84 @@ describe("StaffApp", () => {
 
     await waitFor(() => expect(loadStaffWorkspace).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("heading", { name: "Alpha Agency" })).toBeInTheDocument();
+  });
+
+  it("shows integration status, revision diff, and tenant enablement for owners", async () => {
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    loadStaffIntegrationRegistry.mockResolvedValue(registryFixture());
+    setStaffIntegrationEnablement.mockResolvedValue(undefined);
+
+    renderApp("/app/integrations");
+
+    expect(await screen.findByRole("heading", { name: "Integrations" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Example University Admissions" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Status: approved")).toBeInTheDocument();
+    expect(screen.getByText("ToS: approved")).toBeInTheDocument();
+    expect(screen.getByText("Risk: standard")).toBeInTheDocument();
+    expect(screen.getByText("Health: passing")).toBeInTheDocument();
+    expect(screen.getByText("Not enabled")).toBeInTheDocument();
+    expect(screen.getByText(/displayName/)).toBeInTheDocument();
+    expect(screen.getByText(/Example University Graduate Admissions/)).toBeInTheDocument();
+    expect(loadStaffIntegrationRegistry).toHaveBeenCalledWith("org-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable for tenant" }));
+    await waitFor(() => expect(setStaffIntegrationEnablement).toHaveBeenCalledWith("int-1", true));
+  });
+
+  it("activates and deactivates a tenant kill switch with a reason", async () => {
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    loadStaffIntegrationRegistry.mockResolvedValue(registryFixture());
+    setStaffIntegrationKillSwitch.mockResolvedValue(undefined);
+
+    renderApp("/app/integrations");
+
+    const reasonInput = await screen.findByLabelText(
+      "Kill switch reason for Example University Admissions",
+    );
+    expect(screen.getByRole("button", { name: "Activate kill switch" })).toBeDisabled();
+    fireEvent.change(reasonInput, { target: { value: "Emergency maintenance" } });
+    fireEvent.click(screen.getByRole("button", { name: "Activate kill switch" }));
+    await waitFor(() =>
+      expect(setStaffIntegrationKillSwitch).toHaveBeenCalledWith(
+        "int-1",
+        true,
+        "Emergency maintenance",
+      ),
+    );
+  });
+
+  it("shows an active tenant kill switch and allows deactivation", async () => {
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    loadStaffIntegrationRegistry.mockResolvedValue(registryFixture({ killSwitchActive: true }));
+    setStaffIntegrationKillSwitch.mockResolvedValue(undefined);
+
+    renderApp("/app/integrations");
+
+    expect(await screen.findByText("Tenant kill switch active")).toBeInTheDocument();
+    const reasonInput = await screen.findByLabelText(
+      "Kill switch reason for Example University Admissions",
+    );
+    fireEvent.change(reasonInput, { target: { value: "Maintenance complete" } });
+    fireEvent.click(screen.getByRole("button", { name: "Deactivate kill switch" }));
+    await waitFor(() =>
+      expect(setStaffIntegrationKillSwitch).toHaveBeenCalledWith(
+        "int-1",
+        false,
+        "Maintenance complete",
+      ),
+    );
+  });
+
+  it("denies the integration registry page to non-admin staff", async () => {
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, role: "operator" });
+
+    renderApp("/app/integrations");
+
+    expect(
+      await screen.findByText(/Only Owners and Admins can view or manage/i),
+    ).toBeInTheDocument();
+    expect(loadStaffIntegrationRegistry).not.toHaveBeenCalled();
   });
 });

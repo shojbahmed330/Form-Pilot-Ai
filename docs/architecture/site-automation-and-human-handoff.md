@@ -1,6 +1,6 @@
 # FormPilot AI — External Site Automation, Credentials & Human Handoff
 
-**Status:** Architecture specification for owner-approved AI Application Autopilot direction (2026-12-15). Not implemented yet.
+**Status:** Architecture specification for owner-approved AI Application Autopilot direction (2026-12-15). Step 4 local-safe Integration Registry schema/RPCs/RLS, SSRF-guarded discovery agent, and staff registry UI are implemented; production browser execution, login/session handoff, credential broker, and legal ToS approvals remain unimplemented.
 
 **Related:** [`ai-application-autopilot.md`](ai-application-autopilot.md), [`document-requirements-and-qr-upload.md`](document-requirements-and-qr-upload.md), [`../phase-0/browser-automation-policy.md`](../phase-0/browser-automation-policy.md)
 

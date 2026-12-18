@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { diffIntegrationSpecs } from "@formpilot/shared/integrations";
 import { useAuth } from "../auth/context";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
@@ -16,9 +17,12 @@ import {
   createStaffAssignment,
   createStaffInvitation,
   loadStaffWorkspace,
+  loadStaffIntegrationRegistry,
   deleteStaffApplicationField,
   recordStaffApplicationReview,
   setStaffApplicationField,
+  setStaffIntegrationEnablement,
+  setStaffIntegrationKillSwitch,
   verifyStaffApplicationField,
   removeStaffAssignment,
   removeStaffMember,
@@ -28,11 +32,20 @@ import {
   updateOrganization,
   updateOrganizationSettings,
   updateStaffMemberRole,
+  type StaffIntegrationEntry,
+  type StaffIntegrationRegistry,
   type StaffWorkspace,
 } from "./api";
 import { TextField } from "../portal/components/TextField";
 
-type StaffPage = "overview" | "staff" | "customers" | "applications" | "settings" | "not-found";
+type StaffPage =
+  | "overview"
+  | "staff"
+  | "customers"
+  | "applications"
+  | "integrations"
+  | "settings"
+  | "not-found";
 
 const ROLE_LABELS: Record<string, string> = {
   owner: "Owner",
@@ -295,6 +308,12 @@ const NAV_ITEMS: Array<{
     label: "Applications",
     roles: ["owner", "admin", "operator", "reviewer"],
   },
+  {
+    id: "integrations",
+    href: "/app/integrations",
+    label: "Integrations",
+    roles: ["owner", "admin"],
+  },
   { id: "settings", href: "/app/settings", label: "Settings", roles: ["owner", "admin"] },
 ];
 
@@ -304,8 +323,13 @@ function resolvePage(pathname: string): StaffPage {
   if (normalized === "/app/staff") return "staff";
   if (normalized === "/app/customers") return "customers";
   if (normalized === "/app/applications") return "applications";
+  if (normalized === "/app/integrations") return "integrations";
   if (normalized === "/app/settings") return "settings";
   return "not-found";
+}
+
+function truncateDiffValue(value: string, maxLength = 70): string {
+  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
 }
 
 function staffError(error: unknown): string {
@@ -331,6 +355,11 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [securityMaxExpiryDays, setSecurityMaxExpiryDays] = useState("30");
   const [securityRetentionDays, setSecurityRetentionDays] = useState("365");
   const [securityBusy, setSecurityBusy] = useState(false);
+  const [integrations, setIntegrations] = useState<StaffIntegrationRegistry | null>(null);
+  const [integrationsLoading, setIntegrationsLoading] = useState(false);
+  const [integrationsError, setIntegrationsError] = useState<string | null>(null);
+  const [integrationBusyId, setIntegrationBusyId] = useState<string | null>(null);
+  const [killSwitchReason, setKillSwitchReason] = useState<Record<string, string>>({});
   const [inviteAcceptToken, setInviteAcceptToken] = useState("");
   const [inviteAcceptBusy, setInviteAcceptBusy] = useState(false);
   const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
@@ -370,6 +399,33 @@ export function StaffApp({ pathname }: { pathname: string }) {
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  const loadIntegrations = useCallback(async () => {
+    if (
+      !configured ||
+      status !== "authenticated" ||
+      page !== "integrations" ||
+      workspace === null ||
+      (workspace.role !== "owner" && workspace.role !== "admin")
+    ) {
+      return;
+    }
+
+    setIntegrationsLoading(true);
+    setIntegrationsError(null);
+
+    try {
+      setIntegrations(await loadStaffIntegrationRegistry(workspace.organization.id));
+    } catch (loadError) {
+      setIntegrationsError(staffError(loadError));
+    } finally {
+      setIntegrationsLoading(false);
+    }
+  }, [configured, page, status, workspace]);
+
+  useEffect(() => {
+    void loadIntegrations();
+  }, [loadIntegrations]);
 
   useEffect(() => {
     if (workspace !== null) {
@@ -597,6 +653,68 @@ export function StaffApp({ pathname }: { pathname: string }) {
     }
   };
 
+  const handleSetIntegrationEnablement = async (entry: StaffIntegrationEntry, enabled: boolean) => {
+    if (integrationBusyId !== null) return;
+    setIntegrationBusyId(entry.id);
+    setNotice(null);
+
+    try {
+      await setStaffIntegrationEnablement(entry.id, enabled);
+      setNotice({
+        variant: "success",
+        message: enabled
+          ? `${entry.displayName} enabled for your organization.`
+          : `${entry.displayName} disabled for your organization.`,
+      });
+      await loadIntegrations();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Integration enablement update failed.",
+      });
+    } finally {
+      setIntegrationBusyId(null);
+    }
+  };
+
+  const handleSetIntegrationKillSwitch = async (entry: StaffIntegrationEntry, active: boolean) => {
+    if (integrationBusyId !== null) return;
+    const reason = (killSwitchReason[entry.id] ?? "").trim();
+
+    if (reason.length === 0) {
+      setNotice({ variant: "error", message: "Enter a kill-switch reason first." });
+      return;
+    }
+
+    setIntegrationBusyId(entry.id);
+    setNotice(null);
+
+    try {
+      await setStaffIntegrationKillSwitch(entry.id, active, reason);
+      setKillSwitchReason((current) => ({ ...current, [entry.id]: "" }));
+      setNotice({
+        variant: "success",
+        message: active
+          ? `Tenant kill switch activated for ${entry.displayName}.`
+          : `Tenant kill switch deactivated for ${entry.displayName}.`,
+      });
+      await loadIntegrations();
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Kill-switch update failed.",
+      });
+    } finally {
+      setIntegrationBusyId(null);
+    }
+  };
+
   const handleAcceptInvitation = async () => {
     if (inviteAcceptBusy) return;
     const token = inviteAcceptToken.trim();
@@ -712,6 +830,23 @@ export function StaffApp({ pathname }: { pathname: string }) {
     page === "not-found"
       ? "Page not found"
       : (NAV_ITEMS.find((item) => item.id === page)?.label ?? "Workspace");
+  const integrationEntries = integrations?.entries ?? [];
+  const activeRegistrySwitches =
+    integrations === null
+      ? []
+      : Array.from(
+          new Map(
+            integrations.entries
+              .flatMap((entry) => entry.killSwitches)
+              .map((killSwitch) => [killSwitch.id, killSwitch]),
+          ).values(),
+        );
+  const platformSwitches = activeRegistrySwitches.filter(
+    (killSwitch) => killSwitch.scope === "global" || killSwitch.scope === "integration",
+  );
+  const tenantWideSwitches = activeRegistrySwitches.filter(
+    (killSwitch) => killSwitch.scope === "tenant" && killSwitch.integrationId === null,
+  );
 
   return (
     <div className="min-h-screen bg-[#f4f7fb] text-slate-900">
@@ -1396,6 +1531,294 @@ export function StaffApp({ pathname }: { pathname: string }) {
               ) : null}
             </PortalCard>
           </>
+        ) : null}
+
+        {page === "integrations" ? (
+          workspace.role !== "owner" && workspace.role !== "admin" ? (
+            <Alert variant="error" title="Owner/Admin required">
+              Only Owners and Admins can view or manage the site integration registry.
+            </Alert>
+          ) : (
+            <>
+              <Alert variant="info" title="Integration governance">
+                Site specs require legal/ToS approval before tenant enablement. Draft specs never
+                execute. Tenant enablement and kill switches are restricted to Owners and Admins and
+                recorded in the immutable registry audit trail.
+              </Alert>
+
+              {platformSwitches.length > 0 ? (
+                <Alert variant="error" title="Platform kill switch active">
+                  {platformSwitches.map((killSwitch) => (
+                    <p key={killSwitch.id}>
+                      {killSwitch.scope} switch: {killSwitch.reason}
+                    </p>
+                  ))}
+                </Alert>
+              ) : null}
+
+              {tenantWideSwitches.length > 0 ? (
+                <Alert variant="error" title="Tenant-wide kill switch active">
+                  {tenantWideSwitches.map((killSwitch) => (
+                    <p key={killSwitch.id}>{killSwitch.reason}</p>
+                  ))}
+                </Alert>
+              ) : null}
+
+              {integrationsError !== null ? (
+                <>
+                  <Alert variant="error" title="Integration registry unavailable">
+                    {integrationsError}
+                  </Alert>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      void loadIntegrations();
+                    }}
+                  >
+                    Try again
+                  </Button>
+                </>
+              ) : integrationsLoading && integrations === null ? (
+                <LoadingSkeletonCard label="Loading integration registry" />
+              ) : integrations === null || integrationEntries.length === 0 ? (
+                <PortalCard>
+                  <EmptyState
+                    icon="applications"
+                    title="No site integrations yet"
+                    description="Approved site specs will appear here after discovery and policy review."
+                  />
+                </PortalCard>
+              ) : (
+                <div className="space-y-4" aria-label="Site integrations">
+                  {integrationEntries.map((entry) => {
+                    const orderedRevisions = [...entry.revisions].sort(
+                      (left, right) => right.version - left.version,
+                    );
+                    const currentRevision =
+                      orderedRevisions.find(
+                        (revision) => revision.id === entry.currentRevisionId,
+                      ) ?? orderedRevisions[0];
+                    const enabled = entry.enablement?.enabled === true;
+                    const eligibleForEnablement =
+                      entry.status === "approved" &&
+                      entry.tosStatus === "approved" &&
+                      currentRevision?.status === "approved";
+                    const tenantSwitch = entry.killSwitches.find(
+                      (killSwitch) =>
+                        killSwitch.scope === "tenant" &&
+                        killSwitch.integrationId === entry.id &&
+                        killSwitch.active,
+                    );
+                    const reasonDraft = killSwitchReason[entry.id] ?? "";
+
+                    return (
+                      <PortalCard
+                        key={entry.id}
+                        title={entry.displayName}
+                        description={`${entry.canonicalDomain} · ${entry.canonicalUrl}`}
+                      >
+                        <div
+                          className="flex flex-wrap gap-2"
+                          aria-label={`${entry.displayName} status`}
+                        >
+                          <Badge
+                            tone={
+                              entry.status === "approved"
+                                ? "success"
+                                : entry.status === "prohibited"
+                                  ? "danger"
+                                  : "warning"
+                            }
+                          >
+                            Status: {entry.status}
+                          </Badge>
+                          <Badge tone={entry.tosStatus === "approved" ? "success" : "warning"}>
+                            ToS: {entry.tosStatus}
+                          </Badge>
+                          <Badge tone={entry.riskTier === "high" ? "warning" : "neutral"}>
+                            Risk: {entry.riskTier}
+                          </Badge>
+                          <Badge
+                            tone={
+                              entry.healthStatus === "passing"
+                                ? "success"
+                                : entry.healthStatus === "failing"
+                                  ? "danger"
+                                  : "warning"
+                            }
+                          >
+                            Health: {entry.healthStatus}
+                          </Badge>
+                          <Badge tone={enabled ? "success" : "neutral"}>
+                            {enabled ? "Tenant enabled" : "Not enabled"}
+                          </Badge>
+                          {tenantSwitch === undefined ? null : (
+                            <Badge tone="danger">Tenant kill switch active</Badge>
+                          )}
+                        </div>
+
+                        <dl className="mt-4 grid gap-3 text-xs sm:grid-cols-3">
+                          <div>
+                            <dt className="font-semibold uppercase tracking-wide text-slate-500">
+                              Current revision
+                            </dt>
+                            <dd className="mt-1 text-slate-800">
+                              {currentRevision === undefined
+                                ? "—"
+                                : `v${currentRevision.version} · ${currentRevision.status}`}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold uppercase tracking-wide text-slate-500">
+                              Owner
+                            </dt>
+                            <dd className="mt-1 text-slate-800">{entry.ownerLabel}</dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold uppercase tracking-wide text-slate-500">
+                              Auth method
+                            </dt>
+                            <dd className="mt-1 text-slate-800">
+                              {currentRevision?.spec.authMethod ?? "—"}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        <div className="mt-4">
+                          <h3 className="text-sm font-semibold text-slate-900">Version history</h3>
+                          <ol
+                            className="mt-2 space-y-2"
+                            aria-label={`Revision history for ${entry.displayName}`}
+                          >
+                            {orderedRevisions.map((revision) => {
+                              const previous = orderedRevisions.find(
+                                (candidate) => candidate.version === revision.version - 1,
+                              );
+                              const changes =
+                                previous === undefined
+                                  ? []
+                                  : diffIntegrationSpecs(previous.spec, revision.spec);
+
+                              return (
+                                <li
+                                  key={revision.id}
+                                  className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-semibold text-slate-900">
+                                      v{revision.version} · {revision.status}
+                                    </span>
+                                    <span className="font-mono text-[11px] text-slate-500">
+                                      {revision.specHash.slice(0, 12)}…
+                                    </span>
+                                  </div>
+                                  {previous === undefined ? (
+                                    <p className="mt-1 text-slate-600">Initial revision.</p>
+                                  ) : changes.length === 0 ? (
+                                    <p className="mt-1 text-slate-600">
+                                      No spec changes from v{previous.version}.
+                                    </p>
+                                  ) : (
+                                    <ul
+                                      className="mt-1 space-y-1"
+                                      aria-label={`Changes in revision v${revision.version}`}
+                                    >
+                                      {changes.slice(0, 8).map((change) => (
+                                        <li key={change.path} className="break-words">
+                                          <span className="font-mono font-semibold text-slate-800">
+                                            {change.path}
+                                          </span>
+                                          : {truncateDiffValue(change.before)} →{" "}
+                                          {truncateDiffValue(change.after)}
+                                        </li>
+                                      ))}
+                                      {changes.length > 8 ? (
+                                        <li>+{changes.length - 8} more changed fields</li>
+                                      ) : null}
+                                    </ul>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4">
+                          {enabled ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              loading={integrationBusyId === entry.id}
+                              disabled={integrationBusyId !== null}
+                              onClick={() => void handleSetIntegrationEnablement(entry, false)}
+                            >
+                              Disable for tenant
+                            </Button>
+                          ) : eligibleForEnablement ? (
+                            <Button
+                              type="button"
+                              variant="portal"
+                              loading={integrationBusyId === entry.id}
+                              disabled={integrationBusyId !== null}
+                              onClick={() => void handleSetIntegrationEnablement(entry, true)}
+                            >
+                              Enable for tenant
+                            </Button>
+                          ) : (
+                            <p className="text-xs text-slate-600">
+                              Not eligible for tenant enablement until policy, ToS, and current
+                              revision are approved.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+                          <TextField
+                            label={`Kill switch reason for ${entry.displayName}`}
+                            value={reasonDraft}
+                            onChange={(event) =>
+                              setKillSwitchReason((current) => ({
+                                ...current,
+                                [entry.id]: event.target.value,
+                              }))
+                            }
+                            hint="Required to activate or deactivate a tenant kill switch (max 500 characters)."
+                            disabled={integrationBusyId !== null}
+                          />
+                          {tenantSwitch === undefined ? (
+                            <Button
+                              type="button"
+                              variant="danger"
+                              loading={integrationBusyId === entry.id}
+                              disabled={
+                                integrationBusyId !== null || reasonDraft.trim().length === 0
+                              }
+                              onClick={() => void handleSetIntegrationKillSwitch(entry, true)}
+                            >
+                              Activate kill switch
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="danger"
+                              loading={integrationBusyId === entry.id}
+                              disabled={
+                                integrationBusyId !== null || reasonDraft.trim().length === 0
+                              }
+                              onClick={() => void handleSetIntegrationKillSwitch(entry, false)}
+                            >
+                              Deactivate kill switch
+                            </Button>
+                          )}
+                        </div>
+                      </PortalCard>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )
         ) : null}
 
         {page === "settings" ? (

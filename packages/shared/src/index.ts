@@ -9,6 +9,7 @@ export * from "./document-vault.js";
 export * from "./domain-ids.js";
 export * from "./errors.js";
 export * from "./ids.js";
+export * from "./integrations.js";
 export * from "./job-token.js";
 export * from "./jobs.js";
 export * from "./permissions.js";
