@@ -165,7 +165,10 @@ export function matchRoute(pathname: string): RouteMatch {
     return { route, normalizedPath, notFound: false, layout: route.layout };
   }
 
-  if (normalizedPath.startsWith("/portal/document-requests/")) {
+  if (
+    normalizedPath.startsWith("/portal/document-requests/") ||
+    normalizedPath.startsWith("/portal/handoffs/")
+  ) {
     return { route: null, normalizedPath, notFound: false, layout: "document-request" };
   }
 

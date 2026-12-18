@@ -57,6 +57,11 @@ const DocumentRequestPage = lazy(() =>
     default: module.DocumentRequestPage,
   })),
 );
+const HandoffPage = lazy(() =>
+  import("./pages/HandoffPage").then((module) => ({
+    default: module.HandoffPage,
+  })),
+);
 
 function PortalRouteFallback() {
   return (
@@ -80,6 +85,18 @@ export function PortalApp({ pathname }: PortalAppProps) {
       <PortalLayout pathname="/portal/documents">
         <Suspense fallback={<PortalRouteFallback />}>
           <DocumentRequestPage token={token} />
+        </Suspense>
+      </PortalLayout>
+    );
+  }
+
+  if (normalized.startsWith("/portal/handoffs/")) {
+    const handoffId = normalized.slice("/portal/handoffs/".length);
+
+    return (
+      <PortalLayout pathname="/portal/applications">
+        <Suspense fallback={<PortalRouteFallback />}>
+          <HandoffPage handoffId={handoffId} />
         </Suspense>
       </PortalLayout>
     );

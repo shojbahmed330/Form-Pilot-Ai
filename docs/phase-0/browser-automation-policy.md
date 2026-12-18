@@ -1,6 +1,6 @@
 # FormPilot AI — Browser Automation Policy
 
-**Status:** Updated for owner-approved AI Application Autopilot direction (2026-12-15). Architecture target only; no browser worker/automation exists yet. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
+**Status:** Updated for owner-approved AI Application Autopilot direction (2026-12-15). Local-safe Step 6 layers exist (submission authorization/idempotency/evidence schema+RPCs, handoff sessions, fail-closed browser submission service with mock-site tests, handoff token broker, customer handoff status page); real browser runtime/Playwright and live external submission are not approved/implemented. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
 
 **Related:** [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md), [`../architecture/site-automation-and-human-handoff.md`](../architecture/site-automation-and-human-handoff.md), [`human-approval-workflow.md`](human-approval-workflow.md)
 

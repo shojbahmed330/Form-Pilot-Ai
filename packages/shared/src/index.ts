@@ -1,6 +1,7 @@
 export * from "./db-types.placeholder.js";
 export * from "./ai.js";
 export * from "./applications.js";
+export * from "./browser-automation.js";
 export * from "./customer-deletion.js";
 export * from "./customer-identity.js";
 export * from "./customer-profile.js";

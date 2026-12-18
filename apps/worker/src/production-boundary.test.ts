@@ -47,6 +47,15 @@ describe("production boundary", () => {
     expect(provider).not.toContain("fetch(");
   });
 
+  it("keeps the browser submission driver fail-closed without Playwright", () => {
+    const submissionWorker = read("./browser/submission-worker.ts");
+
+    expect(submissionWorker).toContain("createDisabledBrowserSiteDriver");
+    expect(submissionWorker).toContain("browser_runtime_unavailable");
+    expect(submissionWorker).not.toContain("../testing/");
+    expect(submissionWorker).not.toContain("playwright");
+  });
+
   it("runs the vault scanner through the parsed environment and runtime", () => {
     const main = read("./vault/main.ts");
 
