@@ -22,6 +22,8 @@
     "start:worker:ai": "pnpm --filter @formpilot/worker start:ai",
     "start:worker:browser": "pnpm --filter @formpilot/worker start:browser",
     "start:worker:deletion": "pnpm --filter @formpilot/worker start:deletion",
+    "start:worker:maintenance": "pnpm --filter @formpilot/worker start:maintenance",
+    "dev:worker:maintenance": "pnpm --filter @formpilot/worker dev:maintenance",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run && node --test scripts/*.test.mjs",

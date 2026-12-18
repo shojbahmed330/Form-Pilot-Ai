@@ -6276,3 +6276,28 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Orchestrator real adapters (discovery/requirements/gap/AI-fill/snapshot/submission) not wired in `server.ts`; current repository/session/handoff/audit/AI pieces are wired, local mocks test the engine.
 - Actual remote browser screen/session relay does not exist; remote handoff is tokenized workflow/status completion + instructions only.
 - Live notification/email delivery and invitation token delivery wiring, Playwright/browser runtime approval, live auth/credential rotation, formal accessibility tooling (axe/Pa11y) + WCAG audit, production hosting/observability/backups/rate limits, real-site allowlist/ToS/legal approvals and final security sign-off remain.
+---
+
+# Autonomous Roadmap Execution Progress — Approval-Free Maintenance Worker (2026-12-19)
+
+**Scope:** Implemented remaining code-only maintenance runtime that does not require external/provider/legal approval. No hosted database changes, no real AI/provider calls, no Playwright installation.
+
+## Implemented
+- Dedicated maintenance worker (`apps/worker/src/maintenance/`):
+  - `config/maintenance-env.ts`: strict env validation (`MAINTENANCE_WORKER_ID`, Supabase URL/service-role key, health host/port, interval, evidence purge limit, log level).
+  - `maintenance/supabase-maintenance-store.ts`: calls only trusted RPCs — `human_handoff_expire_due`, `submit_authorization_expire_due`, `submission_evidence_purge_due` — with service-role headers timeout/error safety and no secret/URL leakage.
+  - `maintenance/runtime.ts` + `maintenance/main.ts`: readiness/health server (`pool: maintenance`), interval cycle, graceful shutdown, safe logs.
+  - `maintenance/maintenance.test.ts`: config, RPC, health/readiness and cycle tests (3 pass).
+  - Root/worker scripts: `start:worker:maintenance`, `dev:worker:maintenance`.
+  - `.env.example` maintenance variables documented.
+- This supplies the missing scheduled runtime for handoff expiry, standing-authorization expiry, and 180-day evidence retention purge already implemented in local SQL migrations.
+
+## Approval-blocked items (not implemented in this step)
+- Hosted Supabase migration/RLS apply: linked target `rpxyaemdmcxwszulzhuw` is marked production and CLI returns 403 privilege error; `AGENTS.md` forbids production DB modification. Needs non-production target/ref + privilege or owner-operated production window.
+- OpenRouter real calls: adapter exists but no API key in environment; needs server-side key + DPA/legal/cross-border approval before real customer data.
+- Worker API mediation/production AI/browser loop + orchestrator live adapters: need dedicated worker API credential/key management approval and hosted queue schema apply; browser execution additionally needs Playwright/browser runtime approval.
+- Live remote browser screen relay: needs browser runtime/session relay infrastructure approval; remote handoff token workflow is implemented.
+- Live email/invitation delivery: Resend-compatible transport module exists; needs provider/domain/credential approval plus invitation wiring decision.
+- Accessibility axe/Pa11y/Playwright tooling + formal WCAG audit: U-14 tooling approval pending.
+- Production hosting/observability/backups/rate-limit infrastructure: owner infrastructure/residency decisions pending.
+- Real-site allowlist/ToS/legal approval and final credential rotation/security sign-off: owner/legal actions.
