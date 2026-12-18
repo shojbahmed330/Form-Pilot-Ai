@@ -8,6 +8,9 @@ import { ProfilePage } from "./ProfilePage";
 const apiMocks = vi.hoisted(() => ({
   loadCustomerProfile: vi.fn(),
   savePortalProfile: vi.fn(),
+  uploadAvatar: vi.fn(),
+  removeAvatar: vi.fn(),
+  getAvatarUrl: vi.fn(),
 }));
 
 vi.mock("../api", async (importOriginal) => {
@@ -16,6 +19,9 @@ vi.mock("../api", async (importOriginal) => {
     ...actual,
     loadCustomerProfile: apiMocks.loadCustomerProfile,
     savePortalProfile: apiMocks.savePortalProfile,
+    uploadAvatar: apiMocks.uploadAvatar,
+    removeAvatar: apiMocks.removeAvatar,
+    getAvatarUrl: apiMocks.getAvatarUrl,
   };
 });
 
@@ -91,6 +97,9 @@ beforeEach(() => {
     }),
   );
   apiMocks.savePortalProfile.mockResolvedValue({ version: 3, fieldCount: 3 });
+  apiMocks.uploadAvatar.mockResolvedValue("11111111-1111-4111-8111-111111111111/avatar-1.jpg");
+  apiMocks.removeAvatar.mockResolvedValue(undefined);
+  apiMocks.getAvatarUrl.mockResolvedValue("https://storage.example.test/signed-avatar");
 });
 
 describe("ProfilePage", () => {
@@ -286,6 +295,63 @@ describe("ProfilePage", () => {
     expect(screen.queryByRole("button", { name: /edit profile/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Profile details" })).not.toBeInTheDocument();
     expect(apiMocks.loadCustomerProfile).not.toHaveBeenCalled();
+  });
+
+  it("uploads and persists a profile avatar with existing profile fields", async () => {
+    renderProfile();
+    await screen.findByRole("heading", { name: "Ada Lovelace" });
+
+    const file = new File(["synthetic-image"], "avatar.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Upload profile photo"), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(apiMocks.uploadAvatar).toHaveBeenCalledTimes(1);
+    });
+    expect(apiMocks.uploadAvatar).toHaveBeenCalledWith(
+      file,
+      "11111111-1111-4111-8111-111111111111",
+    );
+    await waitFor(() => {
+      expect(apiMocks.savePortalProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          full_name: "Ada Lovelace",
+          avatar_path: "11111111-1111-4111-8111-111111111111/avatar-1.jpg",
+        }),
+      );
+    });
+    expect(await screen.findByText("Photo updated")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Profile photo" })).toHaveAttribute(
+      "src",
+      "https://storage.example.test/signed-avatar",
+    );
+  });
+
+  it("removes a stored avatar and keeps the profile saved without avatar_path", async () => {
+    apiMocks.loadCustomerProfile.mockResolvedValue(
+      profileRecord({
+        full_name: "Ada Lovelace",
+        avatar_path: "11111111-1111-4111-8111-111111111111/avatar-old.png",
+      }),
+    );
+
+    renderProfile();
+    await screen.findByRole("heading", { name: "Ada Lovelace" });
+    expect(await screen.findByRole("img", { name: "Profile photo" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
+
+    await waitFor(() => {
+      expect(apiMocks.removeAvatar).toHaveBeenCalledWith(
+        "11111111-1111-4111-8111-111111111111/avatar-old.png",
+      );
+    });
+    const payload = apiMocks.savePortalProfile.mock.calls[0]?.[0] as Record<string, string>;
+    expect(payload.full_name).toBe("Ada Lovelace");
+    expect(payload).not.toHaveProperty("avatar_path");
+    expect(await screen.findByText("Photo removed")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Profile photo" })).not.toBeInTheDocument();
   });
 
   it("does not expose sensitive identifiers or business data", async () => {

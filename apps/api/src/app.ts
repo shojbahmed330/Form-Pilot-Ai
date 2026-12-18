@@ -8,6 +8,8 @@ import {
 import { ApiError, toErrorResponse } from "./http/errors.js";
 import { registerDocumentRequestRoutes } from "./document-requests/routes.js";
 import type { DocumentRequestService } from "./document-requests/service.js";
+import { registerHandoffRoutes } from "./handoffs/routes.js";
+import type { HandoffService } from "./handoffs/service.js";
 import { registerAutomationRoutes } from "./orchestrator/routes.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import {
@@ -31,6 +33,7 @@ export type AppDependencies = {
   documentAccess?: DocumentAccessDependencies;
   documentRequests?: DocumentRequestService;
   orchestrator?: AutomationOrchestratorService;
+  handoffs?: HandoffService;
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -56,6 +59,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.orchestrator !== undefined) {
     registerAutomationRoutes(app, {
       service: deps.orchestrator,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.handoffs !== undefined) {
+    registerHandoffRoutes(app, {
+      service: deps.handoffs,
       sessionResolver: app.services.sessionResolver,
     });
   }

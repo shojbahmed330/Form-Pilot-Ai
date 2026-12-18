@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../auth/context";
-import { loadCustomerProfile, PortalDataError, savePortalProfile } from "../api";
+import {
+  getAvatarUrl,
+  loadCustomerProfile,
+  PortalDataError,
+  removeAvatar,
+  savePortalProfile,
+  uploadAvatar,
+} from "../api";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
@@ -117,7 +124,12 @@ export function ProfilePage() {
   const [loadingProfile, setLoadingProfile] = useState(configured);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState<number | null>(null);
+  const [customerId, setCustomerId] = useState<string | null>(null);
+  const [avatarPath, setAvatarPath] = useState<string | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const savingRef = useRef(false);
 
@@ -131,7 +143,30 @@ export function ProfilePage() {
     setSaved(next);
     setDraft(next);
     setProfileVersion(record.profileVersion ?? null);
+    setCustomerId(record.customerId);
+    const storedAvatar = record.fields.avatar_path?.trim() ?? "";
+    setAvatarPath(storedAvatar.length > 0 ? storedAvatar : null);
   }, []);
+
+  useEffect(() => {
+    if (avatarPath === null) {
+      setAvatarUrl(null);
+      return;
+    }
+
+    let active = true;
+    void getAvatarUrl(avatarPath)
+      .then((url) => {
+        if (active) setAvatarUrl(url);
+      })
+      .catch(() => {
+        if (active) setAvatarUrl(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [avatarPath]);
 
   const loadProfile = useCallback(async () => {
     if (!configured) {
@@ -257,6 +292,87 @@ export function ProfilePage() {
     }
   };
 
+  const handleAvatarSelected = async (file: File | undefined) => {
+    if (file === undefined || savingRef.current || avatarBusy) return;
+
+    if (customerId === null) {
+      setNotice({
+        variant: "error",
+        title: "Photo not updated",
+        message: "Your customer account is not ready for a photo yet.",
+      });
+      return;
+    }
+
+    setAvatarBusy(true);
+    setNotice(null);
+
+    try {
+      const nextPath = await uploadAvatar(file, customerId);
+      const result = await savePortalProfile({
+        ...profileFieldsForSave(saved),
+        avatar_path: nextPath,
+      });
+
+      if (avatarPath !== null && avatarPath !== nextPath) {
+        await removeAvatar(avatarPath).catch(() => undefined);
+      }
+
+      setAvatarPath(nextPath);
+      setProfileVersion(result.version);
+      setNotice({
+        variant: "success",
+        title: "Photo updated",
+        message: "Your profile photo has been saved to your customer account.",
+      });
+    } catch (error) {
+      setNotice({
+        variant: "error",
+        title: "Photo not updated",
+        message:
+          error instanceof PortalDataError
+            ? error.message
+            : "We couldn't update your profile photo. Please try again.",
+      });
+    } finally {
+      setAvatarBusy(false);
+      if (avatarInputRef.current !== null) {
+        avatarInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleAvatarRemove = async () => {
+    if (avatarPath === null || savingRef.current || avatarBusy) return;
+
+    setAvatarBusy(true);
+    setNotice(null);
+
+    try {
+      const result = await savePortalProfile(profileFieldsForSave(saved));
+      await removeAvatar(avatarPath).catch(() => undefined);
+      setAvatarPath(null);
+      setAvatarUrl(null);
+      setProfileVersion(result.version);
+      setNotice({
+        variant: "success",
+        title: "Photo removed",
+        message: "Your profile photo has been removed from your customer account.",
+      });
+    } catch (error) {
+      setNotice({
+        variant: "error",
+        title: "Photo not updated",
+        message:
+          error instanceof PortalDataError
+            ? error.message
+            : "We couldn't remove your profile photo. Please try again.",
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   if (configured && loadingProfile) {
     return (
       <PortalPageContainer
@@ -352,8 +468,10 @@ export function ProfilePage() {
         <section className="portal-card-enter rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_28px_-18px_rgba(15,23,42,0.25)] sm:p-6">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
-              <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-navy-900 text-xl font-semibold tracking-tight text-white shadow-sm">
-                {initials === "" ? (
+              <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-navy-900 text-xl font-semibold tracking-tight text-white shadow-sm">
+                {avatarUrl !== null ? (
+                  <img src={avatarUrl} alt="Profile photo" className="h-full w-full object-cover" />
+                ) : initials === "" ? (
                   <PortalIcon name="user" className="h-7 w-7" />
                 ) : (
                   <span aria-hidden="true">{initials}</span>
@@ -380,6 +498,42 @@ export function ProfilePage() {
                       ? "No profile details have been saved yet."
                       : `Profile version ${profileVersion} · Saved to your customer account`}
                 </p>
+                {!previewMode ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      aria-label="Upload profile photo"
+                      className="sr-only"
+                      disabled={avatarBusy}
+                      onChange={(event) => {
+                        void handleAvatarSelected(event.target.files?.[0]);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 disabled:opacity-60"
+                    >
+                      <PortalIcon name="upload" className="h-3.5 w-3.5" />
+                      {avatarBusy ? "Updating photo…" : "Upload photo"}
+                    </button>
+                    {avatarPath === null ? null : (
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={() => {
+                          void handleAvatarRemove();
+                        }}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100 disabled:opacity-60"
+                      >
+                        Remove photo
+                      </button>
+                    )}
+                  </div>
+                ) : null}
               </div>
             </div>
 

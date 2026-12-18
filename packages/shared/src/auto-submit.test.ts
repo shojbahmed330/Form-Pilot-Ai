@@ -41,9 +41,23 @@ describe("auto-submit policy evaluator", () => {
       requiresApproval: true,
       canDispatchNow: false,
     });
+
+    expect(
+      evaluateAutoSubmitPolicy({
+        ...base,
+        policyMode: "exact_snapshot_approval",
+        standingAuthorizationActive: true,
+        unattendedLiveSubmissionApproved: true,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      reason: "approval_required",
+      requiresApproval: true,
+      canDispatchNow: false,
+    });
   });
 
-  it("allows dispatch only after exact snapshot approval, or explicit unattended approval for standard-risk sites", () => {
+  it("allows dispatch only after exact snapshot approval, or active standing authorization plus unattended approval", () => {
     expect(
       evaluateAutoSubmitPolicy({
         ...base,
@@ -61,7 +75,36 @@ describe("auto-submit policy evaluator", () => {
     expect(
       evaluateAutoSubmitPolicy({
         ...base,
+        policyMode: "standing_authorization",
+        standingAuthorizationActive: true,
+        unattendedLiveSubmissionApproved: true,
+      }),
+    ).toMatchObject({
+      allowed: true,
+      reason: "allowed",
+      requiresApproval: false,
+      canDispatchNow: true,
+    });
+
+    expect(
+      evaluateAutoSubmitPolicy({
+        ...base,
+        policyMode: "standing_authorization",
+        standingAuthorizationActive: false,
+        approvalGrantedForExactSnapshot: true,
+      }),
+    ).toMatchObject({
+      allowed: true,
+      reason: "allowed",
+      requiresApproval: true,
+      canDispatchNow: true,
+    });
+
+    expect(
+      evaluateAutoSubmitPolicy({
+        ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
       }),
     ).toMatchObject({
@@ -79,6 +122,7 @@ describe("auto-submit policy evaluator", () => {
         policyMode: "full_autopilot",
         integrationGate: allowedGate("high"),
         highRisk: true,
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
       }),
     ).toMatchObject({
@@ -89,6 +133,25 @@ describe("auto-submit policy evaluator", () => {
       highRisk: true,
       canDispatchNow: false,
     });
+
+    expect(
+      evaluateAutoSubmitPolicy({
+        ...base,
+        policyMode: "standing_authorization",
+        integrationGate: allowedGate("high"),
+        highRisk: true,
+        standingAuthorizationActive: true,
+        unattendedLiveSubmissionApproved: true,
+        approvalGrantedForExactSnapshot: true,
+      }),
+    ).toMatchObject({
+      allowed: true,
+      reason: "allowed",
+      requiresApproval: true,
+      requiresAssignedReviewer: true,
+      highRisk: true,
+      canDispatchNow: true,
+    });
   });
 
   it("blocks stale snapshots, stale integration revisions, revoked consent, duplicates, and kill switches", () => {
@@ -96,6 +159,7 @@ describe("auto-submit policy evaluator", () => {
       evaluateAutoSubmitPolicy({
         ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
         snapshotHashMatches: false,
       }),
@@ -105,6 +169,7 @@ describe("auto-submit policy evaluator", () => {
       evaluateAutoSubmitPolicy({
         ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
         integrationRevisionMatches: false,
       }),
@@ -114,6 +179,7 @@ describe("auto-submit policy evaluator", () => {
       evaluateAutoSubmitPolicy({
         ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
         consentRevokedAfterCheckpoint: true,
       }),
@@ -123,6 +189,7 @@ describe("auto-submit policy evaluator", () => {
       evaluateAutoSubmitPolicy({
         ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
         duplicateSubmission: true,
       }),
@@ -132,6 +199,7 @@ describe("auto-submit policy evaluator", () => {
       evaluateAutoSubmitPolicy({
         ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
         killSwitchActive: true,
       }),
@@ -141,6 +209,7 @@ describe("auto-submit policy evaluator", () => {
       evaluateAutoSubmitPolicy({
         ...base,
         policyMode: "full_autopilot",
+        standingAuthorizationActive: true,
         unattendedLiveSubmissionApproved: true,
         externalSubmissionConsentAllowed: false,
       }),

@@ -6201,3 +6201,46 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Remaining externally blocked / not implemented:
   - Real-site enablement and rollout require OD-01/OD-02/OD-04/OD-07/OD-08 owner/legal approvals (per-site ToS, auto-submit authority, high-risk policy, evidence retention U-23); no real site or customer data was used or enabled.
   - Evidence retention/deletion hooks and legal retention period; production notification/email channel (U-13/U-27); production browser runtime/Playwright approval; production queue/API repository wiring; hosted apply/RLS verification for all local Step 3–6 migrations; Steps 8–9 remaining polish/pre-launch items (hosted verification, live auth/credential rotation, accessibility tooling approval, deployment/security sign-off).
+
+---
+
+# Autonomous Roadmap Execution Progress — Owner-Delegated Decisions, CI Fix & Remaining Local Implementations (2026-12-18)
+
+**Scope:** Applied architecture defaults for the remaining open decisions, fixed the failing GitHub Security workflow locally, and implemented the highest-priority remaining local-safe items. Hosted database changes, real AI provider calls/customer data, real external-site submission, Playwright browser binaries, and production credentials remain untouched.
+
+## Decisions recorded (engineering defaults, not legal/DPA/ToS sign-off)
+- `docs/architecture/owner-delegated-engineering-decisions.md` and `docs/phase-0/unresolved-decisions.md` updated for OD-01, OD-02, OD-03, OD-04, OD-05, OD-06/U-02, OD-07/U-23, OD-08, U-03E, P-22, and notification boundary:
+  - **OD-01:** default live submission remains exact-snapshot approval-gated; standing authorization supported only with active scoped customer grant + active `external_submission` consent + integration/canary/kill-switch checks + no duplicate, standard-risk sites only; high-risk always exact approval + assigned reviewer.
+  - **U-02:** global provider-neutral OpenAI-compatible adapter; any configured model/base URL/region can be used later; external provider remains disabled by default; credentials server-side only; DPA/legal approval still required before real customer data.
+  - **OD-04/OD-03:** assisted kiosk default, opt-in remote handoff with opaque hash-only token max 900s; no password/OTP/cookie storage; credential vault remains deferred.
+  - **OD-07/U-23:** hash/reference-only evidence retained 180 days by default, then trusted service-role purge; no raw screenshots/HTML/secrets.
+  - **OD-08:** high-risk sites never allow standing/full unattended submission.
+  - **U-03E/P-22:** provider-neutral container deployment and durable Postgres job queue baseline (existing job/stage RPCs), vendor queue optional behind port.
+
+## Implemented locally
+- **CI Security fix:** `vite` pinned to `6.4.6` via `pnpm.overrides`/web devDependency; `pnpm audit --audit-level high` now reports `No known vulnerabilities found` (previous failure was critical GHSA-p4f5-76q4-ffq7 in `vite < 6.4.6`).
+- **U-02 provider-neutral HTTP AI adapter:** `apps/worker/src/ai/http-provider.ts` + 5 tests. Configurable provider label/model/base URL/path/API key/extra headers/region/timeout; OpenAI-compatible `/chat/completions` request with untrusted-content safety system message, JSON mode option, response-size limit, fenced JSON/content-part parsing, token usage mapping, retryable vs non-retryable status/classifications, no credential/prompt logging; external provider still disabled by default.
+- **U-23 evidence retention:** migration `20261215430000_submission_evidence_retention.sql` adds `evidence_retention_until` (180 days default), `evidence_purged_at`, guard-safe purge path, audit event `submission.evidence_purged`, and service-role `submission_evidence_purge_due(limit, now)` clearing only evidence hashes/receipt while keeping immutable status/audit.
+- **OD-01 standing authorization + revocation race:** migration `20261215440000_application_submit_authorizations.sql` adds `application_submit_authorizations` (tenant/customer/application/site/policy/expiry/revocation, immutable transitions, audit, RLS), customer grant/revoke RPCs, expiry RPC, new `submission_attempt_authorize_with_policy` (delegating internal impl; old 10-arg exact-approval RPC preserved), dispatch-time consent/integration/standing-authorization revalidation in `submission_attempt_mark_external_started`, high-risk refusal, and attempt `authorization_id` linkage. Shared `evaluateAutoSubmitPolicy` updated to require active standing authorization + explicit unattended approval for standing/full modes and never relax high-risk gating.
+- **Automation schema fix + durable repository:** migration `20261215450000_automation_job_approval_columns.sql` adds missing `approval_required/approval_granted_at/approval_granted_by_member_id` columns and service-role `automation_job_create_service`; API `apps/api/src/orchestrator/supabase-repository.ts` implements durable Supabase `AutomationJobRepository` (idempotent create, application creation, find/list, guarded patch/transition error mapping, stage/event append/read) with 4 tests.
+- **Live session resolution:** API `apps/api/src/auth/supabase-session-resolver.ts` resolves Supabase Auth bearer tokens fail-closed via `/auth/v1/user` + staff membership/org or customer identity/shop-link lookups; staff principals carry `memberId`; orchestrator member attribution uses `memberId ?? userId`; all-or-nothing env loader wired in `server.ts`; 5 tests. Service-role/user tokens never placed in URLs or errors.
+- **Handoff API + service authorization:** migration `20261215460000_handoff_api_service_authorization.sql` grants service role the staff/customer authorization check; API `apps/api/src/handoffs/` adds staff/customer GET, complete, staff cancel, and Owner/Admin expire-due routes backed by `SupabaseHandoffRepository` RPC/table calls with tenant/customer checks, hash-only evidence validation, customer-safe response shape, no secret fields; 5 route/repository tests; runtime wired in `server.ts`.
+- **Step 8 portal polish:** Overview now loads real applications, document count, and activity with honest loading/empty/error/live states (sample demo stats/activity removed); Profile supports private avatar upload/signed URL/remove persisted via existing `customer_portal_save_profile` avatar_path validation; tests updated/added.
+- **SQL tests:** new `supabase/tests/evidence_retention_standing_authorization.sql` covers grant/high-risk refusal/RLS/revocation race/dispatch revalidation/standing submit/180-day purge/expiry/audit; full local rollback suite now **28/28 pass**.
+
+## Verification actually run locally
+- shared: **108 tests pass** (13 files), typecheck/build pass.
+- API: **198 tests pass** (25 files), typecheck/build pass.
+- worker: **373 passed / 7 skipped** (49 files), typecheck/build pass; production-boundary/dist scan pass (including no Playwright/test imports in production browser submission service).
+- web: **247 tests pass** (36 files), typecheck/build pass.
+- local SQL rollback suites: **28/28 pass** (including new retention/standing-authorization SQL test).
+- workspace `format:check`, `lint`, `check:links`, `verify:workspace`, `check:env-example`, `check:vite-env`, `check:bundle-secrets`, `pnpm audit --audit-level high`, `git diff --check`: pass.
+
+## Remaining / not done (owner-gated or not yet implemented)
+- **Hosted apply/verification:** no hosted Supabase migration/RLS changes were made or verified; requires explicit owner approval of exact target + migrations per `AGENTS.md`.
+- **Real AI provider:** no provider credentials/DPA/real calls; `U-02` provider/model/region/retention/DPA remains owner/legal signature; generic adapter is ready for future configuration.
+- **Browser runtime/worker loop:** Playwright/browser binaries still not installed/approved; production browser driver remains fail-closed (`browser_runtime_unavailable`); browser `main.ts` still health-only; worker API-mediated job loop/context issuance/durable replay-revocation remains unimplemented.
+- **Remote browser relay:** staff/customer handoff status/complete/cancel API + customer page exist, but no real remote browser/session relay; payment/identity remain human-only.
+- **Orchestrator runtime adapters:** durable repository + session resolver + routes exist, but `server.ts` does not yet wire orchestrator service because real discovery/requirements/gap/aiFill/snapshot/submission adapters (and worker AI/browser invocation) are not built end-to-end.
+- **Production notification/email:** no provider/domain/credentials; invitation email outbox transport not implemented (manual token fallback remains); audit retention remains preference-only because immutable audit U-29 conflicts with purge until legal/policy approval.
+- **Step 8–9 remaining:** hosted rollback/live auth verification with owner credential rotation, accessibility tooling approval (axe/Pa11y/Playwright) and formal WCAG audit, production hosting/queue/observability/backups/incident/rate-limit setup, real-site allowlist/ToS/legal approval and approved synthetic-site rollout, owner pre-launch credential rotation/security sign-off.

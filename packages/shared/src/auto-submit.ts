@@ -20,6 +20,12 @@ export type AutoSubmitPolicyInput = {
   approvalRequiredByPolicy: boolean;
   approvalGrantedForExactSnapshot: boolean;
   /**
+   * True only when an active, unexpired, unrevoked customer authorization is
+   * bound to the tenant/customer/application/site/policy version. Required for
+   * standing_authorization and full_autopilot modes.
+   */
+  standingAuthorizationActive?: boolean;
+  /**
    * Explicit owner/legal approval for unattended live external submission.
    * Defaults to false per OD-01; local mock/synthetic tests may set true.
    */
@@ -81,29 +87,24 @@ export function evaluateAutoSubmitPolicy(input: AutoSubmitPolicyInput): AutoSubm
   }
 
   const requiresAssignedReviewer = highRisk;
+  const unattendedModeAllowed =
+    !highRisk &&
+    input.standingAuthorizationActive === true &&
+    input.unattendedLiveSubmissionApproved &&
+    (input.policyMode === "standing_authorization" || input.policyMode === "full_autopilot");
   const requiresApproval =
     highRisk ||
     input.approvalRequiredByPolicy ||
-    !(input.unattendedLiveSubmissionApproved && input.policyMode !== "exact_snapshot_approval");
-
-  if (requiresApproval && !input.approvalGrantedForExactSnapshot && requiresAssignedReviewer) {
-    return {
-      allowed: false,
-      reason: "approval_required",
-      requiresApproval: true,
-      requiresAssignedReviewer: true,
-      highRisk: true,
-      canDispatchNow: false,
-    };
-  }
+    input.policyMode === "exact_snapshot_approval" ||
+    !unattendedModeAllowed;
 
   if (requiresApproval && !input.approvalGrantedForExactSnapshot) {
     return {
       allowed: false,
       reason: "approval_required",
       requiresApproval: true,
-      requiresAssignedReviewer: false,
-      highRisk: false,
+      requiresAssignedReviewer,
+      highRisk,
       canDispatchNow: false,
     };
   }

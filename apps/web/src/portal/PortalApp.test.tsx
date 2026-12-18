@@ -22,22 +22,23 @@ describe("PortalApp", () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
 
-    expect(screen.getByText("No applications connected yet")).toBeInTheDocument();
+    expect(screen.getByText("Applications preview")).toBeInTheDocument();
     expect(screen.getByText("Document vault preview")).toBeInTheDocument();
-    expect(screen.getByText(/no real account events are recorded yet/i)).toBeInTheDocument();
+    expect(screen.getByText("Activity preview")).toBeInTheDocument();
+    expect(screen.getByText(/no sample events are shown/i)).toBeInTheDocument();
     expect(
       screen.getByText(/account data appears only in authenticated areas/i),
     ).toBeInTheDocument();
   });
 
-  it("labels dashboard statistics as demo data", async () => {
+  it("keeps preview statistics honest without sample values", async () => {
     render(<PortalApp pathname="/portal" />);
 
     expect(
       await screen.findByRole("heading", { name: "Workspace at a glance" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Demo data")).toBeInTheDocument();
-    expect(screen.getAllByText("Sample")).toHaveLength(7);
+    expect(screen.queryByText("Demo data")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sample")).not.toBeInTheDocument();
 
     const statsSection = screen.getByRole("region", { name: "Workspace at a glance" });
 
@@ -50,11 +51,11 @@ describe("PortalApp", () => {
       expect(within(statsSection).getByText(label)).toBeInTheDocument();
     }
 
-    expect(within(statsSection).getByText("6")).toBeInTheDocument();
-    expect(within(statsSection).getByText("2")).toBeInTheDocument();
-    expect(within(statsSection).getByText("4")).toBeInTheDocument();
-    expect(within(statsSection).getByText("5")).toBeInTheDocument();
-    expect(screen.getByText(/illustrative values only/i)).toBeInTheDocument();
+    expect(within(statsSection).getAllByText("—")).toHaveLength(4);
+    expect(within(statsSection).getAllByText("Preview").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/connect authentication to see your real account summary/i),
+    ).toBeInTheDocument();
   });
 
   it("links quick actions to existing portal destinations", async () => {
@@ -77,13 +78,14 @@ describe("PortalApp", () => {
     ).toHaveAttribute("href", "/portal/activity");
   });
 
-  it("shows a labeled activity preview and getting started steps", async () => {
+  it("shows an honest activity preview and getting started steps", async () => {
     render(<PortalApp pathname="/portal" />);
 
     expect(await screen.findByRole("heading", { name: "Recent activity" })).toBeInTheDocument();
-    expect(screen.getByText("Application workspace created")).toBeInTheDocument();
-    expect(screen.getByText("Profile details awaiting completion")).toBeInTheDocument();
-    expect(screen.getByText("Document activity preview")).toBeInTheDocument();
+    expect(screen.getByText("Activity preview")).toBeInTheDocument();
+    expect(screen.queryByText("Application workspace created")).not.toBeInTheDocument();
+    expect(screen.queryByText("Profile details awaiting completion")).not.toBeInTheDocument();
+    expect(screen.queryByText("Document activity preview")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Getting started" })).toBeInTheDocument();
     expect(screen.getByText("Review your profile")).toBeInTheDocument();
     expect(screen.getByText("Explore documents")).toBeInTheDocument();

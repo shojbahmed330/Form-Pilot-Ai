@@ -71,15 +71,15 @@
 | P-14 | Reviewer annotates/returns, does not edit values | Adopt | Silent edits undermine review |
 | P-18 | Customer profile updates via allowlisted RPC | Adopt | RLS cannot column-scope |
 | P-19 | Service agreement recorded separately from consent | Adopt | Legal/consent conflation |
-| P-22 | pg-boss queue baseline | Adopt if approved | Queue rework |
+| P-22 | pg-boss queue baseline | **Engineering decision 2026-12-18:** durable Postgres job/stage RPC queue is baseline; pg-boss/other vendor queue may be added behind the queue port later. | Queue rework |
 
 ## 4. Unresolved decisions
 
 | ID | Decision | Why it matters | Options | Blocking phase | Evidence/owner |
 |---|---|---|---|---|---|
 | U-01 | External site discovery scope, target site families, and execution enablement policy (broad AI discovery vs reviewed registry) | Autopilot execution needs ToS/risk review before enabling live submissions | Candidate sites; AI discovery draft + human/legal review; ToS review; kill switches | Phase 7–10 | Product + legal |
-| U-02 | AI provider/model/region/retention | PII transfer, cost, quality | OpenAI, Anthropic, Google, Azure, AWS; PoC | Phase 8 | Security + legal + product |
-| U-03E | Production hosting provider | Frontend/API/worker deployment and region | Vercel/Cloudflare + Fly/Render/AWS/GCP | Phase 1/12 | Engineering + legal |
+| U-02 | AI provider/model/region/retention | PII transfer, cost, quality | **Engineering decision 2026-12-18:** global provider-neutral OpenAI-compatible HTTP adapter; any provider/model via server-side config; external provider disabled by default; DPA/region still require legal approval before real customer data. | Phase 8 | Security + legal + product |
+| U-03E | Production hosting provider | Frontend/API/worker deployment and region | **Engineering decision 2026-12-18:** provider-neutral containers (Fly/Render/ECS/Cloud Run compatible) + Vercel/Cloudflare static web; Supabase hosted Postgres/Auth/Storage region selected at deploy; no vendor lock-in. | Phase 1/12 | Engineering + legal |
 | U-04 | Customer identity verification level | Consent/approval attribution; fraud risk | Email OTP, phone OTP, ID verification, in-person | Phase 3–4 | Product + legal |
 | U-05 | Assisted consent evidence/witness standard | Prevents forged consent; supports low-digital customers | Single staff + signed form; two staff; OTP; none | Phase 5 | Legal + product |
 | U-06 | Guardian/minor consent | Minors may be customers | Guardian verification; age gate; exclude minors | Phase 5 | Legal |
@@ -98,7 +98,7 @@
 | U-20 | MFA mandatory vs optional for staff | Account takeover risk | Mandatory staff; optional customer | Phase 3 | Security |
 | U-21 | Audit retention/access | Accountability vs privacy | 1/3/7 years; role-based read | Phase 5 | Legal + security |
 | U-22 | AI cost caps/quotas | Cost control | Per tenant/job/day | Phase 8 | Product + finance |
-| U-23 | Submission evidence retention | Dispute/audit vs PII | 90/365 days; hash only after | Phase 10 | Legal + security |
+| U-23 | Submission evidence retention | Dispute/audit vs PII | **Engineering decision 2026-12-18:** hash/reference-only evidence retained 180 days by default, then service-role purge clears hashes/receipt while preserving immutable status/audit metadata. | Phase 10 | Legal + security |
 | U-24 | Organization deletion grace period | Recovery vs deletion rights | 7/30/90 days | Phase 4/6 | Product + legal |
 | U-25 | Data residency region | Compliance/latency | Local, EU, US | Phase 2/12 | Legal + engineering |
 | U-27 | Email provider | Deliverability/DPA | Resend/Postmark/SES | Phase 3/11 | Engineering |
@@ -113,14 +113,14 @@ These decisions are needed to implement the approved A-28 AI Application Autopil
 
 | ID | Decision | Why it matters | Options | Blocking phase | Evidence/owner |
 |---|---|---|---|---|---|
-| OD-01 | Auto-submit authority model | Defines when AI may submit without a per-application manual gate | Full autopilot standing authorization; optional approval gate per site/risk; hybrid | Autopilot implementation | Product + legal + security |
-| OD-02 | Site discovery/execution policy | Balances broad AI discovery with ToS/risk control | AI-discovered draft + review before enable; allowlisted only initially; site risk tiers | Site integration phase | Product + legal |
-| OD-03 | External-site credential/session handling | Walk-in customers need login/OTP/account creation support | Official API/OAuth; kiosk/session handoff; remote handoff; KMS encrypted credential vault | Browser worker/auth phase | Security + legal + product |
-| OD-04 | CAPTCHA/OTP/MFA/payment/identity handoff UX | No bypass allowed; automation must pause/resume safely | In-shop kiosk; customer portal/link; operator-assisted; timeout rules | Browser worker phase | Product + security |
+| OD-01 | Auto-submit authority model | Defines when AI may submit without a per-application manual gate | **Engineering decision 2026-12-18:** default exact-snapshot approval for live submission; standing authorization supported for standard-risk sites with active scoped customer grant + consent + revocation checks; high-risk always approval-gated. Real-site unattended rollout remains owner/legal approval. | Autopilot implementation | Product + legal + security |
+| OD-02 | Site discovery/execution policy | Balances broad AI discovery with ToS/risk control | **Engineering decision 2026-12-18:** broad AI research produces draft specs/requirements with evidence only; live execution requires owner-approved allowlist, ToS approved, approved current revision, passing canary, tenant enablement, and no kill switch. | Site integration phase | Product + legal |
+| OD-03 | External-site credential/session handling | Walk-in customers need login/OTP/account creation support | **Engineering decision 2026-12-18:** official API/OAuth/SSO first; then assisted kiosk or remote handoff with ephemeral sessions; no password/OTP storage; encrypted vault deferred pending separate threat-model approval. | Browser worker/auth phase | Security + legal + product |
+| OD-04 | CAPTCHA/OTP/MFA/payment/identity handoff UX | No bypass allowed; automation must pause/resume safely | **Engineering decision 2026-12-18:** assisted kiosk default; opt-in remote handoff with opaque hash-only token max 900s; human-only payment/identity; timeout/cancel expires; no password/OTP storage. | Browser worker phase | Product + security |
 | OD-05 | QR document-request token policy | Secure missing-document collection | Token expiry, auth/step-up, notification channel, quotas/formats | Vault/QR phase | Security + product |
-| OD-06 | AI provider/model/region/retention (U-02) | PII transfer, cost, quality | Provider options + PoC | AI phase | Security + legal + product |
-| OD-07 | Site ToS/legal and submission evidence retention (U-23) | Legal enablement and evidence PII risk | Per-site review; retention periods/hash-only options | Automation launch | Legal + security |
-| OD-08 | High-risk site approval policy (U-30) | Government/visa/financial/identity risk | Extra approval gate; dual approval; manual-assisted only | Autopilot launch | Product + risk |
+| OD-06 | AI provider/model/region/retention (U-02) | PII transfer, cost, quality | **Engineering decision 2026-12-18:** global provider-neutral OpenAI-compatible adapter configurable per provider/model/region; default disabled; server-side secrets only; legal/DPA signature still required for real data. | AI phase | Security + legal + product |
+| OD-07 | Site ToS/legal and submission evidence retention (U-23) | Legal enablement and evidence PII risk | **Engineering decision 2026-12-18:** per-site ToS approval required; hash/reference-only evidence retained 180 days default with trusted purge; no raw screenshots/HTML/secrets. | Automation launch | Legal + security |
+| OD-08 | High-risk site approval policy (U-30) | Government/visa/financial/identity risk | **Engineering decision 2026-12-18:** high-risk tiers always require exact-snapshot approval + assigned reviewer; standing/full autopilot never allowed. | Autopilot launch | Product + risk |
 
 ### 4.1 Decisions approved 2026-12-14 (vault)
 

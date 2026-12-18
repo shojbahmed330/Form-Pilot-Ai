@@ -1,6 +1,6 @@
 # FormPilot AI — Browser Automation Policy
 
-**Status:** Updated for owner-approved AI Application Autopilot direction (2026-12-15). Local-safe Step 6 layers exist (submission authorization/idempotency/evidence schema+RPCs, handoff sessions, fail-closed browser submission service with mock-site tests, handoff token broker, customer handoff status page); real browser runtime/Playwright and live external submission are not approved/implemented. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
+**Status:** Updated 2026-12-18. Local-safe Step 6/7 layers exist (submission authorization/idempotency/evidence schema+RPCs with 180-day hash-only retention purge, standing submit authorization with dispatch-time revocation/consent revalidation, handoff sessions, fail-closed browser submission service with mock-site tests, handoff token broker, customer handoff page, staff/customer handoff API routes, Supabase session resolver); real browser runtime/Playwright, production browser worker loop, and live external submission remain unapproved/not implemented. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
 
 **Related:** [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md), [`../architecture/site-automation-and-human-handoff.md`](../architecture/site-automation-and-human-handoff.md), [`human-approval-workflow.md`](human-approval-workflow.md)
 

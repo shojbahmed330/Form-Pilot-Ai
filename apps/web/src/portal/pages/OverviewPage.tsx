@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useOptionalAuth } from "../../auth/context";
-import { loadCustomerDocumentCount } from "../api";
+import { loadCustomerActivity, loadCustomerApplications, loadCustomerDocumentCount } from "../api";
 import { ActivityFeed, type ActivityFeedItem } from "../components/ActivityFeed";
+import { Alert } from "../components/Alert";
+import { Button } from "../components/Button";
 import { EmptyState } from "../components/EmptyState";
 import { Link } from "../components/Link";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
@@ -12,37 +14,8 @@ import { PortalSectionHeader } from "../components/PortalSectionHeader";
 import { QuickActionCard } from "../components/QuickActionCard";
 import { StatCard } from "../components/StatCard";
 import { portalNavItems } from "../navigation";
-
-const stats = [
-  {
-    label: "Total applications",
-    value: "6",
-    hint: "Across all application workspaces",
-    icon: "applications",
-    accent: "blue",
-  },
-  {
-    label: "Active applications",
-    value: "2",
-    hint: "Currently in progress",
-    icon: "clock",
-    accent: "amber",
-  },
-  {
-    label: "Completed applications",
-    value: "4",
-    hint: "Finished application workspaces",
-    icon: "checkCircle",
-    accent: "emerald",
-  },
-  {
-    label: "Total documents",
-    value: "5",
-    hint: "Files stored in the document vault",
-    icon: "documents",
-    accent: "cyan",
-  },
-] as const;
+import type { CustomerActivityRecord, CustomerApplicationRecord } from "../types";
+import { formatPortalDate } from "../validation";
 
 const quickActions = [
   {
@@ -71,30 +44,6 @@ const quickActions = [
   },
 ] as const;
 
-const activityItems: readonly ActivityFeedItem[] = [
-  {
-    id: "application-workspace",
-    icon: "applications",
-    title: "Application workspace created",
-    description: "A sample event showing where a new application workspace will appear.",
-    badge: "Sample",
-  },
-  {
-    id: "profile-checklist",
-    icon: "profile",
-    title: "Profile details awaiting completion",
-    description: "A sample reminder showing where profile tasks will appear.",
-    badge: "Sample",
-  },
-  {
-    id: "document-vault",
-    icon: "documents",
-    title: "Document activity preview",
-    description: "A sample event showing where document activity will appear.",
-    badge: "Sample",
-  },
-];
-
 const gettingStartedSteps = [
   {
     href: "/portal/profile",
@@ -116,14 +65,43 @@ const gettingStartedSteps = [
 const actionLinkClass =
   "inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100";
 
-function DemoBadge() {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
-      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-      Demo data
-    </span>
-  );
+const COMPLETED_APPLICATION_STATUSES = new Set(["submitted"]);
+const TERMINAL_APPLICATION_STATUSES = new Set(["submitted", "rejected", "cancelled"]);
+
+function isActiveApplication(status: string): boolean {
+  return !TERMINAL_APPLICATION_STATUSES.has(status);
 }
+
+function activityIcon(record: CustomerActivityRecord): ActivityFeedItem["icon"] {
+  const key = `${record.eventType} ${record.title}`.toLowerCase();
+
+  if (key.includes("application") || key.includes("status") || key.includes("review")) {
+    return "applications";
+  }
+  if (key.includes("document") || key.includes("vault") || key.includes("scan")) {
+    return "documents";
+  }
+  if (key.includes("profile")) return "profile";
+  if (key.includes("access") || key.includes("consent") || key.includes("grant")) return "lock";
+  if (key.includes("notification")) return "bell";
+  return "activity";
+}
+
+function toActivityItem(record: CustomerActivityRecord, index: number): ActivityFeedItem {
+  return {
+    id: `${record.eventType}-${record.sourceId ?? "event"}-${record.occurredAt}-${index}`,
+    icon: activityIcon(record),
+    title: record.title,
+    description: record.description || `Updated ${formatPortalDate(record.occurredAt)}`,
+    badge: formatPortalDate(record.occurredAt),
+  };
+}
+
+type Loadable<T> = {
+  data: T | null;
+  loading: boolean;
+  error: boolean;
+};
 
 export function OverviewSkeleton() {
   return (
@@ -151,48 +129,147 @@ export function OverviewPage() {
   const auth = useOptionalAuth();
   const configured = auth?.configured ?? false;
   const authenticated = auth?.status === "authenticated";
-  const [documentCount, setDocumentCount] = useState<number | null>(null);
-  const [documentCountLoading, setDocumentCountLoading] = useState(configured && authenticated);
-  const [documentCountError, setDocumentCountError] = useState(false);
+  const canLoad = configured && authenticated;
+
+  const [documentCount, setDocumentCount] = useState<Loadable<number>>({
+    data: null,
+    loading: canLoad,
+    error: false,
+  });
+  const [applications, setApplications] = useState<Loadable<CustomerApplicationRecord[]>>({
+    data: null,
+    loading: canLoad,
+    error: false,
+  });
+  const [activity, setActivity] = useState<Loadable<CustomerActivityRecord[]>>({
+    data: null,
+    loading: canLoad,
+    error: false,
+  });
+
+  const loadOverview = useCallback(async () => {
+    if (!canLoad) {
+      setDocumentCount({ data: null, loading: false, error: false });
+      setApplications({ data: null, loading: false, error: false });
+      setActivity({ data: null, loading: false, error: false });
+      return;
+    }
+
+    setDocumentCount((current) => ({ ...current, loading: true, error: false }));
+    setApplications((current) => ({ ...current, loading: true, error: false }));
+    setActivity((current) => ({ ...current, loading: true, error: false }));
+
+    const [documentsResult, applicationsResult, activityResult] = await Promise.allSettled([
+      loadCustomerDocumentCount(),
+      loadCustomerApplications(),
+      loadCustomerActivity(),
+    ]);
+
+    setDocumentCount(
+      documentsResult.status === "fulfilled"
+        ? { data: documentsResult.value, loading: false, error: false }
+        : { data: null, loading: false, error: true },
+    );
+    setApplications(
+      applicationsResult.status === "fulfilled"
+        ? { data: applicationsResult.value, loading: false, error: false }
+        : { data: null, loading: false, error: true },
+    );
+    setActivity(
+      activityResult.status === "fulfilled"
+        ? { data: activityResult.value, loading: false, error: false }
+        : { data: null, loading: false, error: true },
+    );
+  }, [canLoad]);
 
   useEffect(() => {
-    if (!configured || !authenticated) return;
+    void loadOverview();
+  }, [loadOverview]);
 
-    let active = true;
-    setDocumentCountLoading(true);
-    setDocumentCountError(false);
+  const applicationList = applications.data ?? [];
+  const totalApplications = applicationList.length;
+  const activeApplications = applicationList.filter((item) =>
+    isActiveApplication(item.status),
+  ).length;
+  const completedApplications = applicationList.filter((item) =>
+    COMPLETED_APPLICATION_STATUSES.has(item.status),
+  ).length;
 
-    loadCustomerDocumentCount()
-      .then((count) => {
-        if (active) setDocumentCount(count);
-      })
-      .catch(() => {
-        if (active) setDocumentCountError(true);
-      })
-      .finally(() => {
-        if (active) setDocumentCountLoading(false);
-      });
+  const statCards = [
+    {
+      key: "applications-total",
+      label: "Total applications",
+      value: totalApplications,
+      hint: "Application workspaces connected to your account.",
+      icon: "applications",
+      accent: "blue",
+      loadable: applications,
+      suffix: "",
+    },
+    {
+      key: "applications-active",
+      label: "Active applications",
+      value: activeApplications,
+      hint: "Applications still in preparation or review.",
+      icon: "clock",
+      accent: "amber",
+      loadable: applications,
+      suffix: "",
+    },
+    {
+      key: "applications-completed",
+      label: "Completed applications",
+      value: completedApplications,
+      hint: "Applications recorded as submitted.",
+      icon: "checkCircle",
+      accent: "emerald",
+      loadable: applications,
+      suffix: "",
+    },
+    {
+      key: "documents-total",
+      label: "Total documents",
+      value: documentCount.data ?? 0,
+      hint: "Document records in your private vault.",
+      icon: "documents",
+      accent: "cyan",
+      loadable: documentCount,
+      suffix: "",
+    },
+  ] as const;
 
-    return () => {
-      active = false;
-    };
-  }, [authenticated, configured]);
+  const unavailableMessage = (loadable: Loadable<unknown>, label: string): string =>
+    loadable.error
+      ? `${label} could not be loaded. Refresh or try again later.`
+      : `Loading ${label.toLowerCase()}…`;
 
   const workspaceStatus = [
     { label: "Profile", value: "Available", tone: "amber" },
     {
       label: "Documents",
       value: configured
-        ? documentCountLoading
+        ? documentCount.loading
           ? "Loading"
-          : documentCountError
+          : documentCount.error
             ? "Unavailable"
             : "Connected"
         : "Not connected",
       tone: configured ? "emerald" : "slate",
     },
-    { label: "Applications", value: "Not connected", tone: "slate" },
+    {
+      label: "Applications",
+      value: configured
+        ? applications.loading
+          ? "Loading"
+          : applications.error
+            ? "Unavailable"
+            : "Connected"
+        : "Not connected",
+      tone: configured ? "emerald" : "slate",
+    },
   ] as const;
+
+  const activityItems = (activity.data ?? []).slice(0, 5).map(toActivityItem);
 
   return (
     <PortalPageContainer
@@ -224,7 +301,7 @@ export function OverviewPage() {
             </p>
             <p className="mt-2 text-xs leading-5 text-slate-300">
               {configured
-                ? "Profile and document data are shown from your authenticated account."
+                ? "Profile, documents, applications, and activity are shown from your authenticated account."
                 : "Account data will appear here once authentication is connected."}
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
@@ -273,7 +350,7 @@ export function OverviewPage() {
             </dl>
             <p className="mt-4 text-[11px] leading-5 text-slate-300">
               {configured
-                ? "Customer profile and document reads are connected. Application data is not connected."
+                ? "Customer profile, vault documents, applications, and activity reads are connected."
                 : "Preview only. No account data is connected."}
             </p>
           </div>
@@ -286,47 +363,40 @@ export function OverviewPage() {
           title="Workspace at a glance"
           description={
             configured
-              ? "Application cards are sample data; the document total comes from your customer account."
-              : "A preview of the summary cards your connected account will use."
+              ? "Application and document totals come from your authenticated customer account."
+              : "Connect authentication to see your real account summary counts."
           }
           action={
             configured ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-                Documents live
+                Live data
               </span>
             ) : (
-              <DemoBadge />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                Preview
+              </span>
             )
           }
         />
         <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          {stats.map((stat, index) => {
-            const isDocumentStat = stat.label === "Total documents";
-            const value =
-              isDocumentStat && configured
-                ? documentCountError
-                  ? "—"
-                  : documentCountLoading || documentCount === null
-                    ? "—"
-                    : String(documentCount)
-                : stat.value;
-            const badge =
-              isDocumentStat && configured
-                ? documentCountError
-                  ? "Unavailable"
-                  : documentCountLoading || documentCount === null
-                    ? "Loading"
-                    : "Live"
-                : "Sample";
-            const hint =
-              isDocumentStat && configured
-                ? "Document records associated with your account."
-                : stat.hint;
+          {statCards.map((stat, index) => {
+            const loadable = stat.loadable as Loadable<unknown>;
+            const loading = configured && loadable.loading;
+            const error = configured && loadable.error;
+            const value = !configured || error || loading ? "—" : String(stat.value);
+            const badge = !configured
+              ? "Preview"
+              : error
+                ? "Unavailable"
+                : loading
+                  ? "Loading"
+                  : "Live";
+            const hint = error ? unavailableMessage(loadable, stat.label) : stat.hint;
 
             return (
               <div
-                key={stat.label}
+                key={stat.key}
                 className="portal-card-enter h-full"
                 style={{ animationDelay: `${index * 40}ms` }}
               >
@@ -342,11 +412,15 @@ export function OverviewPage() {
             );
           })}
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-600">
-          {configured
-            ? "Application cards remain sample data. The document total is loaded from your customer account."
-            : "Illustrative values only. Live counts appear after your account is connected."}
-        </p>
+        {configured && (applications.error || documentCount.error) ? (
+          <div className="mt-3">
+            <Alert variant="error" title="Some workspace data is unavailable">
+              {applications.error ? "Applications could not be loaded. " : ""}
+              {documentCount.error ? "Document totals could not be loaded. " : ""}
+              Check your connection and try again.
+            </Alert>
+          </div>
+        ) : null}
       </section>
 
       <section aria-labelledby="quick-actions-heading">
@@ -384,18 +458,80 @@ export function OverviewPage() {
           description="Applications prepared on your behalf will appear here."
           className="portal-card-enter"
         >
-          <EmptyState
-            icon="applications"
-            title="No applications connected yet"
-            description="Your application workspace is ready for the next Phase 3 task. No application records are simulated in this section."
-            compact
-            action={
+          {!configured ? (
+            <EmptyState
+              icon="applications"
+              title="Applications preview"
+              description="Connect authentication to load your real application workspaces."
+              compact
+              action={
+                <Link href="/portal/applications" className={actionLinkClass}>
+                  View applications
+                  <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+          ) : applications.error ? (
+            <EmptyState
+              icon="applications"
+              title="Application data unavailable"
+              description="Your application summary could not be loaded. Try again shortly."
+              compact
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    void loadOverview();
+                  }}
+                >
+                  Refresh
+                </Button>
+              }
+            />
+          ) : applications.loading || applications.data === null ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-sm text-slate-500">
+              Loading your applications…
+            </p>
+          ) : totalApplications > 0 ? (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold text-slate-900">
+                {totalApplications} application{totalApplications === 1 ? "" : "s"} connected
+              </p>
+              <ul className="space-y-2">
+                {applicationList.slice(0, 3).map((application) => (
+                  <li
+                    key={application.id}
+                    className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-3"
+                  >
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {application.title}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {application.destinationName} · {application.status.replace(/_/g, " ")}
+                    </p>
+                  </li>
+                ))}
+              </ul>
               <Link href="/portal/applications" className={actionLinkClass}>
                 View applications
                 <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
               </Link>
-            }
-          />
+            </div>
+          ) : (
+            <EmptyState
+              icon="applications"
+              title="No applications yet"
+              description="Applications created by your service provider will appear here."
+              compact
+              action={
+                <Link href="/portal/applications" className={actionLinkClass}>
+                  View applications
+                  <PortalIcon name="arrowRight" className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+          )}
         </PortalCard>
 
         <PortalCard
@@ -404,7 +540,7 @@ export function OverviewPage() {
           className="portal-card-enter"
         >
           {configured ? (
-            documentCountError ? (
+            documentCount.error ? (
               <EmptyState
                 icon="documents"
                 title="Document data unavailable"
@@ -417,18 +553,18 @@ export function OverviewPage() {
                   </Link>
                 }
               />
-            ) : documentCountLoading || documentCount === null ? (
+            ) : documentCount.loading || documentCount.data === null ? (
               <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-sm text-slate-500">
                 Loading your document count…
               </p>
-            ) : documentCount > 0 ? (
+            ) : documentCount.data > 0 ? (
               <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-4">
                 <p className="text-sm font-semibold text-slate-900">
-                  {documentCount} document record{documentCount === 1 ? "" : "s"} connected
+                  {documentCount.data} document record{documentCount.data === 1 ? "" : "s"}{" "}
+                  connected
                 </p>
                 <p className="mt-1 text-xs leading-5 text-slate-500">
-                  Names, categories, file types, and review statuses are not stored in the current
-                  document index. The private Storage path is not displayed.
+                  Open the document vault to see categories, scan status, and upload new versions.
                 </p>
                 <Link href="/portal/documents" className={`${actionLinkClass} mt-3`}>
                   View documents
@@ -439,7 +575,7 @@ export function OverviewPage() {
               <EmptyState
                 icon="documents"
                 title="No documents in your vault yet"
-                description="Uploads are not connected yet. Documents added to your authenticated account will appear here."
+                description="Upload identity or supporting documents from your private vault."
                 compact
                 action={
                   <Link href="/portal/documents" className={actionLinkClass}>
@@ -469,7 +605,7 @@ export function OverviewPage() {
       <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
         <PortalCard
           title="Recent activity"
-          description="A preview of how account and application updates will appear."
+          description="Recent account and application updates from your activity history."
           className="portal-card-enter"
           action={
             <Link
@@ -480,16 +616,35 @@ export function OverviewPage() {
             </Link>
           }
         >
-          <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-3 text-xs leading-5 text-blue-900">
-            <PortalIcon name="sparkles" className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-            <p>
-              <span className="font-semibold">Demo preview.</span> These sample events show the
-              activity layout; no real account events are recorded yet.
+          {!configured ? (
+            <EmptyState
+              icon="activity"
+              title="Activity preview"
+              description="Connect authentication to load your real activity history. No sample events are shown."
+              compact
+            />
+          ) : activity.error ? (
+            <Alert variant="error" title="Activity unavailable">
+              {activity.data === null
+                ? "We couldn't load your activity history. Please try again."
+                : "Some activity data could not be refreshed."}
+            </Alert>
+          ) : activity.loading || activity.data === null ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-sm text-slate-500">
+              Loading your activity…
             </p>
-          </div>
-          <div className="mt-4">
-            <ActivityFeed items={activityItems} />
-          </div>
+          ) : activityItems.length > 0 ? (
+            <div className="mt-1">
+              <ActivityFeed items={activityItems} />
+            </div>
+          ) : (
+            <EmptyState
+              icon="activity"
+              title="No activity yet"
+              description="Application status updates, access changes, and profile versions will appear here."
+              compact
+            />
+          )}
         </PortalCard>
 
         <PortalCard

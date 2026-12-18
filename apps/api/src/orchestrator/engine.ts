@@ -197,7 +197,7 @@ export class AutomationOrchestratorService {
     return this.repository.createJob({
       tenantId: staff.tenantId,
       customerId,
-      operatorMemberId: staff.userId,
+      operatorMemberId: staff.memberId ?? staff.userId,
       instructionText: draft.instructionText,
       instructionHash: sha256Hex(draft.instructionText),
       idempotencyKey,
@@ -388,7 +388,7 @@ export class AutomationOrchestratorService {
     const approved = await this.transitionJob(job, "submitting", {
       patch: {
         approvalGrantedAt: nowIso,
-        approvalGrantedByMemberId: staff.userId,
+        approvalGrantedByMemberId: staff.memberId ?? staff.userId,
         pauseReason: null,
       },
       stage: "approval",
