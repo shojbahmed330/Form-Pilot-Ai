@@ -6425,3 +6425,41 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Azure Service Bus publisher/consumer adapter and queue-worker wiring (Postgres job state remains authoritative baseline; not implemented).
 - AI worker queue/API adapters (AI runs inline in API orchestrator).
 - Customer portal Azure Blob upload path (API/serverless upload endpoint + web switch), remote browser screen relay, per-site ToS/allowlist, live email domain/provider, cloud resource purchase/deployment and live auth credential rotation (explicit owner approvals required).
+
+---
+
+# Owner Authorizations Follow-Up — Hosted Migration Attempt, Azure Free-Plan Assessment & Global Website Registry (2026-12-20)
+
+## 1. Hosted Supabase migration approval (`20261215490000` + `20261215500000` only)
+- Verified exact SQL contents: `20261215490000` inserts 4 immutable consent policy rows into `consent_policies`; `20261215500000` adds two new tables (`worker_job_token_replay`, `worker_job_authorizations`), functions/triggers/RLS/grants. No destructive changes or updates/deletes against existing customer data at migration time (function bodies update `automation_jobs` only when invoked later). Dependency order is valid: 490 depends on consent schema from 350; 500 depends on `automation_jobs`/`submission_attempts` from 390/410.
+- Backup/recovery plan: additive migrations only; recovery plan = schema/object rollback dropping only newly added functions/tables/triggers while preserving existing data, plus Supabase plan backup/PITR verification; PITR/backup tier could not be verified without project-owner CLI/API access.
+- **Execution blocked:** `supabase migration list --linked` on 2026-12-20 returned `DbConfigLoginRoleStatusError` 403 ("Your account does not have the necessary privileges to access this endpoint") for target project FormPilot (`rpxyaemdmcxwszulzhuw`, production). `supabase projects list` shows the current CLI login does not include this project. **No hosted SQL was applied.** Owner must re-login Supabase CLI with the owning account before exact dry-run/apply.
+
+## 2. Azure Free-plan-only assessment
+- Added `docs/architecture/azure-free-plan-region-assessment.md`. Official Microsoft docs state Free account must move to Pay-as-you-go within 30 days (or credit exhaustion) to keep free services; ACR/Service Bus/Blob/Key Vault free amounts are 12-month-only; Container Apps has an always-free monthly grant with billable overage/dependencies. Therefore the full production hybrid stack cannot run indefinitely on Free plan alone; local stack remains the no-cost alternative. No Azure resources created/purchased/upgraded.
+- Region latency tested from Bangladesh timezone: Southeast Asia warm ~76ms, South India ~86ms, Central India ~105ms (HTTPS to regional Blob endpoints, 3 samples); public availability evidence shows Container Apps/Service Bus/Key Vault/Storage available in all three; Southeast Asia recommended primary if later approved. Re-verify via authenticated Azure CLI/portal before provisioning.
+
+## 3. Global Website Registry / worldwide allowlist
+- Migration `20261215510000_global_website_registry.sql` (local only; NOT included in hosted approval): dynamic categories (11 seeded), countries metadata, entries, explicit hostnames (no wildcard subdomain trust), support requests, append-only audit events; default-deny SQL function + usage logging; Owner/Admin RPC workflow for entries/hostnames/countries/categories/requests; RLS/least privilege.
+- Seeded 23 verified Bangladesh entries / 39 explicit hostnames (government, government jobs, private jobs, education boards, public/private universities) based on official-source ownership review + HTTPS checks on 2026-12-20. All remain `in_review`, `tos_status='unreviewed'`, hostnames `pending` so default-deny blocks automation until human ToS + explicit hostname/entry approval. Anti-bot/challenge sites noted; never bypass.
+- Shared contracts `packages/shared/src/website-registry.ts` + tests implement exact-hostname default-deny evaluation.
+- Live orchestrator discovery now calls `website_registry_record_usage` and fails closed with `website_not_allowlisted`; audit logs allowed/denied usage attempts.
+- Staff UI `/app/website-registry` (`WebsiteRegistryPanel`) supports listing/filtering entries, add/edit verification fields, approve/suspend/remove entry, explicit hostname approval, and support request review (Owner/Admin mutate; other staff read-only).
+- Customer portal `/portal/support` includes "Request support for a website" form backed by `customer_website_registry_request`.
+- SQL rollback test `supabase/tests/global_website_registry.sql` covers default deny, unapproved subdomain denial, approval workflow, explicit subdomain approval, audit events, customer request/review, direct-write denial.
+
+## Verification actually run (2026-12-20)
+- shared: **114 tests pass** (15 files), typecheck/build pass.
+- API: **230 tests pass** (33 files), typecheck/build pass.
+- worker: **390 passed / 7 skipped** (51 pass / 4 skip files), typecheck/build pass.
+- web: **252 tests pass** (37 files), typecheck/build pass.
+- local SQL rollback suites: **33/33 pass** (includes new `global_website_registry.sql`).
+- format/lint/links/env/bundle-secret/workspace checks: pass in final run output.
+- Hosted Supabase migration: NOT applied (CLI 403/login lacks project access); no hosted DB modification occurred.
+
+## Remaining blockers / owner actions
+- Re-authenticate Supabase CLI with account owning `rpxyaemdmcxwszulzhuw`; then verify exact pending list (only 490+500) and apply.
+- Hosted apply of `20261215510000` is NOT approved and must remain local-only.
+- Azure deployment remains blocked by Free-plan-only constraints; no resources created. If later approved, choose/verify Southeast Asia and budget/upgrade decision required.
+- Website allowlist entries need human Owner/Admin ToS review + explicit hostname/entry approval before any automation; per-site approval still required; CAPTCHA/OTP/payment/legal declarations human-only.
+- Service Bus adapter/wiring, portal Azure Blob upload cutover, remote browser relay, AI worker queue adapters, email/domain and real-site rollout remain pending/gated.

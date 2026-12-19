@@ -1,6 +1,6 @@
 # Hybrid Production Deployment: Vercel + Azure Container Apps + Supabase
 
-**Status:** Architecture and configuration prepared 2026-12-20. **Nothing in this document has been deployed or purchased.** Executing any cloud step requires explicit owner approval under `AGENTS.md` (cost, region, exact target, migration list).
+**Status:** Architecture and configuration prepared 2026-12-20. **Nothing in this document has been deployed or purchased.** Executing any cloud step requires explicit owner approval under `AGENTS.md` (cost, region, exact target, migration list). See [`azure-free-plan-region-assessment.md`](azure-free-plan-region-assessment.md) for the owner Free-plan-only assessment, region/latency findings, and the recommendation to keep local development until the Free-plan upgrade/billing limitation is resolved.
 
 ## 1. Fixed target architecture
 

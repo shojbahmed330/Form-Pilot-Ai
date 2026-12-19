@@ -45,6 +45,7 @@ import {
   type StaffWorkspace,
 } from "./api";
 import { TextField } from "../portal/components/TextField";
+import { WebsiteRegistryPanel } from "./WebsiteRegistryPanel";
 
 type StaffPage =
   | "overview"
@@ -53,6 +54,7 @@ type StaffPage =
   | "applications"
   | "autopilot"
   | "integrations"
+  | "website-registry"
   | "settings"
   | "not-found";
 
@@ -329,6 +331,12 @@ const NAV_ITEMS: Array<{
     label: "Integrations",
     roles: ["owner", "admin"],
   },
+  {
+    id: "website-registry",
+    href: "/app/website-registry",
+    label: "Website registry",
+    roles: ["owner", "admin", "operator", "reviewer"],
+  },
   { id: "settings", href: "/app/settings", label: "Settings", roles: ["owner", "admin"] },
 ];
 
@@ -340,6 +348,7 @@ function resolvePage(pathname: string): StaffPage {
   if (normalized === "/app/applications") return "applications";
   if (normalized === "/app/autopilot") return "autopilot";
   if (normalized === "/app/integrations") return "integrations";
+  if (normalized === "/app/website-registry") return "website-registry";
   if (normalized === "/app/settings") return "settings";
   return "not-found";
 }
@@ -2459,6 +2468,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
             </PortalCard>
           </>
         ) : null}
+
+        {page === "website-registry" ? <WebsiteRegistryPanel role={workspace.role} /> : null}
 
         {page === "not-found" ? (
           <PortalCard>

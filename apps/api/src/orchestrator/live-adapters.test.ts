@@ -231,6 +231,9 @@ describe("createLiveOrchestratorAdapters", () => {
       if (call.url.endsWith("/rpc/site_integration_authorize_execution")) {
         return jsonResponse({ allowed: true, reason: "allowed", revision_id: revisionId });
       }
+      if (call.url.endsWith("/rpc/website_registry_record_usage")) {
+        return jsonResponse(true);
+      }
       return undefined;
     });
     const allowedAdapters = createLiveOrchestratorAdapters({
@@ -255,6 +258,52 @@ describe("createLiveOrchestratorAdapters", () => {
         },
       }),
     ).resolves.toEqual({ integrationId, integrationRevisionId: revisionId });
+    const usageCall = allowed.calls.find((call) =>
+      call.url.endsWith("/rpc/website_registry_record_usage"),
+    );
+    expect(usageCall?.body).toMatchObject({
+      p_hostname: spec.canonicalDomain,
+      p_purpose: "site_discovery",
+      p_tenant_id: tenantId,
+    });
+
+    const notAllowlisted = createFetch((call) => {
+      if (call.url.includes("/rest/v1/site_integrations?")) {
+        return jsonResponse([integrationRow()]);
+      }
+      if (call.url.includes("/rest/v1/site_integration_revisions?")) {
+        return jsonResponse([revisionRow()]);
+      }
+      if (call.url.endsWith("/rpc/site_integration_authorize_execution")) {
+        return jsonResponse({ allowed: true, reason: "allowed", revision_id: revisionId });
+      }
+      if (call.url.endsWith("/rpc/website_registry_record_usage")) {
+        return jsonResponse(false);
+      }
+      return undefined;
+    });
+    const notAllowlistedAdapters = createLiveOrchestratorAdapters({
+      supabase: {
+        url: "https://project.supabase.test",
+        serviceRoleKey: serviceKey,
+        fetchImpl: notAllowlisted.fetchImpl,
+      },
+      documentRequestsRepository: createRepository(),
+    });
+
+    await expect(
+      notAllowlistedAdapters.discovery.discover({
+        tenantId,
+        customerId,
+        applicationId,
+        plan: {
+          instructionText: "Apply",
+          siteUrl: "https://apply.example.edu/admissions",
+          clarificationQuestions: [],
+          readyForPlanning: true,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "website_not_allowlisted" });
   });
 
   it("creates a validated requirement set from the approved integration spec", async () => {

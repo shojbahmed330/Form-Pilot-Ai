@@ -1,8 +1,63 @@
+import { useState, type FormEvent } from "react";
+import { WEBSITE_REGISTRY_DEFAULT_CATEGORIES } from "@formpilot/shared/website-registry";
+import { useOptionalAuth } from "../../auth/context";
+import { requestCustomerWebsiteSupport } from "../api";
+import { Alert } from "../components/Alert";
+import { Button } from "../components/Button";
 import { Link } from "../components/Link";
 import { PortalCard } from "../components/PortalCard";
 import { PortalPageContainer } from "../components/PortalPageContainer";
+import { SelectField } from "../components/SelectField";
+import { TextField } from "../components/TextField";
 
 export function SupportPage() {
+  const auth = useOptionalAuth();
+  const configured = auth?.configured ?? false;
+  const authenticated = auth?.status === "authenticated";
+  const canSubmit = configured && authenticated;
+  const [domain, setDomain] = useState("");
+  const [url, setUrl] = useState("");
+  const [categoryKey, setCategoryKey] = useState("other");
+  const [countryCode, setCountryCode] = useState("BD");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{
+    variant: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await requestCustomerWebsiteSupport({
+        domain: domain.trim().toLowerCase(),
+        ...(url.trim().length > 0 ? { url: url.trim() } : {}),
+        categoryKey,
+        countryCode: countryCode.trim().toUpperCase(),
+        reason: reason.trim(),
+      });
+      setDomain("");
+      setUrl("");
+      setReason("");
+      setNotice({
+        variant: "success",
+        message:
+          "Website request submitted for review. A request does not enable automation; ownership, HTTPS, Terms of Service and explicit hostname approval are still required.",
+      });
+    } catch (error) {
+      setNotice({
+        variant: "error",
+        message:
+          error instanceof Error ? error.message : "We could not submit the website request.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <PortalPageContainer
       eyebrow="Customer account"
@@ -65,6 +120,78 @@ export function SupportPage() {
           </ul>
         </PortalCard>
       </div>
+
+      <PortalCard
+        title="Request support for a website"
+        description="Ask us to review a legitimate form-filling website for the Global Website Registry."
+      >
+        {configured && !authenticated ? (
+          <Alert variant="info" title="Sign in required">
+            Sign in to your customer account to request support for an additional website.
+          </Alert>
+        ) : null}
+        {!configured ? (
+          <Alert variant="info" title="Preview only">
+            Supabase authentication is not configured in this environment, so website requests are
+            disabled.
+          </Alert>
+        ) : null}
+        {notice === null ? null : (
+          <Alert variant={notice.variant} title="Website request">
+            {notice.message}
+          </Alert>
+        )}
+        {canSubmit ? (
+          <form className="mt-4 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <TextField
+                label="Website domain"
+                value={domain}
+                onChange={(event) => setDomain(event.target.value)}
+                placeholder="example.gov.bd"
+                required
+              />
+              <TextField
+                label="Application page URL (HTTPS)"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="https://example.gov.bd/apply"
+              />
+              <SelectField
+                label="Category"
+                value={categoryKey}
+                onChange={(event) => setCategoryKey(event.target.value)}
+                options={WEBSITE_REGISTRY_DEFAULT_CATEGORIES.map((category) => ({
+                  value: category.key,
+                  label: category.name,
+                }))}
+              />
+              <TextField
+                label="Country code"
+                value={countryCode}
+                onChange={(event) => setCountryCode(event.target.value.toUpperCase())}
+                placeholder="BD"
+                maxLength={2}
+              />
+            </div>
+            <TextField
+              label="Why should this website be supported?"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              required
+            />
+            <p className="text-xs leading-5 text-slate-600">
+              Requests are reviewed by an administrator. Automation stays denied until ownership,
+              HTTPS, applicable Terms of Service, and each exact hostname are verified and approved.
+              CAPTCHA, OTP, access controls, payment and legally significant declarations always
+              require a human.
+            </p>
+            <Button type="submit" variant="portal" loading={busy} disabled={busy}>
+              Submit website request
+            </Button>
+          </form>
+        ) : null}
+      </PortalCard>
 
       <PortalCard
         title="Current support limitations"

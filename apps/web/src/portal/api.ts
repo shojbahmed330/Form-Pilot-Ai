@@ -575,6 +575,59 @@ export async function revokeCustomerConsent(consentId: string): Promise<void> {
   }
 }
 
+export async function requestCustomerWebsiteSupport(input: {
+  domain: string;
+  url?: string;
+  categoryKey?: string;
+  countryCode?: string;
+  reason: string;
+}): Promise<{ requestId: string; status: string }> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("customer_website_registry_request", {
+    p_domain: input.domain,
+    p_url: input.url ?? null,
+    p_category_key: input.categoryKey ?? null,
+    p_country_code: input.countryCode ?? null,
+    p_reason: input.reason,
+  });
+  if (error !== null || data === null) {
+    throw new PortalDataError(
+      mapDataError(error ?? {}, "We could not submit the website request. Please try again."),
+    );
+  }
+  const record = data as Record<string, unknown>;
+  if (record.ok !== true) {
+    const reason = typeof record.reason === "string" ? record.reason : "";
+    if (reason === "invalid_domain") {
+      throw new PortalDataError("Enter a valid domain, for example example.gov.bd.");
+    }
+    if (reason === "invalid_url") {
+      throw new PortalDataError("The website URL must use HTTPS.");
+    }
+    if (reason === "invalid_category") {
+      throw new PortalDataError("Choose a valid website category.");
+    }
+    if (reason === "invalid_country") {
+      throw new PortalDataError("Country code must be two letters, for example BD.");
+    }
+    if (
+      reason === "invalid_reason" ||
+      reason === "deletion_pending" ||
+      reason === "unauthenticated"
+    ) {
+      throw new PortalDataError(
+        reason === "deletion_pending"
+          ? "Your account is being deleted, so requests are blocked."
+          : reason === "unauthenticated"
+            ? "Your session has expired. Please sign in again."
+            : "Describe the website request in 1-1000 characters.",
+      );
+    }
+    throw new PortalDataError("We could not submit the website request. Please try again.");
+  }
+  return { requestId: String(record.request_id), status: String(record.status) };
+}
+
 export type AccountDeletionRequestResult = {
   created: boolean;
   requestId: string;

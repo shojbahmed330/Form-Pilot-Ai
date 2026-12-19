@@ -624,6 +624,31 @@ export function createLiveOrchestratorAdapters(
           input.tenantId,
           targetRevisionId,
         );
+        let allowlisted: boolean;
+        try {
+          allowlisted = await client.json<boolean>("/rest/v1/rpc/website_registry_record_usage", {
+            method: "POST",
+            body: JSON.stringify({
+              p_hostname: integration.canonical_domain,
+              p_purpose: "site_discovery",
+              p_tenant_id: input.tenantId,
+              p_job_id: null,
+            }),
+          });
+        } catch {
+          throw stageError(
+            "website_allowlist_unavailable",
+            "Global website allowlist check is unavailable.",
+            true,
+          );
+        }
+        if (allowlisted !== true) {
+          throw stageError(
+            "website_not_allowlisted",
+            "Website domain is not approved in the Global Website Registry.",
+            false,
+          );
+        }
         return {
           integrationId: integration.id,
           integrationRevisionId: authorized.revisionId,
