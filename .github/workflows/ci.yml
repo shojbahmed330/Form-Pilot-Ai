@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install Playwright Chromium for approved browser runtime tests
+        run: pnpm --filter @formpilot/worker exec playwright install --with-deps chromium
+
       - name: Verify workspace
         run: pnpm verify:workspace
 
