@@ -6301,3 +6301,31 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - Accessibility axe/Pa11y/Playwright tooling + formal WCAG audit: U-14 tooling approval pending.
 - Production hosting/observability/backups/rate-limit infrastructure: owner infrastructure/residency decisions pending.
 - Real-site allowlist/ToS/legal approval and final credential rotation/security sign-off: owner/legal actions.
+---
+
+# Hosted Supabase Apply & RLS Verification Complete (2026-12-19)
+
+**Target:** linked hosted project FormPilot (`rpxyaemdmcxwszulzhuw`), environment label `production`, owner CLI account `prithibiraj247@gmail.com`.
+
+## Executed
+- `supabase migration list --linked` before push: 21 migrations applied, 24 pending (`20261215250000`–`20261215480000`).
+- Audited pending migrations for destructive operations: only `drop policy if exists` and `delete from` statements inside purge functions; no destructive table/data migration.
+- `supabase db push --linked --dry-run`: confirmed the exact 24 pending migrations.
+- `supabase db push --linked --yes`: all 24 migrations applied successfully, including document vault/scan queue, requirements/gap/QR, consent/AI audit, integration registry, automation jobs, browser handoff/submission, evidence retention, standing submit authorization, approval columns, remote handoff tokens, and audit archive manifest.
+- `supabase migration list --linked` after push: all 45 local migrations matched remote (45/45 applied).
+- Hosted read-only checks: 55 public tables, 59 RLS policies, 45 rows in `supabase_migrations.schema_migrations`.
+- Hosted rollback RLS/security verification: all **30/30** `supabase/tests/*.sql` rollback suites executed via `supabase db query -f <file> --linked --yes`; all passed.
+- Post-test read-only row count check on 16 key tables (`customer_identities`, `organizations`, `applications`, `customer_documents`, `document_requests`, `requirement_sets`, `consents`, `ai_runs`, `site_integrations`, `automation_jobs`, `submission_attempts`, `human_handoff_sessions`, `human_handoff_tokens`, `application_submit_authorizations`, `organization_audit_events`, `organization_audit_archives`): all **0 rows** (no test data persisted).
+- `supabase db lint --linked`: only 3 harmless PL/pgSQL warnings (`automation_job_claim` shadowed/unused `v_iteration`, `human_handoff_create` unused `v_handoff_id`, `organization_audit_archive_range` unused `v_last`); no errors.
+
+## Remaining blocked (unchanged)
+- Live OpenRouter calls (no server-side API key/DPA approval).
+- Production worker API mediation/production AI-browser loop + orchestrator live adapters wiring (needs worker API credentials, hosted queue runtime deployment, Playwright/browser approval, PDF/image text extraction strategy).
+- Playwright/browser runtime and live remote browser screen relay.
+- Live email/invitation delivery provider/domain/credentials.
+- Live auth verification/credential rotation (owner action).
+- Accessibility tooling approval (axe/Pa11y) + formal WCAG audit.
+- Production hosting/observability/backups/rate limits decisions; real-site allowlist/ToS/legal approvals; final security sign-off.
+
+## Local verification still green
+- shared 108 tests, API 209 tests, worker 376 pass / 7 skipped, web 249 tests, local SQL 30/30 rollback suites; format/lint/links/typecheck/build/bundle-secret/audit checks passed before push.
