@@ -5,10 +5,18 @@ import { AccessPage } from "./AccessPage";
 
 const loadCustomerAccessGrants = vi.fn();
 const revokeCustomerAccessGrant = vi.fn();
+const loadConsentPolicies = vi.fn();
+const loadCustomerConsents = vi.fn();
+const grantCustomerConsent = vi.fn();
+const revokeCustomerConsent = vi.fn();
 
 vi.mock("../api", () => ({
   loadCustomerAccessGrants: (...args: unknown[]) => loadCustomerAccessGrants(...args),
   revokeCustomerAccessGrant: (...args: unknown[]) => revokeCustomerAccessGrant(...args),
+  loadConsentPolicies: (...args: unknown[]) => loadConsentPolicies(...args),
+  loadCustomerConsents: (...args: unknown[]) => loadCustomerConsents(...args),
+  grantCustomerConsent: (...args: unknown[]) => grantCustomerConsent(...args),
+  revokeCustomerConsent: (...args: unknown[]) => revokeCustomerConsent(...args),
   PortalDataError: class PortalDataError extends Error {},
 }));
 
@@ -41,6 +49,12 @@ function renderPage(overrides: Partial<AuthContextValue> = {}) {
 beforeEach(() => {
   loadCustomerAccessGrants.mockReset();
   revokeCustomerAccessGrant.mockReset();
+  loadConsentPolicies.mockReset();
+  loadCustomerConsents.mockReset();
+  grantCustomerConsent.mockReset();
+  revokeCustomerConsent.mockReset();
+  loadConsentPolicies.mockResolvedValue([]);
+  loadCustomerConsents.mockResolvedValue([]);
 });
 
 describe("AccessPage", () => {
@@ -123,5 +137,67 @@ describe("AccessPage", () => {
     expect(screen.getByText("Access grants are not connected")).toBeInTheDocument();
     expect(screen.queryByText("Shop access grant")).not.toBeInTheDocument();
     expect(loadCustomerAccessGrants).not.toHaveBeenCalled();
+  });
+
+  it("shows external-AI consent notices and lets the customer grant and revoke consent", async () => {
+    loadCustomerAccessGrants.mockResolvedValue([
+      {
+        id: "grant-1",
+        tenantId: "tenant-1",
+        purposes: ["applications.manage"],
+        status: "active",
+        grantedAt: "2026-12-20T10:00:00.000Z",
+        expiresAt: null,
+        revokedAt: null,
+      },
+    ]);
+    loadConsentPolicies.mockResolvedValue([
+      {
+        id: "policy-ai-1",
+        purpose: "ai_extraction",
+        version: "2026-12-20-external-ai-v1",
+        locale: "en",
+        title: "AI document extraction consent",
+        textMd: "Documents are sent through OpenRouter and may involve cross-border transfer.",
+        textHash: "a".repeat(64),
+        effectiveFrom: "2026-12-19T00:00:00.000Z",
+        retiredAt: null,
+      },
+    ]);
+    grantCustomerConsent.mockResolvedValue({ consentId: "consent-1", purpose: "ai_extraction" });
+    revokeCustomerConsent.mockResolvedValue(undefined);
+    loadCustomerConsents
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: "consent-1",
+          tenantId: "tenant-1",
+          purpose: "ai_extraction",
+          status: "granted",
+          policyVersionId: "policy-ai-1",
+          grantedAt: "2026-12-20T10:05:00.000Z",
+          expiresAt: null,
+          revokedAt: null,
+        },
+      ])
+      .mockResolvedValue([]);
+
+    renderPage();
+
+    expect(await screen.findByText("AI document extraction")).toBeInTheDocument();
+    expect(screen.getByText(/Documents are sent through OpenRouter/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Grant consent" }));
+
+    await waitFor(() => {
+      expect(grantCustomerConsent).toHaveBeenCalledWith("tenant-1", "policy-ai-1");
+    });
+
+    expect(await screen.findByRole("button", { name: "Revoke consent" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke consent" }));
+
+    await waitFor(() => {
+      expect(revokeCustomerConsent).toHaveBeenCalledWith("consent-1");
+    });
   });
 });

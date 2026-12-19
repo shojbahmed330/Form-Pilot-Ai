@@ -21,6 +21,7 @@
     "start:api": "pnpm --filter @formpilot/api start",
     "start:api:env": "pnpm --filter @formpilot/api start:env",
     "smoke:openrouter": "pnpm --filter @formpilot/api build && pnpm --filter @formpilot/api smoke:openrouter",
+    "smoke:openrouter:vision": "pnpm --filter @formpilot/api build && pnpm --filter @formpilot/api smoke:openrouter:vision",
     "start:worker:ai": "pnpm --filter @formpilot/worker start:ai",
     "start:worker:browser": "pnpm --filter @formpilot/worker start:browser",
     "start:worker:deletion": "pnpm --filter @formpilot/worker start:deletion",

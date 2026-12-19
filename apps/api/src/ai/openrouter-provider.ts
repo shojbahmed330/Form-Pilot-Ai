@@ -14,11 +14,71 @@ export type OpenRouterProviderConfig = {
   appName?: string;
 };
 
+export type OpenRouterImageAttachment = {
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  dataBase64: string;
+  detail?: "auto" | "low" | "high";
+};
+
 export type OpenRouterInvocation = {
   operation: AiOperation;
   prompt: string;
   signal?: AbortSignal;
+  images?: readonly OpenRouterImageAttachment[];
 };
+
+const MAX_IMAGES = 10;
+const MAX_IMAGE_BASE64_CHARS = 15_000_000;
+
+function validateImages(input: unknown): OpenRouterImageAttachment[] {
+  if (input === undefined) return [];
+  if (!Array.isArray(input) || input.length > MAX_IMAGES) {
+    throw new OpenRouterError(
+      "invalid_provider_config",
+      "AI provider image attachments are invalid.",
+    );
+  }
+
+  return input.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      throw new OpenRouterError(
+        "invalid_provider_config",
+        "AI provider image attachments are invalid.",
+      );
+    }
+
+    const record = item as Record<string, unknown>;
+    const mimeType = record.mimeType;
+    const dataBase64 = record.dataBase64;
+    const detail = record.detail;
+
+    if (
+      (mimeType !== "image/jpeg" && mimeType !== "image/png" && mimeType !== "image/webp") ||
+      typeof dataBase64 !== "string" ||
+      dataBase64.length === 0 ||
+      dataBase64.length > MAX_IMAGE_BASE64_CHARS ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)
+    ) {
+      throw new OpenRouterError(
+        "invalid_provider_config",
+        "AI provider image attachments are invalid.",
+      );
+    }
+
+    if (detail !== undefined && detail !== "auto" && detail !== "low" && detail !== "high") {
+      throw new OpenRouterError(
+        "invalid_provider_config",
+        "AI provider image attachments are invalid.",
+      );
+    }
+
+    return {
+      mimeType,
+      dataBase64,
+      ...(detail === undefined ? {} : { detail }),
+    };
+  });
+}
 
 export type OpenRouterResult = {
   provider: "openrouter";
@@ -245,6 +305,21 @@ export function createOpenRouterProvider(
         });
       }
 
+      const images = validateImages(invocation.images);
+      const userContent =
+        images.length === 0
+          ? invocation.prompt
+          : [
+              { type: "text", text: invocation.prompt },
+              ...images.map((image) => ({
+                type: "image_url",
+                image_url: {
+                  url: `data:${image.mimeType};base64,${image.dataBase64}`,
+                  ...(image.detail === undefined ? {} : { detail: image.detail }),
+                },
+              })),
+            ];
+
       const controller = new AbortController();
       const onOuterAbort = (): void => controller.abort();
       invocation.signal?.addEventListener("abort", onOuterAbort, { once: true });
@@ -278,9 +353,17 @@ export function createOpenRouterProvider(
               model: config.model,
               messages: [
                 { role: "system", content: AI_SYSTEM_SAFETY_INSTRUCTIONS },
-                { role: "user", content: invocation.prompt },
+                { role: "user", content: userContent },
               ],
               response_format: { type: "json_object" },
+              // Owner condition: customer documents must not be trained on or
+              // retained by model providers. ZDR-only routing excludes
+              // non-ZDR/first-party providers (e.g. DeepSeek direct); fail
+              // closed if no compliant endpoint exists for the configured model.
+              provider: {
+                zdr: true,
+                data_collection: "deny",
+              },
             }),
             signal: controller.signal,
           }),

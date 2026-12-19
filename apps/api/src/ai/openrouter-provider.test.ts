@@ -103,6 +103,54 @@ describe("OpenRouter API provider", () => {
     expect(JSON.stringify(result)).not.toContain("synthetic-openrouter-key-not-real");
   });
 
+  it("sends multimodal image attachments for model-based document OCR/extraction", async () => {
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: Array<{ role: string; content: unknown }>;
+        provider: { zdr: boolean; data_collection: string };
+      };
+      expect(body.provider).toEqual({ zdr: true, data_collection: "deny" });
+      const userContent = body.messages[1]?.content as Array<Record<string, unknown>>;
+      expect(Array.isArray(userContent)).toBe(true);
+      expect(userContent[0]).toEqual({ type: "text", text: "Extract document fields." });
+      expect(userContent[1]).toMatchObject({
+        type: "image_url",
+        image_url: {
+          url: "data:image/png;base64,iVBORw0KGgo=",
+          detail: "high",
+        },
+      });
+      return jsonResponse({
+        choices: [{ message: { content: '{"fields":[]}' } }],
+      });
+    });
+    const provider = createOpenRouterProvider(parseOpenRouterEnv(enabledEnv), {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(
+      provider.invoke({
+        operation: "extract_documents",
+        prompt: "Extract document fields.",
+        images: [
+          {
+            mimeType: "image/png",
+            dataBase64: "iVBORw0KGgo=",
+            detail: "high",
+          },
+        ],
+      }),
+    ).resolves.toMatchObject({ output: { fields: [] } });
+
+    await expect(
+      provider.invoke({
+        operation: "extract_documents",
+        prompt: "x",
+        images: [{ mimeType: "image/png", dataBase64: "not base64!" }],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_provider_config" });
+  });
+
   it("exposes safe OpenRouter provider status to Owner/Admin only without leaking credentials", async () => {
     const provider = createOpenRouterProvider(parseOpenRouterEnv(enabledEnv));
     const owner = {

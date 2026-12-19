@@ -264,6 +264,40 @@ describe("AutomationOrchestratorService end-to-end mock flow", () => {
     expect(await repository.listJobs(tenantId)).toHaveLength(1);
   });
 
+  it("leaves a live queued submission in submitting and records the queued attempt", async () => {
+    const { service, fixture } = setup({
+      requiresApproval: false,
+      hasMissingDocuments: false,
+      submissionStatus: "queued",
+      submissionAttemptId: "99999999-9999-4999-8999-999999999999",
+    });
+    const created = await createFullJob(service);
+    const queued = await service.advanceJob(principal, created.job.id);
+
+    expect(queued.status).toBe("submitting");
+    expect(fixture.calls.submission).toHaveLength(1);
+    const timeline = await service.getJob(principal, created.job.id);
+    expect(timeline.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event: "submission_queued",
+          metadata: { attempt_id: "99999999-9999-4999-8999-999999999999" },
+        }),
+      ]),
+    );
+    expect(timeline.stages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          stage: "submission",
+          outputRefs: {
+            submissionStatus: "queued",
+            attemptId: "99999999-9999-4999-8999-999999999999",
+          },
+        }),
+      ]),
+    );
+  });
+
   it("honors the optional approval gate and drives submission only after approval", async () => {
     const { service, fixture } = setup({ requiresApproval: true, hasMissingDocuments: false });
     const created = await createFullJob(service);

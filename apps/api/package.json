@@ -10,12 +10,15 @@
     "start": "node dist/server.js",
     "start:env": "node --env-file=../../.env.local dist/server.js",
     "smoke:openrouter": "node --env-file=../../.env.local dist/ai/openrouter-smoke.js",
+    "smoke:openrouter:vision": "node --env-file=../../.env.local dist/ai/openrouter-smoke.js --vision",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:run": "vitest run"
   },
   "dependencies": {
-    "fastify": "5.12.9"
+    "fastify": "5.12.9",
+    "pdf-to-img": "^7.0.2",
+    "pdfjs-dist": "6.4.299"
   },
   "devDependencies": {
     "@formpilot/shared": "workspace:*",

@@ -16,6 +16,15 @@
 
 > This roadmap is planned work, not evidence of implemented functionality. Only mark a step complete after code + tests + docs evidence exist. Never bypass CAPTCHA/OTP/MFA/payment/identity/rate-limit/access controls; never store/log secrets or OTPs; human handoff/manual fallback is mandatory for those blockers.
 
+## Latest execution update (2026-12-20)
+
+- **Model-based OCR/AI extraction:** owner-directed no local OCR; `DocumentExtractionService` uses `pdfjs-dist` for embedded PDF text and OpenRouter multimodal model `deepseek/deepseek-v4.1-flash-1214` for scanned pages/images. OpenRouter requests enforce `provider: { zdr: true, data_collection: "deny" }`. Real synthetic text + vision smokes passed; provider/DPA/privacy verification in `docs/architecture/openrouter-provider-verification.md`; unresolved legal/dashboard items remain production gates.
+- **Consent notices:** new local migration `20261215490000_ai_consent_policies_external_provider.sql` + customer portal Access page grant/revoke UI with full external-AI/cross-border notice.
+- **Orchestrator live adapters:** Step 5's live adapters (customer authorization, approved-integration discovery/gate, requirement sets, gap reports, document requests, model OCR + field mapping/persistence, immutable snapshot/hash, submission attempt authorization queue handoff, notifications) are now implemented and wired in `server.ts` with Supabase repository. Customer-approval workflow handoff and browser worker execution adapters remain incomplete.
+- **Worker API mediation (API side):** Ed25519 job-token v2 issuer/JWKS, token-authenticated `/internal/v1/workers/*` routes, durable replay/revocation tables/RPCs, browser job claim/heartbeat, and migration `20261215500000_worker_api_mediation.sql` implemented/tested locally. Worker-side HTTP adapters and bundle/authorization/handoff endpoints remain pending; workers still fail closed for job execution.
+- **Hybrid deployment prep:** `docs/architecture/hybrid-deployment-vercel-azure-supabase.md`, `deploy/vercel/vercel.json`, `deploy/azure/main.bicep`, and Azure env examples added. No cloud resources purchased/deployed. Azure Blob storage and Service Bus adapters are documented gaps; code currently still uses Supabase Storage and Postgres job state.
+- **Hosted Supabase:** new migrations `20261215490000` and `20261215500000` are local-only and NOT applied to hosted project; separate explicit target/migration approval required.
+
 ---
 
 ## 1. Read-only audit: verified repository state

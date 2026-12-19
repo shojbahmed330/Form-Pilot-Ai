@@ -989,6 +989,7 @@ export class AutomationOrchestratorService {
               tenantId: job.tenantId,
               customerId: job.customerId,
               applicationId: job.applicationId,
+              jobId: job.id,
               requirementSetId,
             }),
           );
@@ -1138,6 +1139,43 @@ export class AutomationOrchestratorService {
           const submitCost = await this.applyCost(submitResult.job, submitResult.value.costCents);
 
           if (!submitCost.ok) {
+            return submitCost.job;
+          }
+
+          if (submitResult.value.status === "queued") {
+            const queuedIso = this.now().toISOString();
+            await this.repository.appendStage({
+              jobId: submitCost.job.id,
+              tenantId: submitCost.job.tenantId,
+              stage: "submission",
+              status: "succeeded",
+              attempt: Math.max(1, submitCost.job.attempt),
+              inputRefs: { snapshotId, snapshotHash, integrationId },
+              outputRefs: {
+                submissionStatus: "queued",
+                ...(submitResult.value.attemptId === undefined
+                  ? {}
+                  : { attemptId: submitResult.value.attemptId }),
+              },
+              errorCode: null,
+              startedAt: queuedIso,
+              finishedAt: queuedIso,
+              createdAt: queuedIso,
+            });
+            await this.repository.appendEvent({
+              jobId: submitCost.job.id,
+              tenantId: submitCost.job.tenantId,
+              stage: "submission",
+              event: "submission_queued",
+              actorType: "system",
+              actorMemberId: null,
+              metadata: {
+                ...(submitResult.value.attemptId === undefined
+                  ? {}
+                  : { attempt_id: submitResult.value.attemptId }),
+              },
+              createdAt: queuedIso,
+            });
             return submitCost.job;
           }
 

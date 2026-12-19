@@ -3,8 +3,11 @@ import { supabase } from "../lib/supabase";
 import type {
   AccessGrantRecord,
   ApplicationStatusHistoryRecord,
+  ConsentPolicyRecord,
+  ConsentPurpose,
   CustomerActivityRecord,
   CustomerApplicationRecord,
+  CustomerConsentRecord,
   CustomerDocumentRecord,
   CustomerDocumentsResult,
   CustomerNotificationRecord,
@@ -78,6 +81,22 @@ function mapDataError(error: { message?: string }, fallback: string): string {
 
   if (message.includes("avatar_path")) {
     return "The avatar path is invalid.";
+  }
+
+  if (message.includes("policy_not_found") || message.includes("policy_not_active")) {
+    return "This consent notice version is no longer active. Reload and review the current version.";
+  }
+
+  if (message.includes("not_authorized")) {
+    return "This consent action is not available for your account.";
+  }
+
+  if (message.includes("deletion_pending")) {
+    return "Your account is being deleted, so consent changes are blocked.";
+  }
+
+  if (message.includes("unauthenticated")) {
+    return "Your session has expired. Please sign in again.";
   }
 
   return fallback;
@@ -408,7 +427,7 @@ export async function loadCustomerAccessGrants(): Promise<AccessGrantRecord[]> {
 
   const { data, error } = await client
     .from("shop_access_grants")
-    .select("id,purposes,status,granted_at,expires_at,revoked_at")
+    .select("id,tenant_id,purposes,status,granted_at,expires_at,revoked_at")
     .order("granted_at", { ascending: false });
 
   if (error !== null) {
@@ -419,12 +438,141 @@ export async function loadCustomerAccessGrants(): Promise<AccessGrantRecord[]> {
 
   return (data ?? []).map((record) => ({
     id: record.id,
+    tenantId: record.tenant_id,
     purposes: record.purposes ?? [],
     status: record.status,
     grantedAt: record.granted_at,
     expiresAt: record.expires_at ?? null,
     revokedAt: record.revoked_at ?? null,
   }));
+}
+
+const CONSENT_PURPOSES: readonly ConsentPurpose[] = [
+  "document_storage",
+  "ai_extraction",
+  "ai_form_filling",
+  "external_submission",
+];
+
+export async function loadConsentPolicies(): Promise<ConsentPolicyRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("consent_policies")
+    .select("id,purpose,version,locale,title,text_md,text_hash,effective_from,retired_at")
+    .in("purpose", [...CONSENT_PURPOSES])
+    .order("effective_from", { ascending: false });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load the consent notices. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    id: record.id,
+    purpose: record.purpose as ConsentPurpose,
+    version: record.version,
+    locale: record.locale,
+    title: record.title,
+    textMd: record.text_md,
+    textHash: record.text_hash,
+    effectiveFrom: record.effective_from,
+    retiredAt: record.retired_at ?? null,
+  }));
+}
+
+export async function loadCustomerConsents(): Promise<CustomerConsentRecord[]> {
+  const client = requireClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError !== null || userData.user === null) {
+    throw new PortalDataError("Your session has expired. Please sign in again.");
+  }
+
+  const { data, error } = await client
+    .from("consents")
+    .select("id,tenant_id,purpose,status,policy_version_id,granted_at,expires_at,revoked_at")
+    .order("granted_at", { ascending: false });
+
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your consent history. Please try again."),
+    );
+  }
+
+  return (data ?? []).map((record) => ({
+    id: record.id,
+    tenantId: record.tenant_id,
+    purpose: record.purpose as ConsentPurpose,
+    status: record.status,
+    policyVersionId: record.policy_version_id,
+    grantedAt: record.granted_at,
+    expiresAt: record.expires_at ?? null,
+    revokedAt: record.revoked_at ?? null,
+  }));
+}
+
+export async function grantCustomerConsent(
+  tenantId: string,
+  policyVersionId: string,
+): Promise<{ consentId: string; purpose: ConsentPurpose }> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("customer_consent_grant", {
+    p_tenant_id: tenantId,
+    p_policy_version_id: policyVersionId,
+  });
+
+  if (error !== null || data === null) {
+    throw new PortalDataError(
+      mapDataError(error ?? {}, "We could not record your consent. Please try again."),
+    );
+  }
+
+  const record = data as Record<string, unknown>;
+
+  if (record.ok !== true) {
+    throw new PortalDataError(
+      mapDataError(
+        { message: typeof record.reason === "string" ? record.reason : "" },
+        "We could not record your consent. Please try again.",
+      ),
+    );
+  }
+
+  return {
+    consentId: String(record.consent_id),
+    purpose: record.purpose as ConsentPurpose,
+  };
+}
+
+export async function revokeCustomerConsent(consentId: string): Promise<void> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("customer_consent_revoke", {
+    p_consent_id: consentId,
+  });
+
+  if (error !== null || data === null) {
+    throw new PortalDataError(
+      mapDataError(error ?? {}, "We could not revoke your consent. Please try again."),
+    );
+  }
+
+  const record = data as Record<string, unknown>;
+
+  if (record.ok !== true) {
+    throw new PortalDataError(
+      mapDataError(
+        { message: typeof record.reason === "string" ? record.reason : "" },
+        "We could not revoke your consent. Please try again.",
+      ),
+    );
+  }
 }
 
 export type AccountDeletionRequestResult = {

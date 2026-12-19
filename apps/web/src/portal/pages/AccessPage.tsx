@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOptionalAuth } from "../../auth/context";
-import { loadCustomerAccessGrants, PortalDataError, revokeCustomerAccessGrant } from "../api";
+import {
+  grantCustomerConsent,
+  loadConsentPolicies,
+  loadCustomerAccessGrants,
+  loadCustomerConsents,
+  PortalDataError,
+  revokeCustomerAccessGrant,
+  revokeCustomerConsent,
+} from "../api";
 import { Alert } from "../components/Alert";
 import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -8,8 +16,43 @@ import { EmptyState } from "../components/EmptyState";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
 import { PortalPageContainer } from "../components/PortalPageContainer";
-import type { AccessGrantRecord } from "../types";
+import type {
+  AccessGrantRecord,
+  ConsentPolicyRecord,
+  ConsentPurpose,
+  CustomerConsentRecord,
+} from "../types";
 import { formatPortalDate } from "../validation";
+
+const AI_CONSENT_PURPOSES: readonly ConsentPurpose[] = [
+  "ai_extraction",
+  "ai_form_filling",
+  "external_submission",
+  "document_storage",
+];
+
+const CONSENT_PURPOSE_LABELS: Record<ConsentPurpose, string> = {
+  ai_extraction: "AI document extraction",
+  ai_form_filling: "AI form filling and mapping",
+  external_submission: "External application submission",
+  document_storage: "Document storage and scanning",
+  credential_handoff: "Login or session handoff",
+  analytics: "Analytics",
+  marketing: "Marketing",
+};
+
+function activePolicyForPurpose(
+  policies: readonly ConsentPolicyRecord[],
+  purpose: ConsentPurpose,
+): ConsentPolicyRecord | undefined {
+  const now = Date.now();
+  return policies.find(
+    (policy) =>
+      policy.purpose === purpose &&
+      policy.retiredAt === null &&
+      Date.parse(policy.effectiveFrom) <= now,
+  );
+}
 
 const PURPOSE_LABELS: Record<string, string> = {
   "profile.read": "View profile",
@@ -50,6 +93,14 @@ export function AccessPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [policies, setPolicies] = useState<ConsentPolicyRecord[]>([]);
+  const [consents, setConsents] = useState<CustomerConsentRecord[]>([]);
+  const [consentError, setConsentError] = useState<string | null>(null);
+  const [consentNotice, setConsentNotice] = useState<{
+    variant: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [consentBusy, setConsentBusy] = useState<ConsentPurpose | null>(null);
 
   const loadGrants = useCallback(async () => {
     if (!canLoad) {
@@ -69,9 +120,63 @@ export function AccessPage() {
     }
   }, [canLoad]);
 
+  const loadConsentState = useCallback(async () => {
+    if (!canLoad) return;
+    setConsentError(null);
+    try {
+      const [nextPolicies, nextConsents] = await Promise.all([
+        loadConsentPolicies(),
+        loadCustomerConsents(),
+      ]);
+      setPolicies(nextPolicies);
+      setConsents(nextConsents);
+    } catch (loadError) {
+      setConsentError(accessError(loadError));
+    }
+  }, [canLoad]);
+
   useEffect(() => {
     void loadGrants();
-  }, [loadGrants]);
+    void loadConsentState();
+  }, [loadGrants, loadConsentState]);
+
+  const handleGrantConsent = async (
+    tenantId: string,
+    policyVersionId: string,
+    purpose: ConsentPurpose,
+  ) => {
+    setConsentBusy(purpose);
+    setConsentNotice(null);
+    try {
+      await grantCustomerConsent(tenantId, policyVersionId);
+      setConsentNotice({
+        variant: "success",
+        message: "Consent recorded. You can revoke it at any time.",
+      });
+      await loadConsentState();
+    } catch (grantError) {
+      setConsentNotice({ variant: "error", message: accessError(grantError) });
+    } finally {
+      setConsentBusy(null);
+    }
+  };
+
+  const handleRevokeConsent = async (consentId: string, purpose: ConsentPurpose) => {
+    setConsentBusy(purpose);
+    setConsentNotice(null);
+    try {
+      await revokeCustomerConsent(consentId);
+      setConsentNotice({
+        variant: "success",
+        message: "Consent revoked. Future AI processing for that purpose is blocked.",
+      });
+      await loadConsentState();
+    } catch (revokeError) {
+      setConsentNotice({ variant: "error", message: accessError(revokeError) });
+    } finally {
+      setConsentBusy(null);
+    }
+  };
 
   const handleRevoke = async (grantId: string) => {
     setRevokingId(grantId);
@@ -88,6 +193,8 @@ export function AccessPage() {
       setRevokingId(null);
     }
   };
+
+  const primaryTenantId = grants.find((grant) => grant.status === "active")?.tenantId ?? null;
 
   if (loading) {
     return (
@@ -229,6 +336,102 @@ export function AccessPage() {
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {!previewMode && primaryTenantId !== null ? (
+        <section className="space-y-4" aria-label="AI and submission consents">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">AI &amp; submission consents</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              These consents are separate from shop access. AI document processing sends only the
+              needed documents to an external AI provider (OpenRouter) and may involve cross-border
+              transfer. Review each notice before granting, and revoke at any time.
+            </p>
+          </div>
+
+          {consentError !== null ? (
+            <Alert variant="error" title="We couldn't load your consent notices">
+              {consentError}
+            </Alert>
+          ) : null}
+          {consentNotice !== null ? (
+            <Alert variant={consentNotice.variant} title="Consent">
+              {consentNotice.message}
+            </Alert>
+          ) : null}
+
+          <ul className="space-y-4" aria-label="Consent policies">
+            {AI_CONSENT_PURPOSES.map((purpose) => {
+              const policy = activePolicyForPurpose(policies, purpose);
+              if (policy === undefined) return null;
+              const activeConsent = consents.find(
+                (consent) =>
+                  consent.tenantId === primaryTenantId &&
+                  consent.purpose === purpose &&
+                  consent.status === "granted" &&
+                  consent.revokedAt === null &&
+                  consent.policyVersionId === policy.id,
+              );
+              const busy = consentBusy !== null;
+              return (
+                <li key={purpose}>
+                  <PortalCard
+                    title={CONSENT_PURPOSE_LABELS[purpose]}
+                    description={`Policy ${policy.version} · ${policy.locale}`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={activeConsent === undefined ? "neutral" : "success"}>
+                        {activeConsent === undefined ? "Not granted" : "Active"}
+                      </Badge>
+                      {activeConsent === undefined ? null : (
+                        <span className="text-xs text-slate-600">
+                          Granted {formatPortalDate(activeConsent.grantedAt)}
+                        </span>
+                      )}
+                    </div>
+                    <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+                        Read full notice: {policy.title}
+                      </summary>
+                      <div className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
+                        {policy.textMd}
+                      </div>
+                    </details>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {activeConsent === undefined ? (
+                        <Button
+                          type="button"
+                          variant="portal"
+                          loading={consentBusy === purpose}
+                          disabled={busy}
+                          onClick={() => {
+                            void handleGrantConsent(primaryTenantId, policy.id, purpose);
+                          }}
+                          className="w-full sm:w-auto"
+                        >
+                          Grant consent
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          loading={consentBusy === purpose}
+                          disabled={busy}
+                          onClick={() => {
+                            void handleRevokeConsent(activeConsent.id, purpose);
+                          }}
+                          className="w-full sm:w-auto"
+                        >
+                          Revoke consent
+                        </Button>
+                      )}
+                    </div>
+                  </PortalCard>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       ) : null}
     </PortalPageContainer>
   );

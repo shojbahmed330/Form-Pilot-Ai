@@ -136,8 +136,41 @@ export type DocumentRequestUploadResult = {
 
 export type AccessGrantRecord = {
   id: string;
+  tenantId: string;
   purposes: string[];
   status: "active" | "revoked" | "expired" | string;
+  grantedAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+};
+
+export type ConsentPurpose =
+  | "document_storage"
+  | "ai_extraction"
+  | "ai_form_filling"
+  | "external_submission"
+  | "credential_handoff"
+  | "analytics"
+  | "marketing";
+
+export type ConsentPolicyRecord = {
+  id: string;
+  purpose: ConsentPurpose;
+  version: string;
+  locale: string;
+  title: string;
+  textMd: string;
+  textHash: string;
+  effectiveFrom: string;
+  retiredAt: string | null;
+};
+
+export type CustomerConsentRecord = {
+  id: string;
+  tenantId: string;
+  purpose: ConsentPurpose;
+  status: "granted" | "revoked" | "expired";
+  policyVersionId: string;
   grantedAt: string;
   expiresAt: string | null;
   revokedAt: string | null;

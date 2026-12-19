@@ -22,7 +22,8 @@ export type MockOrchestratorAdapterOptions = {
   customerAuthorized?: boolean;
   hasMissingDocuments?: boolean;
   requiresApproval?: boolean;
-  submissionStatus?: "submitted" | "needs_review";
+  submissionStatus?: "submitted" | "needs_review" | "queued";
+  submissionAttemptId?: string;
   receiptReference?: string;
   aiNeedsInput?: string[];
   costs?: Partial<
@@ -207,6 +208,9 @@ export function createMockOrchestratorAdapters(
         return {
           status,
           ...(receiptReference === undefined ? {} : { receiptReference }),
+          ...(status === "queued" && options.submissionAttemptId !== undefined
+            ? { attemptId: options.submissionAttemptId }
+            : {}),
           ...costFor("submission"),
         };
       },

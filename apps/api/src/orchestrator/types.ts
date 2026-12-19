@@ -216,6 +216,7 @@ export type AiFillStagePort = {
     tenantId: string;
     customerId: string;
     applicationId: string;
+    jobId: string;
     requirementSetId: string;
   }): Promise<{ fields: unknown[]; needsInput: string[]; costCents?: number }>;
 };
@@ -246,8 +247,9 @@ export type SubmissionStagePort = {
     snapshotHash: string;
     integrationId: string;
   }): Promise<{
-    status: "submitted" | "needs_review";
+    status: "submitted" | "needs_review" | "queued";
     receiptReference?: string;
+    attemptId?: string;
     costCents?: number;
   }>;
 };

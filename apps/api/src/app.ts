@@ -16,6 +16,7 @@ import { registerHandoffRoutes } from "./handoffs/routes.js";
 import type { HandoffService } from "./handoffs/service.js";
 import { registerAutomationRoutes } from "./orchestrator/routes.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
+import { registerWorkerApiRoutes, type WorkerRouteDeps } from "./workers/routes.js";
 import {
   buildHealthResponse,
   buildReadinessResponse,
@@ -40,6 +41,7 @@ export type AppDependencies = {
   handoffs?: HandoffService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
+  workerApi?: WorkerRouteDeps;
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -81,6 +83,10 @@ export function buildApp(deps: AppDependencies = {}) {
       service: deps.auditArchives,
       sessionResolver: app.services.sessionResolver,
     });
+  }
+
+  if (deps.workerApi !== undefined) {
+    registerWorkerApiRoutes(app, deps.workerApi);
   }
 
   if (deps.aiProvider !== undefined) {

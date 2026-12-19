@@ -51,7 +51,15 @@ pnpm build
 pnpm smoke:openrouter
 ```
 
-The smoke command sends one synthetic non-PII JSON prompt and prints only metadata (`provider`, `model`, `durationMs`, `tokenCount`, `responseHash`). It never prints the API key. Start the API with the same environment:
+The smoke command sends one synthetic non-PII JSON prompt and prints only metadata (`provider`, `model`, `durationMs`, `tokenCount`, `responseHash`). It never prints the API key. Requests are routed with `provider: { zdr: true, data_collection: "deny" }` so non-ZDR endpoints (including DeepSeek direct) are excluded; if no compliant endpoint exists the request fails closed.
+
+Model OCR/vision smoke (synthetic rendered PDF page image; no customer data):
+
+```powershell
+pnpm smoke:openrouter:vision
+```
+
+This sends a synthetic document image to `deepseek/deepseek-v4.1-flash-1214`, validates that the returned JSON extracts the synthetic passport-like number, and prints only metadata. Both smoke tests passed locally on 2026-12-20 (see `docs/architecture/openrouter-provider-verification.md`). Start the API with the same environment:
 
 ```powershell
 pnpm build
@@ -75,3 +83,7 @@ BROWSER_SUBMIT_TIMEOUT_MS=30000
 ```
 
 The browser worker still requires API-mediated queue/context/token/bundle/authorization/handoff adapters for live jobs; without them the loop serves health/readiness and fails closed (no browser session is opened).
+
+## API-mediated worker control plane (server-side)
+
+When Supabase, `WORKER_API_TOKEN` (>=32 chars), and an Ed25519 PEM `WORKER_JOB_TOKEN_PRIVATE_KEY` are configured together, the API registers `/internal/v1/workers/*` routes for JWKS, browser job claim/context/heartbeat/complete/fail/cancel, durable replay consumption, revocation checks, and job-token revocation. Missing config leaves these routes disabled; partial config fails startup. Do not commit the worker token or private key. Worker-side HTTP adapters are still pending (workers remain fail-closed for job execution). See `docs/architecture/hybrid-deployment-vercel-azure-supabase.md`.
