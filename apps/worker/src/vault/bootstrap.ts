@@ -4,8 +4,10 @@ import {
   type ScanCommandRunner,
 } from "./clamav-scanner.js";
 import { processVaultScanJob, type VaultScanJob, type VaultScanJobResult } from "./scan-worker.js";
+import { AzureVaultStorage } from "./azure-vault-storage.js";
 import { SupabaseVaultScanStore } from "./supabase-vault-scan-store.js";
 import { SupabaseVaultStorage } from "./supabase-vault-storage.js";
+import type { VaultScanStorage } from "./scan-worker.js";
 import type { VaultWorkerConfig } from "../config/vault-env.js";
 import { createSafeLogger } from "../observability/logger.js";
 import {
@@ -28,6 +30,11 @@ export type VaultScanProcessorConfig = {
   scanRunner?: ScanCommandRunner;
   now?: () => Date;
   randomId?: () => string;
+  storage?: VaultScanStorage;
+  storageProvider?: "supabase" | "azure";
+  azureStorageAccountName?: string;
+  azureStorageAccountKey?: string;
+  azureStorageAccountUrl?: string;
 };
 
 /**
@@ -43,14 +50,29 @@ export function createVaultScanProcessor(
     runner: config.scanRunner ?? createClamAvRunner(config.clamavBinary),
     ...(config.now === undefined ? {} : { now: config.now }),
   });
-  const storage = new SupabaseVaultStorage({
-    url: config.supabaseUrl,
-    serviceRoleKey: config.serviceRoleKey,
-    tempRoot: config.tempRoot,
-    ...(config.fetchImpl === undefined ? {} : { fetchImpl: config.fetchImpl }),
-    ...(config.maxBytes === undefined ? {} : { maxBytes: config.maxBytes }),
-    ...(config.randomId === undefined ? {} : { randomId: config.randomId }),
-  });
+  const storage =
+    config.storage ??
+    (config.storageProvider === "azure"
+      ? new AzureVaultStorage({
+          accountName: config.azureStorageAccountName ?? "",
+          accountKey: config.azureStorageAccountKey ?? "",
+          ...(config.azureStorageAccountUrl === undefined
+            ? {}
+            : { accountUrl: config.azureStorageAccountUrl }),
+          tempRoot: config.tempRoot,
+          ...(config.fetchImpl === undefined ? {} : { fetchImpl: config.fetchImpl }),
+          ...(config.maxBytes === undefined ? {} : { maxBytes: config.maxBytes }),
+          ...(config.now === undefined ? {} : { now: config.now }),
+          ...(config.randomId === undefined ? {} : { randomId: config.randomId }),
+        })
+      : new SupabaseVaultStorage({
+          url: config.supabaseUrl,
+          serviceRoleKey: config.serviceRoleKey,
+          tempRoot: config.tempRoot,
+          ...(config.fetchImpl === undefined ? {} : { fetchImpl: config.fetchImpl }),
+          ...(config.maxBytes === undefined ? {} : { maxBytes: config.maxBytes }),
+          ...(config.randomId === undefined ? {} : { randomId: config.randomId }),
+        }));
   const store = new SupabaseVaultScanStore({
     url: config.supabaseUrl,
     serviceRoleKey: config.serviceRoleKey,
@@ -107,6 +129,16 @@ export function createVaultScanRuntime(
     tempRoot: config.tempRoot,
     clamavBinary: config.clamavBinary,
     scanTimeoutMs: config.scanTimeoutMs,
+    ...(config.storageProvider === undefined ? {} : { storageProvider: config.storageProvider }),
+    ...(config.azureStorageAccountName === undefined
+      ? {}
+      : { azureStorageAccountName: config.azureStorageAccountName }),
+    ...(config.azureStorageAccountKey === undefined
+      ? {}
+      : { azureStorageAccountKey: config.azureStorageAccountKey }),
+    ...(config.azureStorageAccountUrl === undefined
+      ? {}
+      : { azureStorageAccountUrl: config.azureStorageAccountUrl }),
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     ...(options.scanRunner === undefined ? {} : { scanRunner: options.scanRunner }),
     ...(options.now === undefined ? {} : { now: options.now }),

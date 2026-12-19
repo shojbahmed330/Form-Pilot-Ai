@@ -1,3 +1,4 @@
+import { loadDocumentStorageRuntime } from "../documents/storage-runtime.js";
 import type { WorkerRouteDeps } from "./routes.js";
 import { parseJobTokenIssuerEnv } from "./job-token-issuer.js";
 import { WorkerApiService } from "./service.js";
@@ -51,6 +52,10 @@ export function loadWorkerApiDependencies(
     return undefined;
   }
 
+  const storage = loadDocumentStorageRuntime(env, {
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
   const service = new WorkerApiService({
     supabase: {
       url,
@@ -59,6 +64,15 @@ export function loadWorkerApiDependencies(
     },
     issuer,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(storage.provider === "azure"
+      ? {
+          loadObject: (input) =>
+            storage.client.download({
+              container: input.bucket,
+              path: input.path,
+            }),
+        }
+      : {}),
   });
 
   return {

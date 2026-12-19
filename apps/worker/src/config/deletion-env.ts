@@ -21,6 +21,10 @@ export type DeletionWorkerConfig = {
   pitrEnabled: boolean;
   pitrRetentionDays?: number;
   logLevel: WorkerLogLevel;
+  storageProvider?: "supabase" | "azure";
+  azureStorageAccountName?: string;
+  azureStorageAccountKey?: string;
+  azureStorageAccountUrl?: string;
 };
 
 export function parseDeletionWorkerEnv(
@@ -51,6 +55,28 @@ export function parseDeletionWorkerEnv(
     0,
   );
   const logLevel = parseLogLevel(env);
+  const providerRaw = env.DOCUMENT_STORAGE_PROVIDER?.trim().toLowerCase() ?? "";
+  const storageProvider =
+    providerRaw.length === 0 || providerRaw === "supabase"
+      ? "supabase"
+      : providerRaw === "azure"
+        ? "azure"
+        : undefined;
+  if (storageProvider === undefined) {
+    throw new Error("DOCUMENT_STORAGE_PROVIDER must be supabase or azure.");
+  }
+  const azureStorageAccountName =
+    storageProvider === "azure"
+      ? requireAzureAccountName(requireValue(env, "AZURE_STORAGE_ACCOUNT_NAME"))
+      : undefined;
+  const azureStorageAccountKey =
+    storageProvider === "azure"
+      ? requireAzureAccountKey(requireValue(env, "AZURE_STORAGE_ACCOUNT_KEY"))
+      : undefined;
+  const azureStorageAccountUrl =
+    storageProvider === "azure" && env.AZURE_STORAGE_ACCOUNT_URL?.trim()
+      ? normalizeAzureUrl(env.AZURE_STORAGE_ACCOUNT_URL.trim())
+      : undefined;
 
   return {
     supabaseUrl,
@@ -71,7 +97,38 @@ export function parseDeletionWorkerEnv(
     pitrEnabled,
     ...(pitrEnabled ? { pitrRetentionDays } : {}),
     logLevel,
+    storageProvider,
+    ...(azureStorageAccountName === undefined ? {} : { azureStorageAccountName }),
+    ...(azureStorageAccountKey === undefined ? {} : { azureStorageAccountKey }),
+    ...(azureStorageAccountUrl === undefined ? {} : { azureStorageAccountUrl }),
   };
+}
+
+function requireAzureAccountName(value: string): string {
+  if (!/^[a-z0-9]{3,24}$/.test(value)) {
+    throw new Error("AZURE_STORAGE_ACCOUNT_NAME must be 3-24 lowercase letters/digits.");
+  }
+  return value;
+}
+
+function requireAzureAccountKey(value: string): string {
+  if (value.length < 16 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    throw new Error("AZURE_STORAGE_ACCOUNT_KEY is invalid.");
+  }
+  return value;
+}
+
+function normalizeAzureUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("AZURE_STORAGE_ACCOUNT_URL must be a valid URL.");
+  }
+  if (url.protocol !== "https:") {
+    throw new Error("AZURE_STORAGE_ACCOUNT_URL must use HTTPS.");
+  }
+  return url.toString().replace(/\/+$/, "");
 }
 
 function requireValue(env: Record<string, string | undefined>, name: string): string {

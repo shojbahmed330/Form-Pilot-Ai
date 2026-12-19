@@ -20,7 +20,7 @@
 
 These are real code gaps, not documentation shortcuts:
 
-1. **Document storage is currently Supabase Storage, not Azure Blob.** `apps/api/src/documents/*` and `apps/worker/src/vault/*` use Supabase Storage buckets (`customer-document-quarantine`, `customer-document-clean`). Implement an Azure Blob storage adapter with private containers, managed-identity access, server-side clean promotion, signed user-delegation SAS URLs (short TTL), and keep the storage contract provider-neutral before production deployment.
+1. **Document storage migration to Azure Blob is partially implemented.** Provider-neutral Azure Blob REST client (`packages/shared/src/azure-blob.ts`, Shared Key auth + short-lived read service SAS, no SDK dependency) and adapters now cover: API signed read URLs (`DOCUMENT_STORAGE_PROVIDER=azure`), API model-OCR clean-object download, worker document-byte streaming, vault scan quarantine download/clean promotion, and deletion-worker blob listing/removal/versioning checks. Azure uses private containers `customer-document-quarantine` and `customer-document-clean` (same bucket names as existing DB metadata). **Remaining gap:** the customer portal vault upload still writes directly to Supabase Storage from the browser; add an API-mediated (or Vercel serverless proxy) upload + clean registration path before switching production uploads to Azure Blob. Production should also prefer managed-identity/user-delegation SAS over account-key Shared Key if required by security review.
 2. **Service Bus queue adapter is not implemented.** Current durable job state/leases run through Supabase RPCs. Add an Azure Service Bus publisher/consumer behind the existing queue boundary; keep Postgres state authoritative and idempotent. Do not replace `automation_jobs` state with Service Bus messages.
 3. **Worker API mediation is wired for the browser worker; AI worker queue remains disabled.** API-mediated worker endpoints, EdDSA v2 job-token issuance/JWKS, durable replay/revocation (`workers/*`, migration `20261215500000_worker_api_mediation.sql`), and browser-worker HTTP adapters (`http-worker-api.ts`, browser `main.ts`) are implemented. The browser worker enables them when `WORKER_API_BASE_URL` + `WORKER_API_TOKEN_FILE` are configured (token read from a mounted secret file, never env value); otherwise it fails closed. AI worker claims currently return no jobs because AI extraction/mapping runs server-side in the API orchestrator.
 4. **API CORS/public ingress.** The web app currently talks to Supabase directly; API CORS and browser-facing API base URL configuration are not wired. Keep API/worker internal until CORS, session origin policy, and WAF/rate limits are configured.
@@ -78,7 +78,7 @@ Reference template: `deploy/azure/main.bicep` (parameterized; not compiled/deplo
 - `worker-job-token-private-key` (API only; Ed25519 PKCS8 PEM)
 - `document-request-qr-base-url`
 - `email-api-key` / `resend-api-key` when email delivery is approved
-- optional `azure-storage-connection` only during transition; prefer managed identity
+- `azure-storage-account-name` / `azure-storage-account-key` for the implemented Shared Key REST adapter (migrate to managed identity/user-delegation SAS before production if required); `DOCUMENT_STORAGE_PROVIDER=azure` selects Azure Blob (unset/`supabase` keeps Supabase Storage)
 
 Container Apps should use a **user-assigned managed identity** with:
 - `Key Vault Secrets User` on the vault;
@@ -98,6 +98,10 @@ LOG_LEVEL=info
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=<Key Vault reference>
 DOCUMENT_REQUEST_QR_BASE_URL=https://app.<domain>
+# Private document storage provider (Azure Blob) — see remaining portal-upload gap
+DOCUMENT_STORAGE_PROVIDER=azure
+AZURE_STORAGE_ACCOUNT_NAME=<storage-account-name>
+AZURE_STORAGE_ACCOUNT_KEY=<Key Vault reference>
 AI_PROVIDER_ENABLED=true
 AI_PROVIDER_BASE_URL=https://openrouter.ai/api/v1
 AI_PROVIDER_MODEL=deepseek/deepseek-v4.1-flash-1214
@@ -138,6 +142,8 @@ WORKER_API_BASE_URL=https://formpilot-api.<internal-domain>
 WORKER_API_TOKEN_FILE=/mnt/secrets/worker-api-token
 WORKER_API_TIMEOUT_MS=10000
 ```
+
+Vault scan and deletion workers also honor `DOCUMENT_STORAGE_PROVIDER=azure` with `AZURE_STORAGE_ACCOUNT_NAME` / `AZURE_STORAGE_ACCOUNT_KEY` (private containers same names as existing metadata buckets); otherwise they use Supabase Storage. Worker browser/AI configs do not receive storage or service-role credentials.
 
 ## 5. Service Bus and Blob target design (not yet deployed/implemented)
 

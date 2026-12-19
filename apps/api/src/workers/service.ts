@@ -16,6 +16,10 @@ export type WorkerApiServiceOptions = {
   supabase: SupabaseServerConfig;
   issuer: JobTokenIssuer;
   now?: () => Date;
+  loadObject?: (input: {
+    bucket: string;
+    path: string;
+  }) => Promise<{ bytes: Uint8Array; contentType?: string }>;
 };
 
 type JobRow = {
@@ -201,11 +205,18 @@ export class WorkerApiService {
   private readonly client: SupabaseRestClient;
   private readonly issuer: JobTokenIssuer;
   private readonly now: () => Date;
+  private readonly loadObjectImpl?: (input: {
+    bucket: string;
+    path: string;
+  }) => Promise<{ bytes: Uint8Array; contentType?: string }>;
 
   constructor(options: WorkerApiServiceOptions) {
     this.client = new SupabaseRestClient(options.supabase);
     this.issuer = options.issuer;
     this.now = options.now ?? (() => new Date());
+    if (options.loadObject !== undefined) {
+      this.loadObjectImpl = options.loadObject;
+    }
   }
 
   async claim(worker: WorkerIdentity): Promise<{ claim: JobClaim; jobToken: string } | null> {
@@ -1013,18 +1024,31 @@ export class WorkerApiService {
       throw new ApiError("forbidden", "Document is not available for upload.");
     }
 
-    let response: Response;
-    try {
-      response = await this.client.request(
-        `/storage/v1/object/${encodeURIComponent(version.clean_storage_bucket!)}/${encodeStoragePath(
-          version.clean_storage_path!,
-        )}`,
-        { method: "GET", headers: { Accept: "*/*" } },
-      );
-    } catch {
-      throw new ApiError("dependency_unavailable", "Document bytes are unavailable.");
+    let buffer: Buffer;
+    if (this.loadObjectImpl !== undefined) {
+      try {
+        const loaded = await this.loadObjectImpl({
+          bucket: version.clean_storage_bucket,
+          path: version.clean_storage_path,
+        });
+        buffer = Buffer.from(loaded.bytes);
+      } catch {
+        throw new ApiError("dependency_unavailable", "Document bytes are unavailable.");
+      }
+    } else {
+      let response: Response;
+      try {
+        response = await this.client.request(
+          `/storage/v1/object/${encodeURIComponent(version.clean_storage_bucket)}/${encodeStoragePath(
+            version.clean_storage_path,
+          )}`,
+          { method: "GET", headers: { Accept: "*/*" } },
+        );
+      } catch {
+        throw new ApiError("dependency_unavailable", "Document bytes are unavailable.");
+      }
+      buffer = Buffer.from(await response.arrayBuffer());
     }
-    const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0 || buffer.length > 52_428_800) {
       throw new ApiError("conflict", "Document bytes are outside allowed limits.");
     }

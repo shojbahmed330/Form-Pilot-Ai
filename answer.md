@@ -6401,3 +6401,27 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 - API worker mediation extended with job-token-protected `/internal/v1/workers/{bundle,submission/authorize,submission/mark-external-started,submission/record-result,handoff}` and document bytes endpoint; snapshot creation now embeds resolved document-version references so bundles are bound to the immutable snapshot hash.
 - Tests: API 228 pass (32 files), worker 387 pass / 7 skipped (49 pass / 4 skipped files), shared 108, web 250; local SQL 32/32 from prior run; build/format/lint/secret/link checks re-run in final output.
 - Still pending/owner-gated: hosted apply of migrations `20261215490000`/`20261215500000`; OpenRouter production legal/dashboard activation; AI worker API queue/adapters (API currently handles AI inline); Azure Blob + Service Bus adapters (deployment docs only); remote browser relay; real-site allowlist; production deploy purchase/approval.
+
+## Continuation — Azure Blob private document storage adapters (2026-12-20)
+
+- Implemented dependency-free Azure Blob REST client in `packages/shared/src/azure-blob.ts` using WebCrypto Shared Key HMAC signing, validated containers/paths, private upload/download/exists/list/remove/versioning, download+upload promotion, and short-lived read-only per-object service SAS URLs (no account key in URLs/errors).
+- API provider selection `DOCUMENT_STORAGE_PROVIDER=supabase|azure` (`apps/api/src/documents/storage-runtime.ts`): Azure signed read URLs (`AzureBlobSignedUrlIssuer`), model-OCR clean-object loading via Azure Blob (`DocumentExtractionService` injectable `loadObject`), and worker document-byte streaming over Azure Blob. Misconfigured/partial Azure config fails startup.
+- Worker vault scanner: `AzureVaultStorage` (quarantine download to isolated temp file, clean promotion copy, cleanup) selected via `DOCUMENT_STORAGE_PROVIDER=azure` + Azure account name/key in vault config/bootstrap.
+- Worker deletion: `AzureStorageAdapter` implements `StorageDeletionPort` (private container versioning check, blob list pagination, exists, bounds-checked delete with per-path failed/absent/deleted results) selected in deletion config/bootstrap.
+- Tests added: shared Azure Blob client (4), API storage runtime/SAS issuer (2), worker Azure vault storage (2), worker Azure deletion storage (1). Updated `.env.example`, Azure API env example, and deployment docs.
+- Honest remaining storage gap: customer portal vault upload still writes directly to Supabase Storage from the browser; need an API-mediated or serverless upload + clean-registration path before switching production uploads to Azure Blob. Azure adapter uses Shared Key (account key from Key Vault); managed-identity/user-delegation SAS upgrade remains a production security option/requirement.
+
+## Final verification actually run (2026-12-20 continuation)
+- shared: **112 tests pass** (14 files), typecheck/build pass.
+- API: **230 tests pass** (33 files), typecheck/build pass.
+- worker: **390 passed / 7 skipped** (51 pass / 4 skip files), typecheck/build pass.
+- web: **250 tests pass** (36 files) from unchanged web code prior run; build pass via workspace build.
+- local SQL rollback suites: **32/32 pass** (prior run; no SQL changes in this continuation).
+- format/lint/links/env/bundle-secret/workspace checks and `git diff --check`: pass in final run output.
+
+## Still pending / gated
+- Hosted apply of `20261215490000`/`20261215500000` (requires explicit exact target + migration approval).
+- OpenRouter production legal/DPA/subprocessor/cross-border review + ZDR-only dashboard/prompt-logging-off confirmation.
+- Azure Service Bus publisher/consumer adapter and queue-worker wiring (Postgres job state remains authoritative baseline; not implemented).
+- AI worker queue/API adapters (AI runs inline in API orchestrator).
+- Customer portal Azure Blob upload path (API/serverless upload endpoint + web switch), remote browser screen relay, per-site ToS/allowlist, live email domain/provider, cloud resource purchase/deployment and live auth credential rotation (explicit owner approvals required).

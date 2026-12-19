@@ -14,6 +14,7 @@ import {
   type ConsentPurpose,
 } from "@formpilot/shared/ai";
 import { isUuid } from "@formpilot/shared/ids";
+import { loadDocumentStorageRuntime } from "../documents/storage-runtime.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
 import {
   OpenRouterError,
@@ -118,6 +119,7 @@ export type DocumentExtractionServiceOptions = {
   maxTextChars?: number;
   extractPdfText?: (buffer: Buffer, maxPages: number) => Promise<string>;
   renderPdfImages?: (buffer: Buffer, maxPages: number) => Promise<string[]>;
+  loadObject?: (input: { bucket: string; path: string }) => Promise<Buffer>;
 };
 
 type DocumentVersionRow = {
@@ -226,6 +228,7 @@ export class DocumentExtractionService {
   private readonly maxTextChars: number;
   private readonly extractPdfTextImpl: (buffer: Buffer, maxPages: number) => Promise<string>;
   private readonly renderPdfImagesImpl: (buffer: Buffer, maxPages: number) => Promise<string[]>;
+  private readonly loadObjectImpl?: (input: { bucket: string; path: string }) => Promise<Buffer>;
 
   constructor(options: DocumentExtractionServiceOptions) {
     this.client = new SupabaseRestClient(options.supabase);
@@ -239,6 +242,9 @@ export class DocumentExtractionService {
     this.maxTextChars = options.maxTextChars ?? MAX_TEXT_CHARS_DEFAULT;
     this.extractPdfTextImpl = options.extractPdfText ?? extractPdfText;
     this.renderPdfImagesImpl = options.renderPdfImages ?? renderPdfImages;
+    if (options.loadObject !== undefined) {
+      this.loadObjectImpl = options.loadObject;
+    }
 
     if (!Number.isFinite(this.minConfidence) || this.minConfidence < 0 || this.minConfidence > 1) {
       throw new Error("AI minimum confidence must be between 0 and 1.");
@@ -711,6 +717,30 @@ export class DocumentExtractionService {
   private async downloadCleanObject(row: DocumentVersionRow): Promise<Buffer> {
     const bucket = row.clean_storage_bucket!;
     const path = row.clean_storage_path!;
+
+    if (this.loadObjectImpl !== undefined) {
+      try {
+        const loaded = await this.loadObjectImpl({ bucket, path });
+        const buffer = Buffer.from(loaded);
+        if (buffer.length === 0 || buffer.length > this.maxDocumentBytes) {
+          throw new DocumentExtractionError(
+            "document_too_large",
+            "Document exceeds AI processing limits.",
+          );
+        }
+        return buffer;
+      } catch (error) {
+        if (error instanceof DocumentExtractionError) throw error;
+        throw new DocumentExtractionError(
+          "document_unavailable",
+          "Document bytes are unavailable.",
+          {
+            retryable: true,
+          },
+        );
+      }
+    }
+
     const encodedPath = path.split("/").map(encodeURIComponent).join("/");
 
     let response: Response;
@@ -1063,6 +1093,11 @@ export function loadDocumentExtractionService(
     return undefined;
   }
 
+  const storage = loadDocumentStorageRuntime(env, {
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
+
   return new DocumentExtractionService({
     supabase: {
       url,
@@ -1071,5 +1106,16 @@ export function loadDocumentExtractionService(
     },
     provider,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(storage.provider === "azure"
+      ? {
+          loadObject: async (input) => {
+            const object = await storage.client.download({
+              container: input.bucket,
+              path: input.path,
+            });
+            return Buffer.from(object.bytes);
+          },
+        }
+      : {}),
   });
 }

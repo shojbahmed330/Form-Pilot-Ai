@@ -8,6 +8,7 @@ import { JsonlDeletionLedger } from "./ledger.js";
 import { RestoreGate } from "./restore-gate.js";
 import { replayDeletionLedger } from "./restore-protection.js";
 import { DeletionRuntime } from "./runtime.js";
+import { AzureStorageAdapter } from "./azure-storage.js";
 import { SupabaseAuthAdminAdapter } from "./supabase-auth.js";
 import { SupabaseCustomerDataStore } from "./supabase-database.js";
 import { SupabaseDeletionStore } from "./supabase-deletion-store.js";
@@ -75,10 +76,19 @@ export function createDeletionRuntime(config: DeletionWorkerConfig): DeletionRun
     url: config.supabaseUrl,
     serviceRoleKey: config.supabaseServiceRoleKey,
   });
-  const storage = new SupabaseStorageAdapter({
-    url: config.supabaseUrl,
-    serviceRoleKey: config.supabaseServiceRoleKey,
-  });
+  const storage =
+    config.storageProvider === "azure"
+      ? new AzureStorageAdapter({
+          accountName: config.azureStorageAccountName ?? "",
+          accountKey: config.azureStorageAccountKey ?? "",
+          ...(config.azureStorageAccountUrl === undefined
+            ? {}
+            : { accountUrl: config.azureStorageAccountUrl }),
+        })
+      : new SupabaseStorageAdapter({
+          url: config.supabaseUrl,
+          serviceRoleKey: config.supabaseServiceRoleKey,
+        });
   const ledger = new JsonlDeletionLedger(config.ledgerPath);
   const keys = new CustomerKeyRing();
   const hasher = new HmacCustomerReferenceHasher(config.tombstoneHmacKey);
