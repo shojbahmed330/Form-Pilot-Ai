@@ -29,9 +29,15 @@ ENV NODE_ENV=production
 ENV WORKER_POOL=browser
 ENV WORKER_HEALTH_HOST=0.0.0.0
 ENV WORKER_HEALTH_PORT=3002
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
 
 COPY --from=build /app /app
+
+# Approved Playwright runtime: install pinned Chromium + OS dependencies in the
+# isolated browser worker image. Browser binaries stay outside application files.
+RUN ./node_modules/.bin/playwright install --with-deps chromium \
+  && chmod -R a+rX /ms-playwright
 
 USER node
 EXPOSE 3002

@@ -56,12 +56,19 @@ describe("worker Dockerfiles", () => {
     expect(dockerfile).toContain("VAULT_HEALTH_PORT=3004");
   });
 
-  it("does not install forbidden automation or queue packages", () => {
+  it("installs approved Playwright only in the browser image and keeps queue/client packages out", () => {
     for (const name of ALL_DOCKERFILES) {
       const dockerfile = readDockerfile(name).toLowerCase();
-      expect(dockerfile).not.toContain("playwright");
       expect(dockerfile).not.toContain("pg-boss");
       expect(dockerfile).not.toContain("supabase");
+
+      if (name === "Dockerfile.browser") {
+        expect(dockerfile).toContain("playwright install --with-deps chromium");
+        expect(dockerfile).toContain("playwright_browsers_path=/ms-playwright");
+        expect(dockerfile).toContain("chmod -r a+rx /ms-playwright");
+      } else {
+        expect(dockerfile).not.toContain("playwright");
+      }
     }
   });
 });

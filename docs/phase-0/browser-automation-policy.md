@@ -1,6 +1,6 @@
 # FormPilot AI — Browser Automation Policy
 
-**Status:** Updated 2026-12-18. Local-safe Step 6/7 layers exist (submission authorization/idempotency/evidence schema+RPCs with 180-day hash-only retention purge, standing submit authorization with dispatch-time revocation/consent revalidation, handoff sessions, fail-closed browser submission service with mock-site tests, handoff token broker, customer handoff page, staff/customer handoff API routes, Supabase session resolver); real browser runtime/Playwright, production browser worker loop, and live external submission remain unapproved/not implemented. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
+**Status:** Updated 2026-12-19. **Playwright/browser runtime approved by owner and implemented locally:** `apps/worker/src/browser/playwright-driver.ts` (pinned Playwright 1.66.1, isolated Chromium per job, ephemeral BrowserContext, route-level egress allowlist, redirect/final-URL revalidation, blocker detection with human handoff and no bypass, hash-only evidence, timeouts/cleanup), browser worker loop/runtime/bootstrap/main, and `Dockerfile.browser` Chromium install; real-browser tests pass against a local synthetic site. Hosted Supabase migrations 45/45 applied and 30/30 hosted rollback RLS suites verified. Live external site submission remains gated on per-site owner/legal ToS/allowlist approval; remote browser screen relay and production API-mediated browser adapter deployment remain pending. Supersedes conflicting older restrictions on discovery/manual-only workflow; safety prohibitions remain non-negotiable.
 
 **Related:** [`../architecture/ai-application-autopilot.md`](../architecture/ai-application-autopilot.md), [`../architecture/site-automation-and-human-handoff.md`](../architecture/site-automation-and-human-handoff.md), [`human-approval-workflow.md`](human-approval-workflow.md)
 
@@ -72,7 +72,7 @@ Rules:
 - No broad service-role key; short-lived job token binds tenant, customer, application, snapshot hash, integration revision, authorization/consent IDs, expiry.
 - Egress restricted to integration hosts; SSRF protections (DNS/IP validation, redirect checks, block metadata/private/loopback/link-local, no file/data/ftp navigation).
 - Uploads only to integration-approved endpoints; no arbitrary URLs from user/site content.
-- Browser binaries/dependencies pinned and reviewed when browser worker is implemented.
+- Browser binaries/dependencies are pinned and reviewed: `playwright@1.66.1` with pinned Chromium installed in `Dockerfile.browser` under `/ms-playwright`; the browser worker runs as non-root `node` user. Each session launches a fresh browser with no persistent profile and an ephemeral context; off-allowlist requests and redirect targets are blocked and URL policy is revalidated after navigation.
 
 ## 6. Submission preconditions
 

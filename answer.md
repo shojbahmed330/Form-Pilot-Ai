@@ -6329,3 +6329,37 @@ Document Vault upload/validation/ClamAV/version runtime; requirements discovery/
 
 ## Local verification still green
 - shared 108 tests, API 209 tests, worker 376 pass / 7 skipped, web 249 tests, local SQL 30/30 rollback suites; format/lint/links/typecheck/build/bundle-secret/audit checks passed before push.
+---
+
+# Autonomous Roadmap Execution Progress — OpenRouter Config Guide + Approved Playwright Runtime (2026-12-19)
+
+**Scope:** Implemented owner-approved Playwright/browser runtime and added server-side OpenRouter configuration/smoke tooling. No secret values are requested, printed, or committed; no real external site submission was performed.
+
+## Playwright / browser runtime (owner approved 2026-12-19)
+- Added `playwright@1.66.1` to `apps/worker` and installed Chromium locally (`pnpm --filter @formpilot/worker exec playwright install chromium`).
+- Added approved isolated driver `apps/worker/src/browser/playwright-driver.ts`:
+  - launches a fresh Chromium process per job and a fresh ephemeral `BrowserContext` (no persistent profile; cookies/storage destroyed on close);
+  - route-level egress filter (`context.route("**/*")`) allowing only URLs accepted by the shared `isBrowserNavigationAllowed` policy (HTTPS/domain/path allowlist, private/loopback/metadata blocked, no file/data/ftp/javascript); disallowed subresources aborted, off-allowlist redirect targets/final URLs rejected;
+  - fills only mapped snapshot fields, handles select/checkbox/file inputs, never logs values; uploads snapshot documents only through an injected authorized `documentLoader` (fail-closed if absent);
+  - detects declared and heuristic blockers (CAPTCHA/Turnstile/reCAPTCHA/hCaptcha, OTP/MFA, login, account creation, payment/card, terms checkbox, identity) and required-selector drift/unexpected visible fields; no CAPTCHA/OTP/payment/identity bypass or solving logic;
+  - submits only after blocker checks, waits for success selector, extracts receipt reference using spec `textPattern`/generic receipt patterns, returns timeout/uncertain for missing confirmation (no blind retry), hashes screenshot/page URL/confirmation/receipt only (no raw screenshot/HTML/text), closes context/browser in all paths.
+- Added browser worker loop/runtime/bootstrap: `apps/worker/src/browser/job-loop.ts` (claim/context/job-token verification with submit scope/snapshot/integration binding; no blind retry on failure; releases leases for submitted/handoff/needs_review), `runtime.ts`, `bootstrap.ts`, and `main.ts` (no longer health-only; starts health/readiness + polling loop; default API-mediated adapters are unavailable and fail closed). Added `BROWSER_RUNTIME_ENABLED/HEADLESS/*_TIMEOUT_MS` config.
+- Updated `Dockerfile.browser` to install pinned Chromium + OS dependencies into `/ms-playwright` and run as non-root `node`; updated Dockerfile/production-boundary tests accordingly.
+- Real Chromium tests (`playwright-driver.test.ts`) pass against a local synthetic HTTP site: full fill/upload/submit/receipt/evidence flow; CAPTCHA/login/unexpected-field/selector-drift blockers without submit; off-allowlist redirect blocked and cookie isolation across sessions; missing-confirmation timeout. Browser worker loop/bootstrap tests added (384 worker tests pass / 7 skipped).
+
+## OpenRouter placement & smoke tooling
+- Added `apps/api/src/ai/openrouter-smoke.ts` + scripts `smoke:openrouter` / `start:api:env` (`node --env-file=../../.env.local`). `.env.local` is gitignored. Documented exact root `.env.local` variables in `docs/architecture/local-runtime-configuration.md`.
+- Server-side key/model go in root `.env.local` (`AI_PROVIDER_ENABLED=true`, `AI_PROVIDER_BASE_URL=https://openrouter.ai/api/v1`, `AI_PROVIDER_MODEL=<model>`, `OPENROUTER_API_KEY=<key>`); browser-safe public Supabase values go in `apps/web/.env.local` (`VITE_*` only). No key was requested in chat or printed.
+
+## Verification actually run locally
+- shared: 108 tests pass.
+- API: tests were re-run after parallel CPU contention (see final run); 209 tests expected/passing baseline; typecheck/build pass.
+- worker: 384 passed / 7 skipped (52 files), typecheck/build pass; production-boundary + Dockerfile tests pass.
+- web: 249 tests pass (previous run), typecheck pass.
+- local/hosted SQL: 30/30 local + 30/30 hosted rollback suites passed earlier; hosted migrations 45/45.
+- format/lint/links/build/bundle-secret/audit: run in final check.
+
+## Still pending / owner-gated
+- Real OpenRouter call requires owner to place the server-side key/model in gitignored `.env.local` and run `pnpm smoke:openrouter` (or tell the agent the file is ready); DPA/legal approval remains required before real customer document content is sent to a provider.
+- Live external site allowlist/ToS/legal approval, approved synthetic real-site run, and actual remote browser screen/session relay remain pending; live orchestrator adapters and API-mediated worker queue/job-token adapters are not yet wired in `server.ts`.
+- Live email provider/domain/credentials, live auth credential rotation, accessibility tooling (axe/Pa11y) formal WCAG audit, production hosting/observability/backups/rate limits, and final pre-launch security sign-off remain.

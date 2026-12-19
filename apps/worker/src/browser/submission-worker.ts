@@ -70,12 +70,14 @@ export type BrowserSiteDriver = {
     integrationId: string;
     integrationRevisionId: string;
     idempotencyKey: string;
+    integrationSpec: IntegrationSpec;
   }): Promise<BrowserSiteSession>;
 };
 
 /**
- * Production driver placeholder. Playwright/browser binaries are deferred and
- * not approved; the browser worker must fail closed until tooling approval.
+ * Fail-closed placeholder driver. Production uses the approved Playwright
+ * driver from `playwright-driver.ts` only when browser runtime is explicitly
+ * enabled; tests use the mock site driver.
  */
 export function createDisabledBrowserSiteDriver(): BrowserSiteDriver {
   return {
@@ -343,6 +345,7 @@ export class BrowserSubmissionService {
         integrationId,
         integrationRevisionId: bundle.integrationRevisionId,
         idempotencyKey: bundle.idempotencyKey,
+        integrationSpec: spec,
       });
     } catch (error) {
       if (error instanceof BrowserWorkerError) {

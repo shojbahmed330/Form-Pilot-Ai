@@ -26,14 +26,23 @@ describe("production boundary", () => {
     expect(tsconfig).toContain('"src/testing/**"');
   });
 
-  it("keeps the browser entrypoint health-only and wires the AI worker runtime", () => {
+  it("wires the AI and browser worker runtimes with fail-closed defaults", () => {
     const aiMain = read("./ai/main.ts");
+    const browserMain = read("./browser/main.ts");
+    const browserBootstrap = read("./browser/bootstrap.ts");
 
     expect(aiMain).toContain("createAiWorkerConfig");
     expect(aiMain).toContain("createAiWorkerRuntime");
     expect(aiMain).not.toContain('mode: "health-only"');
     expect(aiMain).not.toContain("../testing/");
-    expect(read("./browser/main.ts")).toContain('mode: "health-only"');
+    expect(browserMain).toContain("createBrowserWorkerConfig");
+    expect(browserMain).toContain("createBrowserWorkerRuntime");
+    expect(browserMain).toContain("parseBrowserRuntimeConfig");
+    expect(browserMain).not.toContain('mode: "health-only"');
+    expect(browserMain).not.toContain("../testing/");
+    expect(browserBootstrap).toContain("unavailableQueue");
+    expect(browserBootstrap).toContain("api_mediated_queue_not_configured");
+    expect(browserBootstrap).not.toContain("../testing/");
   });
 
   it("keeps AI production defaults fail-closed and provider-disabled", () => {
@@ -47,13 +56,24 @@ describe("production boundary", () => {
     expect(provider).not.toContain("fetch(");
   });
 
-  it("keeps the browser submission driver fail-closed without Playwright", () => {
+  it("keeps the browser submission port separate from the approved Playwright driver", () => {
     const submissionWorker = read("./browser/submission-worker.ts");
+    const playwrightDriver = read("./browser/playwright-driver.ts");
 
     expect(submissionWorker).toContain("createDisabledBrowserSiteDriver");
     expect(submissionWorker).toContain("browser_runtime_unavailable");
     expect(submissionWorker).not.toContain("../testing/");
-    expect(submissionWorker).not.toContain("playwright");
+    expect(submissionWorker).not.toContain('from "playwright"');
+    expect(submissionWorker).not.toContain("chromium.launch");
+    expect(playwrightDriver).toContain('from "playwright"');
+    expect(playwrightDriver).toContain("chromium.launch");
+    expect(playwrightDriver).toContain("browser.newContext");
+    expect(playwrightDriver).toContain('context.route("**/*"');
+    expect(playwrightDriver).toContain("isBrowserNavigationAllowed");
+    expect(playwrightDriver).toContain("domcontentloaded");
+    expect(playwrightDriver).not.toContain("launchPersistentContext");
+    expect(playwrightDriver).not.toContain("--no-sandbox");
+    expect(playwrightDriver).not.toContain("../testing/");
   });
 
   it("runs the vault scanner through the parsed environment and runtime", () => {

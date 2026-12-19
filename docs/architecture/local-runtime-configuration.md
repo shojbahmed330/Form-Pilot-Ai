@@ -1,0 +1,77 @@
+# Local Runtime Configuration (Server Secrets & OpenRouter)
+
+**Status:** 2026-12-19. Local/development instructions. Never commit real secrets.
+
+## Where secrets go
+
+- **Server/API secrets** → repository root `.env.local` (already ignored by `.gitignore` via `.env.*`; never committed). The API loads it only through the explicit `start:api:env` / `smoke:openrouter` scripts (`node --env-file=../../.env.local`).
+- **Browser-safe web values** → `apps/web/.env.local` with `VITE_` prefix only:
+  - `VITE_SUPABASE_URL=https://rpxyaemdmcxwszulzhuw.supabase.co`
+  - `VITE_SUPABASE_ANON_KEY=<public publishable/anon key>`
+- **Never** put `OPENROUTER_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, database passwords, JWT secrets, or any server secret in `VITE_*`, browser code, logs, chat, or git.
+
+## OpenRouter configuration (root `.env.local`)
+
+```dotenv
+# API runtime basics
+NODE_ENV=development
+HOST=127.0.0.1
+PORT=8080
+LOG_LEVEL=info
+
+# Hosted Supabase (server-side only)
+SUPABASE_URL=https://rpxyaemdmcxwszulzhuw.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<server-only service role key>
+# Public portal origin used to build QR links (HTTPS; localhost allowed locally)
+DOCUMENT_REQUEST_QR_BASE_URL=http://localhost:5173
+
+# OpenRouter AI provider
+AI_PROVIDER_ENABLED=true
+AI_PROVIDER_BASE_URL=https://openrouter.ai/api/v1
+AI_PROVIDER_MODEL=<your-openrouter-model-id>
+OPENROUTER_API_KEY=<your-openrouter-api-key>
+# Alternative key variable: AI_PROVIDER_API_KEY=<your-openrouter-api-key>
+AI_PROVIDER_TIMEOUT_MS=30000
+AI_PROVIDER_PROMPT_VERSION=v1
+AI_PROVIDER_SITE_URL=http://localhost:5173
+AI_PROVIDER_APP_NAME=FormPilot AI
+```
+
+Notes:
+
+- `AI_PROVIDER_MODEL` is any model ID OpenRouter exposes (for example an OpenAI/Anthropic/Google/local-compatible model slug); no code change is required to switch models.
+- If `AI_PROVIDER_ENABLED=true` but the key is missing or malformed, startup fails closed.
+- Default when variables are absent is disabled; no real provider call is made.
+- Do not paste the key into chat. Put it in the local file and run the smoke test yourself, or tell the agent only that the file is ready.
+
+## Verify OpenRouter connectivity
+
+```powershell
+pnpm build
+pnpm smoke:openrouter
+```
+
+The smoke command sends one synthetic non-PII JSON prompt and prints only metadata (`provider`, `model`, `durationMs`, `tokenCount`, `responseHash`). It never prints the API key. Start the API with the same environment:
+
+```powershell
+pnpm build
+pnpm start:api:env
+```
+
+`GET /v1/ai/provider` (Owner/Admin session required) reports the configured provider/model/enabled state without secrets.
+
+## Playwright browser worker
+
+Approved and installed (2026-12-19): `playwright@1.66.1` + Chromium. Local browser tests use an isolated Chromium against a synthetic local HTTP site (no external network). `Dockerfile.browser` installs pinned Chromium/OS dependencies under `/ms-playwright` and runs as non-root `node`.
+
+Browser env variables (root `.env.local` for local runs):
+
+```dotenv
+BROWSER_RUNTIME_ENABLED=true
+BROWSER_HEADLESS=true
+BROWSER_NAVIGATION_TIMEOUT_MS=20000
+BROWSER_ACTION_TIMEOUT_MS=20000
+BROWSER_SUBMIT_TIMEOUT_MS=30000
+```
+
+The browser worker still requires API-mediated queue/context/token/bundle/authorization/handoff adapters for live jobs; without them the loop serves health/readiness and fails closed (no browser session is opened).

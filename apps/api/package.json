@@ -8,6 +8,8 @@
     "dev": "pnpm build && node --watch dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
+    "start:env": "node --env-file=../../.env.local dist/server.js",
+    "smoke:openrouter": "node --env-file=../../.env.local dist/ai/openrouter-smoke.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:run": "vitest run"
