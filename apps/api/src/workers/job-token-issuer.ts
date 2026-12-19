@@ -1,4 +1,11 @@
-import { createPrivateKey, createPublicKey, randomUUID, sign, type KeyObject } from "node:crypto";
+import {
+  createPrivateKey,
+  createPublicKey,
+  randomUUID,
+  sign,
+  verify as verifySignature,
+  type KeyObject,
+} from "node:crypto";
 import {
   JOB_TOKEN_AUDIENCE,
   JOB_TOKEN_DEFAULT_TTL_SECONDS,
@@ -49,10 +56,12 @@ export type IssuedJobToken = {
 export type JobTokenIssuer = {
   readonly kid: string;
   sign(input: IssueJobTokenInput): IssuedJobToken;
+  verify(token: string, options?: { now?: Date }): JobTokenClaims;
   jwks(): { keys: Array<Record<string, unknown>> };
 };
 
 const SAFE_KID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const CLOCK_SKEW_SECONDS = 30;
 
 function base64urlJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
@@ -96,10 +105,8 @@ export function createJobTokenIssuer(config: JobTokenIssuerConfig): JobTokenIssu
   }
 
   const now = config.now ?? (() => new Date());
-  const publicJwk = createPublicKey(config.privateKey).export({ format: "jwk" }) as Record<
-    string,
-    unknown
-  >;
+  const publicKey = createPublicKey(config.privateKey);
+  const publicJwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>;
 
   if (publicJwk.kty !== "OKP" || publicJwk.crv !== "Ed25519" || typeof publicJwk.x !== "string") {
     throw new Error("Worker job token key could not be exported as an Ed25519 JWK.");
@@ -168,6 +175,86 @@ export function createJobTokenIssuer(config: JobTokenIssuerConfig): JobTokenIssu
         token: `${signingInput}.${signature.toString("base64url")}`,
         claims,
       };
+    },
+    verify(token, options = {}) {
+      const parts = token.split(".");
+      if (parts.length !== 3) {
+        throw new Error("invalid_job_token");
+      }
+      const [headerPart, payloadPart, signaturePart] = parts;
+      if (
+        headerPart === undefined ||
+        payloadPart === undefined ||
+        signaturePart === undefined ||
+        headerPart.length === 0 ||
+        payloadPart.length === 0 ||
+        signaturePart.length === 0
+      ) {
+        throw new Error("invalid_job_token");
+      }
+
+      let header: unknown;
+      let payload: unknown;
+      let signature: Buffer;
+      try {
+        header = JSON.parse(Buffer.from(headerPart, "base64url").toString("utf8")) as unknown;
+        payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")) as unknown;
+        signature = Buffer.from(signaturePart, "base64url");
+      } catch {
+        throw new Error("invalid_job_token");
+      }
+
+      if (
+        typeof header !== "object" ||
+        header === null ||
+        Array.isArray(header) ||
+        (header as Record<string, unknown>).alg !== "EdDSA" ||
+        (header as Record<string, unknown>).typ !== "JWT" ||
+        (header as Record<string, unknown>).kid !== config.kid
+      ) {
+        throw new Error("invalid_job_token");
+      }
+
+      const valid = verifySignature(
+        null,
+        Buffer.from(`${headerPart}.${payloadPart}`, "utf8"),
+        publicKey,
+        signature,
+      );
+      if (!valid) {
+        throw new Error("invalid_job_token");
+      }
+
+      if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+        throw new Error("invalid_job_token");
+      }
+      const claims = payload as Partial<JobTokenClaims>;
+      const currentSeconds = Math.floor((options.now ?? now()).getTime() / 1000);
+
+      if (
+        claims.iss !== JOB_TOKEN_ISSUER ||
+        claims.aud !== JOB_TOKEN_AUDIENCE ||
+        claims.token_version !== JOB_TOKEN_VERSION ||
+        typeof claims.sub !== "string" ||
+        typeof claims.jti !== "string" ||
+        typeof claims.exp !== "number" ||
+        typeof claims.nbf !== "number" ||
+        typeof claims.authorization_version !== "number" ||
+        typeof claims.worker_id !== "string" ||
+        typeof claims.lease_id !== "string" ||
+        typeof claims.worker_pool !== "string" ||
+        !Number.isInteger(claims.exp) ||
+        !Number.isInteger(claims.nbf) ||
+        !Number.isInteger(claims.authorization_version) ||
+        claims.authorization_version < 1 ||
+        claims.exp <= currentSeconds - CLOCK_SKEW_SECONDS ||
+        claims.nbf > currentSeconds + CLOCK_SKEW_SECONDS ||
+        claims.exp - claims.nbf > JOB_TOKEN_MAX_TTL_SECONDS + CLOCK_SKEW_SECONDS
+      ) {
+        throw new Error("invalid_job_token");
+      }
+
+      return claims as JobTokenClaims;
     },
     jwks() {
       return { keys: [jwk] };

@@ -15,7 +15,10 @@ import {
   type BrowserJobTokenVerifier,
   type BrowserSubmissionProcessor,
 } from "./job-loop.js";
-import { createPlaywrightBrowserSiteDriver } from "./playwright-driver.js";
+import {
+  createPlaywrightBrowserSiteDriver,
+  type PlaywrightDocumentLoader,
+} from "./playwright-driver.js";
 import {
   BrowserSubmissionService,
   BrowserWorkerError,
@@ -66,6 +69,7 @@ export type BrowserWorkerRuntimeOptions = {
   logger?: SafeLogger;
   now?: () => Date;
   browserRuntime?: BrowserRuntimeConfig;
+  documentLoader?: PlaywrightDocumentLoader;
 };
 
 function unavailableQueue(): BrowserJobQueuePort {
@@ -168,6 +172,9 @@ export function createBrowserWorkerRuntime(
           navigationTimeoutMs: browserRuntime.navigationTimeoutMs,
           actionTimeoutMs: browserRuntime.actionTimeoutMs,
           submitTimeoutMs: browserRuntime.submitTimeoutMs,
+          ...(options.documentLoader === undefined
+            ? {}
+            : { documentLoader: options.documentLoader }),
         })
       : createDisabledBrowserSiteDriver());
   const subscriptionService =

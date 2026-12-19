@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { JobClaim, Lease, WorkerIdentity } from "@formpilot/shared/jobs";
-import type { WorkerPool } from "@formpilot/shared/job-token";
+import type { JobTokenClaims, WorkerPool } from "@formpilot/shared/job-token";
 import { ApiError } from "../http/errors.js";
 import type { JobTokenIssuer } from "./job-token-issuer.js";
 import type { WorkerApiService } from "./service.js";
@@ -35,6 +35,35 @@ function requireWorkerToken(request: FastifyRequest, expected: string): void {
   ) {
     throw new ApiError("forbidden", "Worker authentication failed.");
   }
+}
+
+function requireJobToken(
+  request: FastifyRequest,
+  issuer: JobTokenIssuer,
+  expectedJobId?: string,
+): JobTokenClaims {
+  const header = request.headers["x-worker-job-token"];
+  if (typeof header !== "string" || header.trim().length === 0) {
+    throw new ApiError("unauthenticated", "Job token authentication is required.");
+  }
+  let claims: JobTokenClaims;
+  try {
+    claims = issuer.verify(header.trim());
+  } catch {
+    throw new ApiError("forbidden", "Job token verification failed.");
+  }
+  if (expectedJobId !== undefined && claims.sub !== expectedJobId) {
+    throw new ApiError("forbidden", "Job token does not match the requested job.");
+  }
+  return claims;
+}
+
+function requireStringField(body: Record<string, unknown>, field: string): string {
+  const value = body[field];
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new ApiError("validation_error", `Worker request field ${field} is required.`);
+  }
+  return value;
 }
 
 function parseWorker(body: Record<string, unknown>): WorkerIdentity {
@@ -204,6 +233,132 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
       expiresAt: body.expiresAt,
     });
     reply.send({ status });
+  });
+
+  app.post("/internal/v1/workers/bundle", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const input = {
+      tenantId: requireStringField(body, "tenantId"),
+      customerId: requireStringField(body, "customerId"),
+      applicationId: requireStringField(body, "applicationId"),
+      jobId: requireStringField(body, "jobId"),
+      snapshotId: requireStringField(body, "snapshotId"),
+      snapshotHash: requireStringField(body, "snapshotHash"),
+      integrationId: requireStringField(body, "integrationId"),
+    };
+    const claims = requireJobToken(request, deps.issuer, input.jobId);
+    const bundle = await deps.service.loadBrowserBundle(claims, input);
+    reply.send({ bundle });
+  });
+
+  app.post("/internal/v1/workers/submission/authorize", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const input = {
+      tenantId: requireStringField(body, "tenantId"),
+      customerId: requireStringField(body, "customerId"),
+      applicationId: requireStringField(body, "applicationId"),
+      jobId: requireStringField(body, "jobId"),
+      snapshotId: requireStringField(body, "snapshotId"),
+      snapshotHash: requireStringField(body, "snapshotHash"),
+      integrationId: requireStringField(body, "integrationId"),
+      integrationRevisionId: requireStringField(body, "integrationRevisionId"),
+      idempotencyKey: requireStringField(body, "idempotencyKey"),
+    };
+    const claims = requireJobToken(request, deps.issuer, input.jobId);
+    const decision = await deps.service.authorizeSubmission(claims, input);
+    reply.send({ decision });
+  });
+
+  app.post("/internal/v1/workers/submission/mark-external-started", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const attemptId = requireStringField(body, "attemptId");
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    await deps.service.markSubmissionExternalStarted(claims, attemptId);
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/submission/record-result", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const attemptId = requireStringField(body, "attemptId");
+    const status = requireStringField(body, "status");
+    if (
+      status !== "submitted" &&
+      status !== "failed" &&
+      status !== "cancelled" &&
+      status !== "needs_review"
+    ) {
+      throw new ApiError("validation_error", "Submission result status is invalid.");
+    }
+    if (
+      body.evidence === null ||
+      typeof body.evidence !== "object" ||
+      Array.isArray(body.evidence)
+    ) {
+      throw new ApiError("validation_error", "Submission evidence must be an object.");
+    }
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    await deps.service.recordSubmissionResult(claims, {
+      attemptId,
+      status,
+      ...(typeof body.receiptReference === "string"
+        ? { receiptReference: body.receiptReference }
+        : {}),
+      evidence: body.evidence as Record<string, unknown>,
+      ...(typeof body.errorCode === "string" ? { errorCode: body.errorCode } : {}),
+    });
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/handoff", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const input = {
+      tenantId: requireStringField(body, "tenantId"),
+      customerId: requireStringField(body, "customerId"),
+      applicationId: requireStringField(body, "applicationId"),
+      jobId: requireStringField(body, "jobId"),
+      handoffType: requireStringField(body, "handoffType"),
+      mode: requireStringField(body, "mode"),
+      reason: requireStringField(body, "reason"),
+      expiresAt: requireStringField(body, "expiresAt"),
+      ...(typeof body.instructions === "string" ? { instructions: body.instructions } : {}),
+    };
+    if (input.mode !== "assisted_kiosk" && input.mode !== "remote_handoff") {
+      throw new ApiError("validation_error", "Handoff mode is invalid.");
+    }
+    const claims = requireJobToken(request, deps.issuer, input.jobId);
+    const handoff = await deps.service.createHandoff(claims, {
+      ...input,
+      mode: input.mode,
+    });
+    reply.send({ handoff });
+  });
+
+  app.get("/internal/v1/workers/documents/:documentVersionId", async (request, reply) => {
+    guard(request);
+    const params = request.params as { documentVersionId?: unknown };
+    if (typeof params.documentVersionId !== "string") {
+      throw new ApiError("validation_error", "Document version ID is invalid.");
+    }
+    const claims = requireJobToken(request, deps.issuer);
+    const document = await deps.service.loadAuthorizedDocument(claims, params.documentVersionId);
+    reply
+      .header("content-type", document.mimeType)
+      .header("cache-control", "no-store")
+      .header("x-content-type-options", "nosniff")
+      .send(document.bytes);
   });
 
   app.post("/internal/v1/workers/jobs/:jobId/revoke", async (request, reply) => {

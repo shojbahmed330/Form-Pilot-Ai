@@ -582,6 +582,9 @@ describe("createLiveOrchestratorAdapters", () => {
       if (call.url.includes("/rest/v1/application_snapshots?") && call.method === "GET") {
         return jsonResponse([{ snapshot_number: 1 }]);
       }
+      if (call.url.includes("/rest/v1/gap_reports?")) {
+        return jsonResponse([]);
+      }
       if (call.url.endsWith("/rest/v1/application_snapshots") && call.method === "POST") {
         return new Response(null, { status: 201 });
       }
@@ -625,6 +628,7 @@ describe("createLiveOrchestratorAdapters", () => {
       snapshot_number: 2,
       fields: [
         {
+          kind: "field",
           fieldKey: "full_name",
           value: "Synthetic Student",
           source: "ai",

@@ -1,3 +1,4 @@
+import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
 import { isUuid } from "@formpilot/shared/ids";
 import type {
   AuthenticatedJobContextData,
@@ -5,6 +6,8 @@ import type {
   Lease,
   WorkerIdentity,
 } from "@formpilot/shared/jobs";
+import type { JobTokenClaims } from "@formpilot/shared/job-token";
+import { encodeStoragePath } from "../documents/supabase-rest.js";
 import type { JobTokenIssuer } from "./job-token-issuer.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
 import { ApiError } from "../http/errors.js";
@@ -44,6 +47,55 @@ type AuthorizationRow = {
   authorization_version?: unknown;
   revoked_at?: unknown;
   revoked_reason?: unknown;
+};
+
+export type WorkerJobBundle = {
+  integrationRevisionId: string;
+  integrationSpec: IntegrationSpec;
+  idempotencyKey: string;
+  fields: Array<{ fieldKey: string; value: string }>;
+  documents: Array<{ documentVersionId: string; storageRef: string }>;
+};
+
+export type WorkerSubmissionAuthorizationInput = {
+  tenantId: string;
+  customerId: string;
+  applicationId: string;
+  jobId: string;
+  snapshotId: string;
+  snapshotHash: string;
+  integrationId: string;
+  integrationRevisionId: string;
+  idempotencyKey: string;
+};
+
+export type WorkerSubmissionAuthorizationDecision =
+  | { allowed: true; attemptId: string; resume: boolean }
+  | { allowed: false; reason: string };
+
+export type WorkerHandoffInput = {
+  tenantId: string;
+  customerId: string;
+  applicationId: string;
+  jobId: string;
+  handoffType: string;
+  mode: "assisted_kiosk" | "remote_handoff";
+  reason: string;
+  instructions?: string;
+  expiresAt: string;
+};
+
+export type WorkerDocumentContent = {
+  bytes: Buffer;
+  mimeType: "application/pdf" | "image/jpeg" | "image/png";
+};
+
+type SnapshotFieldRecord = {
+  fieldKey?: unknown;
+  value?: unknown;
+  kind?: unknown;
+  documentVersionId?: unknown;
+  requirementKey?: unknown;
 };
 
 const SAFE_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
@@ -536,6 +588,502 @@ export class WorkerApiService {
 
     const parsed = parseAuthorizationVersion(raw);
     return { authorizationVersion: parsed.authorizationVersion };
+  }
+
+  async loadBrowserBundle(
+    claims: JobTokenClaims,
+    input: {
+      tenantId: string;
+      customerId: string;
+      applicationId: string;
+      jobId: string;
+      snapshotId: string;
+      snapshotHash: string;
+      integrationId: string;
+    },
+  ): Promise<WorkerJobBundle> {
+    this.assertSubmissionClaims(claims, input);
+
+    let jobRows: Array<{
+      id: string;
+      tenant_id: string;
+      customer_id: string;
+      application_id: string;
+      idempotency_key: string;
+      integration_id: string | null;
+      integration_revision_id: string | null;
+      snapshot_id: string | null;
+      snapshot_hash: string | null;
+    }>;
+    try {
+      jobRows = await this.client.json(
+        `/rest/v1/automation_jobs?${query({
+          id: `eq.${input.jobId}`,
+          tenant_id: `eq.${input.tenantId}`,
+          customer_id: `eq.${input.customerId}`,
+          application_id: `eq.${input.applicationId}`,
+          select:
+            "id,tenant_id,customer_id,application_id,idempotency_key,integration_id,integration_revision_id,snapshot_id,snapshot_hash",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Worker job bundle is unavailable.");
+    }
+    const job = jobRows[0];
+    if (
+      job === undefined ||
+      job.integration_id !== input.integrationId ||
+      job.integration_revision_id === null ||
+      job.snapshot_id !== input.snapshotId ||
+      job.snapshot_hash !== input.snapshotHash
+    ) {
+      throw new ApiError("conflict", "Worker job bundle references are stale.");
+    }
+
+    let snapshots: Array<{ id: string; fields: unknown }>;
+    try {
+      snapshots = await this.client.json(
+        `/rest/v1/application_snapshots?${query({
+          id: `eq.${input.snapshotId}`,
+          application_id: `eq.${input.applicationId}`,
+          customer_id: `eq.${input.customerId}`,
+          select: "id,fields",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Approved snapshot is unavailable.");
+    }
+    const snapshot = snapshots[0];
+    if (snapshot === undefined || !Array.isArray(snapshot.fields)) {
+      throw new ApiError("conflict", "Approved snapshot is missing or invalid.");
+    }
+
+    let revisions: Array<{ id: string; status: string; spec_json: unknown }>;
+    try {
+      revisions = await this.client.json(
+        `/rest/v1/site_integration_revisions?${query({
+          id: `eq.${job.integration_revision_id}`,
+          integration_id: `eq.${input.integrationId}`,
+          select: "id,status,spec_json",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Approved integration revision is unavailable.");
+    }
+    const revision = revisions[0];
+    if (revision === undefined || revision.status !== "approved") {
+      throw new ApiError("conflict", "Approved integration revision is unavailable.");
+    }
+
+    let spec: IntegrationSpec;
+    try {
+      spec = validateIntegrationSpec(revision.spec_json);
+    } catch {
+      throw new ApiError("conflict", "Approved integration spec is invalid.");
+    }
+
+    const fields: Array<{ fieldKey: string; value: string }> = [];
+    const documents: Array<{ documentVersionId: string; storageRef: string }> = [];
+
+    for (const rawEntry of snapshot.fields as unknown[]) {
+      if (rawEntry === null || typeof rawEntry !== "object" || Array.isArray(rawEntry)) {
+        continue;
+      }
+      const entry = rawEntry as SnapshotFieldRecord;
+      if (entry.kind === "document") {
+        if (typeof entry.documentVersionId === "string" && isUuid(entry.documentVersionId)) {
+          documents.push({
+            documentVersionId: entry.documentVersionId,
+            storageRef: `worker-api://documents/${entry.documentVersionId}`,
+          });
+        }
+        continue;
+      }
+
+      const semanticKey = typeof entry.fieldKey === "string" ? entry.fieldKey : undefined;
+      const value = typeof entry.value === "string" ? entry.value : undefined;
+      if (semanticKey === undefined || value === undefined || value.trim().length === 0) {
+        continue;
+      }
+      const mapped = spec.fieldMap.find((candidate) => candidate.semanticKey === semanticKey);
+      fields.push({ fieldKey: mapped?.externalKey ?? semanticKey, value });
+    }
+
+    let idempotencyKey = `${input.jobId}:${input.snapshotId}`;
+    try {
+      const attempts = await this.client.json<Array<{ idempotency_key: string }>>(
+        `/rest/v1/submission_attempts?${query({
+          job_id: `eq.${input.jobId}`,
+          snapshot_id: `eq.${input.snapshotId}`,
+          integration_id: `eq.${input.integrationId}`,
+          select: "idempotency_key",
+          order: "created_at.desc",
+          limit: "1",
+        })}`,
+      );
+      const existingKey = attempts[0]?.idempotency_key;
+      if (typeof existingKey === "string" && existingKey.length > 0) {
+        idempotencyKey = existingKey;
+      }
+    } catch {
+      // Fall back to the deterministic orchestrator key below.
+    }
+
+    return {
+      integrationRevisionId: revision.id,
+      integrationSpec: spec,
+      idempotencyKey,
+      fields,
+      documents,
+    };
+  }
+
+  async authorizeSubmission(
+    claims: JobTokenClaims,
+    input: WorkerSubmissionAuthorizationInput,
+  ): Promise<WorkerSubmissionAuthorizationDecision> {
+    this.assertSubmissionClaims(claims, input);
+
+    let revisions: Array<{ integration_revision_id: string | null }>;
+    try {
+      revisions = await this.client.json(
+        `/rest/v1/automation_jobs?${query({
+          id: `eq.${input.jobId}`,
+          select: "integration_revision_id",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Job integration state is unavailable.");
+    }
+    const integrationRevisionId = revisions[0]?.integration_revision_id ?? null;
+    if (integrationRevisionId !== input.integrationRevisionId) {
+      throw new ApiError("conflict", "Integration revision is stale.");
+    }
+
+    let approvalId: string | null = null;
+    try {
+      const approvals = await this.client.json<Array<{ id: string }>>(
+        `/rest/v1/application_customer_approvals?${query({
+          application_id: `eq.${input.applicationId}`,
+          customer_id: `eq.${input.customerId}`,
+          snapshot_id: `eq.${input.snapshotId}`,
+          decision: "eq.approved",
+          select: "id",
+          order: "created_at.desc",
+          limit: "1",
+        })}`,
+      );
+      approvalId = approvals[0]?.id ?? null;
+
+      const standing = await this.client.json<Array<{ id: string }>>(
+        `/rest/v1/application_submit_authorizations?${query({
+          tenant_id: `eq.${input.tenantId}`,
+          customer_id: `eq.${input.customerId}`,
+          application_id: `eq.${input.applicationId}`,
+          integration_id: `eq.${input.integrationId}`,
+          policy_mode: "eq.standing_authorization",
+          status: "eq.active",
+          revoked_at: "is.null",
+          expires_at: `gt.${this.now().toISOString()}`,
+          select: "id",
+          limit: "1",
+        })}`,
+      );
+      const policyMode = standing.length > 0 ? "standing_authorization" : "exact_snapshot_approval";
+
+      const authorization = await this.client.json<Record<string, unknown>>(
+        "/rest/v1/rpc/submission_attempt_authorize_with_policy",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            p_tenant_id: input.tenantId,
+            p_customer_id: input.customerId,
+            p_application_id: input.applicationId,
+            p_job_id: input.jobId,
+            p_snapshot_id: input.snapshotId,
+            p_snapshot_hash: input.snapshotHash,
+            p_integration_id: input.integrationId,
+            p_integration_revision_id: input.integrationRevisionId,
+            p_idempotency_key: input.idempotencyKey,
+            p_policy_mode: policyMode,
+            p_approval_id: approvalId,
+          }),
+        },
+      );
+
+      if (authorization.allowed !== true) {
+        return {
+          allowed: false,
+          reason: safeErrorCode(authorization.reason, "not_authorized"),
+        };
+      }
+      const attemptId = authorization.attempt_id;
+      if (typeof attemptId !== "string" || !isUuid(attemptId)) {
+        throw new ApiError(
+          "dependency_unavailable",
+          "Submission authorization response was invalid.",
+        );
+      }
+      return {
+        allowed: true,
+        attemptId,
+        resume: authorization.resume === true,
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError("dependency_unavailable", "Submission authorization is unavailable.");
+    }
+  }
+
+  async markSubmissionExternalStarted(claims: JobTokenClaims, attemptId: string): Promise<void> {
+    await this.requireAttemptForJob(claims, attemptId);
+    try {
+      await this.client.json("/rest/v1/rpc/submission_attempt_mark_external_started", {
+        method: "POST",
+        body: JSON.stringify({ p_attempt_id: attemptId }),
+      });
+    } catch {
+      throw new ApiError("conflict", "Submission attempt could not be marked started.");
+    }
+  }
+
+  async recordSubmissionResult(
+    claims: JobTokenClaims,
+    input: {
+      attemptId: string;
+      status: "submitted" | "failed" | "cancelled" | "needs_review";
+      receiptReference?: string;
+      evidence: Record<string, unknown>;
+      errorCode?: string;
+    },
+  ): Promise<void> {
+    await this.requireAttemptForJob(claims, input.attemptId);
+    try {
+      await this.client.json("/rest/v1/rpc/submission_attempt_record_result", {
+        method: "POST",
+        body: JSON.stringify({
+          p_attempt_id: input.attemptId,
+          p_status: input.status,
+          p_receipt_reference: input.receiptReference ?? null,
+          p_evidence_hashes: input.evidence,
+          p_error_code: input.errorCode ?? null,
+        }),
+      });
+    } catch {
+      throw new ApiError("conflict", "Submission result could not be recorded.");
+    }
+  }
+
+  async createHandoff(
+    claims: JobTokenClaims,
+    input: WorkerHandoffInput,
+  ): Promise<{ handoffId: string; status: string; expiresAt: string }> {
+    if (
+      claims.scope !== "submission.execute" ||
+      claims.worker_pool !== "browser" ||
+      claims.sub !== input.jobId ||
+      claims.tenant_id !== input.tenantId ||
+      claims.customer_id !== input.customerId ||
+      claims.application_id !== input.applicationId
+    ) {
+      throw new ApiError("forbidden", "Job token does not authorize this handoff.");
+    }
+    let raw: Record<string, unknown>;
+    try {
+      raw = await this.client.json<Record<string, unknown>>("/rest/v1/rpc/human_handoff_create", {
+        method: "POST",
+        body: JSON.stringify({
+          p_tenant_id: input.tenantId,
+          p_customer_id: input.customerId,
+          p_application_id: input.applicationId,
+          p_job_id: input.jobId,
+          p_handoff_type: input.handoffType,
+          p_reason: input.reason,
+          p_mode: input.mode,
+          p_instructions: input.instructions ?? null,
+          p_expires_at: input.expiresAt,
+        }),
+      });
+    } catch {
+      throw new ApiError("conflict", "Human handoff could not be created.");
+    }
+    if (
+      typeof raw.id !== "string" ||
+      typeof raw.status !== "string" ||
+      typeof raw.expires_at !== "string"
+    ) {
+      throw new ApiError("dependency_unavailable", "Human handoff response was invalid.");
+    }
+    return { handoffId: raw.id, status: raw.status, expiresAt: raw.expires_at };
+  }
+
+  async loadAuthorizedDocument(
+    claims: JobTokenClaims,
+    documentVersionId: string,
+  ): Promise<WorkerDocumentContent> {
+    if (
+      claims.scope !== "submission.execute" ||
+      claims.worker_pool !== "browser" ||
+      !isUuid(documentVersionId)
+    ) {
+      throw new ApiError("forbidden", "Job token does not authorize document access.");
+    }
+
+    let jobs: Array<{ snapshot_id: string | null }>;
+    try {
+      jobs = await this.client.json(
+        `/rest/v1/automation_jobs?${query({
+          id: `eq.${claims.sub}`,
+          select: "snapshot_id",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Job snapshot state is unavailable.");
+    }
+    const snapshotId = jobs[0]?.snapshot_id;
+    if (typeof snapshotId !== "string" || !isUuid(snapshotId)) {
+      throw new ApiError("forbidden", "Job snapshot is unavailable.");
+    }
+
+    let snapshots: Array<{ fields: unknown }>;
+    try {
+      snapshots = await this.client.json(
+        `/rest/v1/application_snapshots?${query({
+          id: `eq.${snapshotId}`,
+          application_id: `eq.${claims.application_id}`,
+          customer_id: `eq.${claims.customer_id}`,
+          select: "fields",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Snapshot is unavailable.");
+    }
+    const fields = snapshots[0]?.fields;
+    if (
+      !Array.isArray(fields) ||
+      !fields.some(
+        (entry) =>
+          entry !== null &&
+          typeof entry === "object" &&
+          !Array.isArray(entry) &&
+          (entry as SnapshotFieldRecord).kind === "document" &&
+          (entry as SnapshotFieldRecord).documentVersionId === documentVersionId,
+      )
+    ) {
+      throw new ApiError("forbidden", "Document is not bound to this approved snapshot.");
+    }
+
+    let versions: Array<{
+      id: string;
+      scan_status: string;
+      mime_type: string;
+      clean_storage_bucket: string | null;
+      clean_storage_path: string | null;
+    }>;
+    try {
+      versions = await this.client.json(
+        `/rest/v1/customer_document_versions?${query({
+          id: `eq.${documentVersionId}`,
+          customer_id: `eq.${claims.customer_id}`,
+          select: "id,scan_status,mime_type,clean_storage_bucket,clean_storage_path",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Document metadata is unavailable.");
+    }
+    const version = versions[0];
+    if (
+      version === undefined ||
+      version.scan_status !== "clean" ||
+      version.clean_storage_bucket === null ||
+      version.clean_storage_path === null ||
+      version.clean_storage_bucket.trim().length === 0 ||
+      version.clean_storage_path.trim().length === 0 ||
+      (version.mime_type !== "application/pdf" &&
+        version.mime_type !== "image/jpeg" &&
+        version.mime_type !== "image/png")
+    ) {
+      throw new ApiError("forbidden", "Document is not available for upload.");
+    }
+
+    let response: Response;
+    try {
+      response = await this.client.request(
+        `/storage/v1/object/${encodeURIComponent(version.clean_storage_bucket!)}/${encodeStoragePath(
+          version.clean_storage_path!,
+        )}`,
+        { method: "GET", headers: { Accept: "*/*" } },
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Document bytes are unavailable.");
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length === 0 || buffer.length > 52_428_800) {
+      throw new ApiError("conflict", "Document bytes are outside allowed limits.");
+    }
+    return { bytes: buffer, mimeType: version.mime_type };
+  }
+
+  private assertSubmissionClaims(
+    claims: JobTokenClaims,
+    input: {
+      tenantId: string;
+      customerId: string;
+      applicationId: string;
+      jobId: string;
+      snapshotId: string;
+      snapshotHash: string;
+      integrationId: string;
+    },
+  ): void {
+    if (
+      claims.scope !== "submission.execute" ||
+      claims.worker_pool !== "browser" ||
+      claims.sub !== input.jobId ||
+      claims.tenant_id !== input.tenantId ||
+      claims.customer_id !== input.customerId ||
+      claims.application_id !== input.applicationId ||
+      claims.snapshot_id !== input.snapshotId ||
+      claims.snapshot_hash !== input.snapshotHash ||
+      claims.integration_id !== input.integrationId
+    ) {
+      throw new ApiError("forbidden", "Job token does not authorize this job bundle.");
+    }
+  }
+
+  private async requireAttemptForJob(claims: JobTokenClaims, attemptId: string): Promise<void> {
+    if (
+      claims.scope !== "submission.execute" ||
+      claims.worker_pool !== "browser" ||
+      !isUuid(attemptId)
+    ) {
+      throw new ApiError("forbidden", "Job token does not authorize this submission attempt.");
+    }
+    let attempts: Array<{ id: string; job_id: string }>;
+    try {
+      attempts = await this.client.json(
+        `/rest/v1/submission_attempts?${query({
+          id: `eq.${attemptId}`,
+          job_id: `eq.${claims.sub}`,
+          tenant_id: `eq.${claims.tenant_id}`,
+          customer_id: `eq.${claims.customer_id}`,
+          select: "id,job_id",
+          limit: "1",
+        })}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Submission attempt state is unavailable.");
+    }
+    if (attempts[0]?.job_id !== claims.sub) {
+      throw new ApiError("forbidden", "Submission attempt does not belong to this job.");
+    }
   }
 
   private async ensureAuthorization(jobId: string) {

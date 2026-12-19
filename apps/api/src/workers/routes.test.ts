@@ -15,6 +15,37 @@ const snapshotId = "66666666-6666-4666-8666-666666666666";
 const integrationId = "77777777-7777-4777-8777-777777777777";
 const attemptId = "88888888-8888-4888-8888-888888888888";
 const snapshotHash = "a".repeat(64);
+const revisionId = "99999999-9999-4999-8999-999999999999";
+const approvalId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const documentVersionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const handoffId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+const integrationSpec = {
+  canonicalDomain: "apply.example.edu",
+  canonicalUrl: "https://apply.example.edu/admissions",
+  displayName: "Example University Admissions",
+  urlPatterns: ["https://apply.example.edu/admissions/*"],
+  fieldMap: [
+    {
+      externalKey: "full_name",
+      label: "Full name",
+      semanticKey: "full_name",
+      source: "profile",
+      required: true,
+      selector: "#full_name",
+    },
+  ],
+  requirementRefs: ["document|passport|passport_copy|Passport copy"],
+  authMethod: "public",
+  blockers: [],
+  successSignal: { selector: "#confirmation", receiptFormat: "reference" },
+  selectors: [
+    { name: "full_name", selector: "#full_name", required: true, kind: "field" },
+    { name: "submit", selector: "#submit", required: true, kind: "submit" },
+  ],
+  testTargetUrl: "https://apply.example.edu/admissions",
+  riskTier: "standard",
+};
 
 type Call = { method: string; url: string; body?: unknown };
 
@@ -40,7 +71,7 @@ function jobRow(overrides: Record<string, unknown> = {}) {
     snapshot_id: snapshotId,
     snapshot_hash: snapshotHash,
     integration_id: integrationId,
-    integration_revision_id: "99999999-9999-4999-8999-999999999999",
+    integration_revision_id: revisionId,
     ...overrides,
   };
 }
@@ -81,17 +112,79 @@ function setup() {
     if (url.endsWith("/rpc/worker_job_heartbeat")) {
       return jsonResponse(jobRow({ lease_expires_at: "2026-12-20T10:07:00.000Z" }));
     }
+    if (url.endsWith("/rpc/submission_attempt_authorize_with_policy")) {
+      return jsonResponse({
+        allowed: true,
+        attempt_id: attemptId,
+        resume: true,
+        status: "authorized",
+      });
+    }
+    if (url.endsWith("/rpc/submission_attempt_mark_external_started")) return jsonResponse({});
+    if (url.endsWith("/rpc/submission_attempt_record_result")) return jsonResponse({});
+    if (url.endsWith("/rpc/human_handoff_create")) {
+      return jsonResponse({
+        id: handoffId,
+        status: "pending",
+        expires_at: "2026-12-20T10:15:00.000Z",
+      });
+    }
     if (url.includes("/rest/v1/submission_attempts?")) {
       return jsonResponse([
         {
           id: attemptId,
+          job_id: jobId,
+          idempotency_key: `${jobId}:${snapshotId}`,
           status: "submitted",
           receipt_reference: "RECEIPT-001",
           error_code: null,
         },
       ]);
     }
-    if (url.includes("/rest/v1/automation_jobs?")) return jsonResponse([jobRow()]);
+    if (url.includes("/rest/v1/automation_jobs?")) {
+      return jsonResponse([
+        { ...jobRow(), status: "submitting", integration_revision_id: revisionId },
+      ]);
+    }
+    if (url.includes("/rest/v1/application_snapshots?")) {
+      return jsonResponse([
+        {
+          id: snapshotId,
+          fields: [
+            { kind: "field", fieldKey: "full_name", value: "Synthetic Student" },
+            {
+              kind: "document",
+              requirementKey: "passport_copy",
+              documentVersionId,
+            },
+          ],
+        },
+      ]);
+    }
+    if (url.includes("/rest/v1/site_integration_revisions?")) {
+      return jsonResponse([{ id: revisionId, status: "approved", spec_json: integrationSpec }]);
+    }
+    if (url.includes("/rest/v1/application_customer_approvals?")) {
+      return jsonResponse([{ id: approvalId }]);
+    }
+    if (url.includes("/rest/v1/application_submit_authorizations?")) return jsonResponse([]);
+    if (url.includes("/rest/v1/customer_document_versions?")) {
+      return jsonResponse([
+        {
+          id: documentVersionId,
+          scan_status: "clean",
+          mime_type: "application/pdf",
+          clean_storage_bucket: "customer-document-clean",
+          clean_storage_path: `customer/${documentVersionId}.pdf`,
+        },
+      ]);
+    }
+    if (url.includes("/storage/v1/object/customer-document-clean/")) {
+      return new Response(Buffer.from("%PDF-1.4 synthetic"), {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      });
+    }
     return undefined;
   };
   const service = new WorkerApiService({
@@ -107,7 +200,27 @@ function setup() {
     logger: false,
     workerApi: { service, issuer, workerApiToken: workerToken },
   });
-  return { app, calls };
+  return { app, calls, issuer };
+}
+
+function makeJobToken(issuer: ReturnType<typeof createJobTokenIssuer>): string {
+  return issuer.sign({
+    jobId,
+    tenantId,
+    customerId,
+    applicationId,
+    jobType: "submit",
+    scope: "submission.execute",
+    workerPool: "browser",
+    attempt: 1,
+    authorizationVersion: 1,
+    workerId: "browser-worker-1",
+    instanceId: "instance-browser-1",
+    leaseId,
+    snapshotId,
+    snapshotHash,
+    integrationId,
+  }).token;
 }
 
 describe("worker API mediation routes", () => {
@@ -330,6 +443,139 @@ describe("worker API mediation routes", () => {
       p_lease_id: leaseId,
       p_outcome: "completed",
     });
+    await app.close();
+  });
+
+  it("mediates job-scoped bundles, submission authorization/results, handoffs and document bytes", async () => {
+    const { app, calls, issuer } = setup();
+    const auth = {
+      authorization: `Bearer ${workerToken}`,
+      "x-worker-job-token": makeJobToken(issuer),
+    };
+    const bundleInput = {
+      tenantId,
+      customerId,
+      applicationId,
+      jobId,
+      snapshotId,
+      snapshotHash,
+      integrationId,
+    };
+
+    const bundleResponse = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/bundle",
+      headers: auth,
+      payload: bundleInput,
+    });
+    expect(bundleResponse.statusCode).toBe(200);
+    expect(bundleResponse.json()).toMatchObject({
+      bundle: {
+        integrationRevisionId: revisionId,
+        integrationSpec,
+        idempotencyKey: `${jobId}:${snapshotId}`,
+        fields: [{ fieldKey: "full_name", value: "Synthetic Student" }],
+        documents: [
+          {
+            documentVersionId,
+            storageRef: `worker-api://documents/${documentVersionId}`,
+          },
+        ],
+      },
+    });
+
+    const forbiddenBundle = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/bundle",
+      headers: { authorization: `Bearer ${workerToken}` },
+      payload: bundleInput,
+    });
+    expect(forbiddenBundle.statusCode).toBe(401);
+
+    const authorizeResponse = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/submission/authorize",
+      headers: auth,
+      payload: {
+        ...bundleInput,
+        integrationRevisionId: revisionId,
+        idempotencyKey: `${jobId}:${snapshotId}`,
+      },
+    });
+    expect(authorizeResponse.statusCode).toBe(200);
+    expect(authorizeResponse.json()).toEqual({
+      decision: { allowed: true, attemptId, resume: true },
+    });
+    const authorizeCall = calls.find((call) =>
+      call.url.endsWith("/rpc/submission_attempt_authorize_with_policy"),
+    );
+    expect(authorizeCall?.body).toMatchObject({
+      p_job_id: jobId,
+      p_idempotency_key: `${jobId}:${snapshotId}`,
+      p_policy_mode: "exact_snapshot_approval",
+      p_approval_id: approvalId,
+    });
+
+    const startedResponse = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/submission/mark-external-started",
+      headers: auth,
+      payload: { attemptId },
+    });
+    expect(startedResponse.statusCode).toBe(200);
+
+    const resultResponse = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/submission/record-result",
+      headers: auth,
+      payload: {
+        attemptId,
+        status: "submitted",
+        receiptReference: "RECEIPT-001",
+        evidence: { receiptHash: "c".repeat(64) },
+      },
+    });
+    expect(resultResponse.statusCode).toBe(200);
+    const recordCall = calls.find((call) =>
+      call.url.endsWith("/rpc/submission_attempt_record_result"),
+    );
+    expect(recordCall?.body).toMatchObject({
+      p_attempt_id: attemptId,
+      p_status: "submitted",
+      p_receipt_reference: "RECEIPT-001",
+      p_evidence_hashes: { receiptHash: "c".repeat(64) },
+    });
+
+    const handoffResponse = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/handoff",
+      headers: auth,
+      payload: {
+        ...bundleInput,
+        handoffType: "captcha",
+        mode: "assisted_kiosk",
+        reason: "CAPTCHA requires a human step.",
+        expiresAt: "2026-12-20T10:15:00.000Z",
+      },
+    });
+    expect(handoffResponse.statusCode).toBe(200);
+    expect(handoffResponse.json()).toEqual({
+      handoff: {
+        handoffId,
+        status: "pending",
+        expiresAt: "2026-12-20T10:15:00.000Z",
+      },
+    });
+
+    const documentResponse = await app.inject({
+      method: "GET",
+      url: `/internal/v1/workers/documents/${documentVersionId}`,
+      headers: auth,
+    });
+    expect(documentResponse.statusCode).toBe(200);
+    expect(documentResponse.headers["content-type"]).toContain("application/pdf");
+    expect(documentResponse.headers["cache-control"]).toBe("no-store");
+    expect(documentResponse.rawPayload.toString()).toBe("%PDF-1.4 synthetic");
     await app.close();
   });
 });

@@ -1020,12 +1020,90 @@ export function createLiveOrchestratorAdapters(
         const snapshotNumber = (existingSnapshots[0]?.snapshot_number ?? 0) + 1;
         const snapshotId = randomUUID();
         const createdAt = now().toISOString();
-        const fields = fieldRows.map((row) => ({
+        const fieldEntries: unknown[] = fieldRows.map((row) => ({
+          kind: "field",
           fieldKey: row.field_key,
           value: row.field_value,
           source: row.source,
           verificationStatus: row.verification_status,
         }));
+
+        let gapReports: Array<{ id: string }>;
+        try {
+          gapReports = await client.json(
+            `/rest/v1/gap_reports?${query({
+              requirement_set_id: `eq.${input.requirementSetId}`,
+              application_id: `eq.${input.applicationId}`,
+              customer_id: `eq.${input.customerId}`,
+              select: "id",
+              order: "created_at.desc",
+              limit: "1",
+            })}`,
+          );
+        } catch {
+          throw stageError("gap_report_unavailable", "Latest gap report is unavailable.", true);
+        }
+
+        if (gapReports[0] !== undefined) {
+          let gapItems: Array<{
+            requirement_item_id: string;
+            resolved_document_version_id: string;
+          }>;
+          try {
+            gapItems = await client.json(
+              `/rest/v1/gap_report_items?${query({
+                gap_report_id: `eq.${gapReports[0].id}`,
+                resolved_document_version_id: "not.is.null",
+                select: "requirement_item_id,resolved_document_version_id",
+                limit: "100",
+              })}`,
+            );
+          } catch {
+            throw stageError("gap_report_unavailable", "Gap report items are unavailable.", true);
+          }
+
+          const requirementIds = [
+            ...new Set(
+              gapItems
+                .map((item) => item.requirement_item_id)
+                .filter((value): value is string => typeof value === "string" && isUuid(value)),
+            ),
+          ];
+          let requirementKeys = new Map<string, string>();
+          if (requirementIds.length > 0) {
+            try {
+              const requirementRows = await client.json<Array<{ id: string; key: string }>>(
+                `/rest/v1/requirement_items?${query({
+                  requirement_set_id: `eq.${input.requirementSetId}`,
+                  id: `in.(${requirementIds.join(",")})`,
+                  select: "id,key",
+                  limit: "100",
+                })}`,
+              );
+              requirementKeys = new Map(requirementRows.map((row) => [row.id, row.key] as const));
+            } catch {
+              throw stageError(
+                "gap_report_unavailable",
+                "Requirement document metadata is unavailable.",
+                true,
+              );
+            }
+          }
+
+          const seenDocumentVersions = new Set<string>();
+          for (const item of gapItems) {
+            if (!isUuid(item.resolved_document_version_id)) continue;
+            if (seenDocumentVersions.has(item.resolved_document_version_id)) continue;
+            seenDocumentVersions.add(item.resolved_document_version_id);
+            fieldEntries.push({
+              kind: "document",
+              requirementKey: requirementKeys.get(item.requirement_item_id) ?? "document",
+              documentVersionId: item.resolved_document_version_id,
+            });
+          }
+        }
+
+        const fields = fieldEntries;
 
         await client.request("/rest/v1/application_snapshots", {
           method: "POST",

@@ -22,7 +22,7 @@ These are real code gaps, not documentation shortcuts:
 
 1. **Document storage is currently Supabase Storage, not Azure Blob.** `apps/api/src/documents/*` and `apps/worker/src/vault/*` use Supabase Storage buckets (`customer-document-quarantine`, `customer-document-clean`). Implement an Azure Blob storage adapter with private containers, managed-identity access, server-side clean promotion, signed user-delegation SAS URLs (short TTL), and keep the storage contract provider-neutral before production deployment.
 2. **Service Bus queue adapter is not implemented.** Current durable job state/leases run through Supabase RPCs. Add an Azure Service Bus publisher/consumer behind the existing queue boundary; keep Postgres state authoritative and idempotent. Do not replace `automation_jobs` state with Service Bus messages.
-3. **Worker containers still default to unavailable production adapters.** API-mediated worker endpoints, EdDSA job token issuance/JWKS, and durable replay/revocation now exist (`workers/*`, migration `20261215500000_worker_api_mediation.sql`), but worker-side HTTP adapters for queue/context/bundle/authorization/handoff and the worker control-plane credential are not yet wired into `apps/worker/src/browser/main.ts` / `ai/main.ts`. Browser and AI workers currently fail closed in job-execution paths until wired.
+3. **Worker API mediation is wired for the browser worker; AI worker queue remains disabled.** API-mediated worker endpoints, EdDSA v2 job-token issuance/JWKS, durable replay/revocation (`workers/*`, migration `20261215500000_worker_api_mediation.sql`), and browser-worker HTTP adapters (`http-worker-api.ts`, browser `main.ts`) are implemented. The browser worker enables them when `WORKER_API_BASE_URL` + `WORKER_API_TOKEN_FILE` are configured (token read from a mounted secret file, never env value); otherwise it fails closed. AI worker claims currently return no jobs because AI extraction/mapping runs server-side in the API orchestrator.
 4. **API CORS/public ingress.** The web app currently talks to Supabase directly; API CORS and browser-facing API base URL configuration are not wired. Keep API/worker internal until CORS, session origin policy, and WAF/rate limits are configured.
 5. **Vault/ClamAV placement.** ClamAV must run as an isolated service/container with no customer-facing ingress and private Blob access; scan verdict still writes through trusted API/RPC.
 6. **OpenRouter production activation** remains gated by `docs/architecture/openrouter-provider-verification.md` (DPA/legal review, ZDR-only dashboard setting, cross-border consent, re-verification).
@@ -117,7 +117,7 @@ EMAIL_PROVIDER=disabled
 
 ### Worker environment (must remain non-secret)
 
-The current worker env loader rejects database/AI secrets. Add only non-secret runtime settings now; worker API mediation credential must be delivered via a future approved secret-file/workload-identity mechanism (not embedded in env or logs):
+The worker env loader rejects database/AI secrets and secret-looking env values. The worker control token is supplied only as a file path (`WORKER_API_TOKEN_FILE`) mounted from an approved secret mechanism (Key Vault/secret volume/workload identity); never embed the token value in env or logs:
 
 ```dotenv
 NODE_ENV=production
@@ -133,6 +133,10 @@ BROWSER_NAVIGATION_TIMEOUT_MS=20000
 BROWSER_ACTION_TIMEOUT_MS=20000
 BROWSER_SUBMIT_TIMEOUT_MS=30000
 LOG_LEVEL=info
+# API mediation (API internal URL + mounted token file path; both required together)
+WORKER_API_BASE_URL=https://formpilot-api.<internal-domain>
+WORKER_API_TOKEN_FILE=/mnt/secrets/worker-api-token
+WORKER_API_TIMEOUT_MS=10000
 ```
 
 ## 5. Service Bus and Blob target design (not yet deployed/implemented)

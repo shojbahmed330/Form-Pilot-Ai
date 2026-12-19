@@ -82,7 +82,7 @@ BROWSER_ACTION_TIMEOUT_MS=20000
 BROWSER_SUBMIT_TIMEOUT_MS=30000
 ```
 
-The browser worker still requires API-mediated queue/context/token/bundle/authorization/handoff adapters for live jobs; without them the loop serves health/readiness and fails closed (no browser session is opened).
+The browser worker supports API-mediated queue/context/token/bundle/authorization/handoff/document adapters when `WORKER_API_BASE_URL` and `WORKER_API_TOKEN_FILE` are configured together (the token file contains the same secret as API `WORKER_API_TOKEN`, length >=32; keep the file outside git and logs). On startup the worker fetches `/internal/v1/workers/jwks`, verifies job tokens with durable replay/revocation via the API, and only opens a browser after job-scoped context verification. Without those settings the loop serves health/readiness and fails closed (no browser session is opened). AI worker claims currently return no jobs because AI extraction/mapping runs server-side in the API orchestrator.
 
 ## API-mediated worker control plane (server-side)
 

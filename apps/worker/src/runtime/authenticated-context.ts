@@ -28,6 +28,19 @@ export type AuthenticatedContextBoundary = {
 
 const authenticatedContexts = new WeakSet<object>();
 
+/**
+ * Mints a runtime-branded context. Only trusted authenticated-context
+ * boundaries (for example the API-mediated HTTP boundary) may call this.
+ * Plain objects or type casts cannot pass `isAuthenticatedJobContext`.
+ */
+export function issueAuthenticatedJobContext(
+  data: AuthenticatedJobContextData,
+): AuthenticatedJobContext {
+  const frozen = Object.freeze({ ...data });
+  authenticatedContexts.add(frozen);
+  return frozen as AuthenticatedJobContext;
+}
+
 export function isAuthenticatedJobContext(value: unknown): value is AuthenticatedJobContext {
   return typeof value === "object" && value !== null && authenticatedContexts.has(value);
 }
