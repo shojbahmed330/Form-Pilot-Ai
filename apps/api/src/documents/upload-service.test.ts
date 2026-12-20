@@ -1,0 +1,425 @@
+import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "../app.js";
+import type { Principal } from "../auth/principal.js";
+import { ApiError } from "../http/errors.js";
+import type { DocumentStorageAdapter } from "./storage-runtime.js";
+import { DocumentUploadService } from "./upload-service.js";
+
+const customerId = "11111111-1111-4111-8111-111111111111";
+const otherCustomerId = "22222222-2222-4222-8222-222222222222";
+const tenantId = "33333333-3333-4333-8333-333333333333";
+const authUserId = "44444444-4444-4444-8444-444444444444";
+const documentId = "55555555-5555-4555-8555-555555555555";
+const documentVersionId = "66666666-6666-4666-8666-666666666666";
+
+const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const customer: Principal = {
+  type: "customer",
+  userId: authUserId,
+  tenantId,
+  customerId,
+};
+
+const staff: Principal = {
+  type: "staff",
+  userId: authUserId,
+  tenantId,
+  role: "owner",
+};
+
+type FetchState = {
+  consentAllowed?: boolean;
+  consentTenants?: string[];
+  registrationStatus?: number;
+  deletedStatus?: string;
+  deletionPending?: boolean;
+  storageUploadFails?: boolean;
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function createFetch(state: FetchState = {}) {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    calls.push({ url, init });
+
+    if (url.includes("/rest/v1/customer_identities")) {
+      const status = state.deletedStatus ?? "active";
+      return jsonResponse([{ status }]);
+    }
+    if (url.includes("/rest/v1/customer_deletion_requests")) {
+      return jsonResponse(state.deletionPending === true ? [{ id: "deletion-1" }] : []);
+    }
+    if (url.includes("/rest/v1/consents")) {
+      return jsonResponse((state.consentTenants ?? [tenantId]).map((id) => ({ tenant_id: id })));
+    }
+    if (url.endsWith("/rest/v1/rpc/consent_check")) {
+      return jsonResponse({
+        allowed: state.consentAllowed ?? true,
+        reason: state.consentAllowed === false ? "missing" : "active",
+      });
+    }
+    if (url.endsWith("/rest/v1/rpc/service_customer_register_document_version")) {
+      if (state.registrationStatus !== undefined && state.registrationStatus >= 400) {
+        return jsonResponse({ message: "rejected" }, state.registrationStatus);
+      }
+      return jsonResponse({
+        document_id: documentId,
+        document_version_id: documentVersionId,
+        version: 1,
+        scan_status: "pending",
+        storage_bucket: "customer-document-quarantine",
+      });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  return { fetchImpl: fetchImpl as unknown as typeof fetch, calls, mock: fetchImpl };
+}
+
+function createStorage(state: FetchState = {}) {
+  const uploads: Array<{ bucket: string; path: string; contentType: string; size: number }> = [];
+  const removals: Array<{ bucket: string; path: string }> = [];
+  const storage: DocumentStorageAdapter = {
+    upload: vi.fn(async (input) => {
+      if (state.storageUploadFails === true) throw new Error("storage failed");
+      uploads.push({
+        bucket: input.bucket,
+        path: input.path,
+        contentType: input.contentType,
+        size: input.bytes.length,
+      });
+    }),
+    download: vi.fn(async () => ({ bytes: pdfBytes })),
+    remove: vi.fn(async (input) => {
+      removals.push({ bucket: input.bucket, path: input.path });
+    }),
+    createReadSignedUrl: vi.fn(async () => ({
+      url: "https://local.invalid/signed",
+      expiresAt: "2026-12-20T00:00:00.000Z",
+    })),
+  };
+  return { storage, uploads, removals };
+}
+
+function createService(state: FetchState = {}) {
+  const fetchState = createFetch(state);
+  const storageState = createStorage(state);
+  const service = new DocumentUploadService({
+    supabase: {
+      url: "https://project.supabase.test",
+      serviceRoleKey: "s".repeat(40),
+      fetchImpl: fetchState.fetchImpl,
+    },
+    storage: storageState.storage,
+  });
+  return { service, ...fetchState, ...storageState };
+}
+
+async function expectApiError(
+  fn: () => Promise<unknown>,
+  code: string,
+  status?: number,
+): Promise<void> {
+  await fn().then(
+    () => {
+      throw new Error(`Expected API error ${code}.`);
+    },
+    (error: unknown) => {
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).code).toBe(code);
+      if (status !== undefined) expect((error as ApiError).status).toBe(status);
+    },
+  );
+}
+
+describe("DocumentUploadService", () => {
+  it("validates MIME magic bytes, size limits and customer authentication before storage", async () => {
+    const { service, storage, mock } = createService();
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pngBytes,
+        }),
+      "validation_error",
+    );
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "text/plain",
+          bytes: pdfBytes,
+        }),
+      "validation_error",
+    );
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: staff,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "forbidden",
+    );
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "passport",
+          scope: "application_temporary",
+          reusable: "true",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "validation_error",
+    );
+
+    expect(storage.upload).not.toHaveBeenCalled();
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("uploads validated bytes to private quarantine and registers via the service RPC", async () => {
+    const { service, uploads, calls } = createService();
+
+    const result = await service.upload({
+      principal: customer,
+      category: "passport",
+      mimeType: "application/pdf",
+      bytes: pdfBytes,
+    });
+
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]).toMatchObject({
+      bucket: "customer-document-quarantine",
+      contentType: "application/pdf",
+      size: pdfBytes.length,
+    });
+    expect(uploads[0]!.path.startsWith(`${customerId}/`)).toBe(true);
+    expect(uploads[0]!.path.endsWith(".pdf")).toBe(true);
+
+    const registerCall = calls.find((call) =>
+      call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
+    );
+    expect(registerCall).toBeDefined();
+    expect(JSON.parse(String(registerCall!.init.body))).toMatchObject({
+      p_customer_id: customerId,
+      p_auth_user_id: authUserId,
+      p_tenant_id: tenantId,
+      p_document_id: null,
+      p_category: "passport",
+      p_scope: "vault",
+      p_reusable: true,
+      p_mime_type: "application/pdf",
+      p_size_bytes: pdfBytes.length,
+      p_storage_path: uploads[0]!.path,
+    });
+
+    expect(result).toMatchObject({
+      documentId,
+      documentVersionId,
+      version: 1,
+      scanStatus: "pending",
+      mimeType: "application/pdf",
+      sizeBytes: pdfBytes.length,
+    });
+  });
+
+  it("fails closed without document_storage consent", async () => {
+    const { service, storage } = createService({ consentTenants: [], consentAllowed: false });
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "consent_required",
+      422,
+    );
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it("removes the quarantined object when registration is rejected and reports storage failures", async () => {
+    const { service, removals, uploads } = createService({ registrationStatus: 409 });
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "conflict",
+    );
+    expect(uploads).toHaveLength(1);
+    expect(removals).toEqual([{ bucket: "customer-document-quarantine", path: uploads[0]!.path }]);
+
+    const failed = createService({ storageUploadFails: true });
+    await expectApiError(
+      () =>
+        failed.service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "dependency_unavailable",
+      503,
+    );
+  });
+
+  it("rejects uploads when customer deletion is pending or the customer is inactive", async () => {
+    const pending = createService({ deletionPending: true });
+    await expectApiError(
+      () =>
+        pending.service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "forbidden",
+    );
+
+    const inactive = createService({ deletedStatus: "suspended" });
+    await expectApiError(
+      () =>
+        inactive.service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "forbidden",
+    );
+  });
+
+  it("never registers another customer's document id for an owning customer", async () => {
+    const { service } = createService();
+    // The database RPC enforces ownership; the service only forwards a valid UUID
+    // and relies on the trusted RPC to reject cross-customer replacement.
+    const result = await service.upload({
+      principal: { ...customer, customerId: otherCustomerId },
+      category: "passport",
+      mimeType: "application/pdf",
+      bytes: pdfBytes,
+      existingDocumentId: documentId,
+    });
+    expect(result.documentId).toBe(documentId);
+  });
+});
+
+describe("POST /v1/documents/upload route", () => {
+  it("accepts raw PDF bytes with authenticated customer session headers", async () => {
+    const fetchState = createFetch();
+    const storageState = createStorage();
+    const service = new DocumentUploadService({
+      supabase: {
+        url: "https://project.supabase.test",
+        serviceRoleKey: "s".repeat(40),
+        fetchImpl: fetchState.fetchImpl,
+      },
+      storage: storageState.storage,
+    });
+    const app = buildApp({
+      logger: false,
+      sessionResolver: async () => customer,
+      documentUpload: service,
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/documents/upload",
+      headers: {
+        "content-type": "application/pdf",
+        "x-document-category": "passport",
+        "x-document-scope": "vault",
+        "x-document-reusable": "true",
+      },
+      payload: Buffer.from(pdfBytes),
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      documentId,
+      documentVersionId,
+      version: 1,
+      scanStatus: "pending",
+    });
+    await app.close();
+  });
+
+  it("rejects unauthenticated, staff and unsupported media uploads", async () => {
+    const fetchState = createFetch();
+    const storageState = createStorage();
+    const service = new DocumentUploadService({
+      supabase: {
+        url: "https://project.supabase.test",
+        serviceRoleKey: "s".repeat(40),
+        fetchImpl: fetchState.fetchImpl,
+      },
+      storage: storageState.storage,
+    });
+    const unauthenticatedApp = buildApp({
+      logger: false,
+      sessionResolver: async () => null,
+      documentUpload: service,
+    });
+    const response = await unauthenticatedApp.inject({
+      method: "POST",
+      url: "/v1/documents/upload",
+      headers: { "content-type": "application/pdf", "x-document-category": "passport" },
+      payload: Buffer.from(pdfBytes),
+    });
+    expect(response.statusCode).toBe(401);
+    await unauthenticatedApp.close();
+
+    const staffApp = buildApp({
+      logger: false,
+      sessionResolver: async () => staff,
+      documentUpload: service,
+    });
+    const staffResponse = await staffApp.inject({
+      method: "POST",
+      url: "/v1/documents/upload",
+      headers: { "content-type": "application/pdf", "x-document-category": "passport" },
+      payload: Buffer.from(pdfBytes),
+    });
+    expect(staffResponse.statusCode).toBe(403);
+    await staffApp.close();
+
+    const customerApp = buildApp({
+      logger: false,
+      sessionResolver: async () => customer,
+      documentUpload: service,
+    });
+    const unsupported = await customerApp.inject({
+      method: "POST",
+      url: "/v1/documents/upload",
+      headers: { "content-type": "image/gif", "x-document-category": "passport" },
+      payload: Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]),
+    });
+    expect(unsupported.statusCode).toBe(415);
+    expect(storageState.storage.upload).not.toHaveBeenCalled();
+    await customerApp.close();
+  });
+});

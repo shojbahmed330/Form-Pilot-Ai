@@ -1,12 +1,10 @@
-import type { OpenRouterProvider } from "../ai/openrouter-provider.js";
-import { loadDocumentExtractionService } from "../ai/document-extraction.js";
 import { SupabaseDocumentRequestRepository } from "../document-requests/supabase-repository.js";
+import { loadJobSignalPublisher } from "../queue/job-signal.js";
 import { AutomationOrchestratorService } from "./engine.js";
 import { createLiveOrchestratorAdapters } from "./live-adapters.js";
 import { SupabaseAutomationJobRepository } from "./supabase-repository.js";
 
 export type OrchestratorRuntimeOptions = {
-  aiProvider?: OpenRouterProvider;
   fetchImpl?: typeof fetch;
   now?: () => Date;
   retryBaseMs?: number;
@@ -17,8 +15,8 @@ export type OrchestratorRuntimeOptions = {
  * Wires the production orchestrator with live Supabase-backed adapters. The
  * runtime is disabled when Supabase is not configured; a partial Supabase
  * configuration fails startup rather than falling back to in-memory adapters.
- * AI extraction/mapping fails closed unless a server-side OpenRouter provider
- * is configured and customer consent is active.
+ * Long-running AI extraction/mapping is delegated to the durable background AI
+ * worker queue (PostgreSQL authoritative, optional Service Bus wake-up signal).
  */
 export function loadOrchestratorRuntime(
   env: Record<string, string | undefined>,
@@ -40,21 +38,17 @@ export function loadOrchestratorRuntime(
     serviceRoleKey,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
   };
-  const provider = options.aiProvider;
-  const extraction =
-    provider === undefined
-      ? undefined
-      : loadDocumentExtractionService(env, provider, {
-          ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-          ...(options.now === undefined ? {} : { now: options.now }),
-        });
+  const signalPublisher = loadJobSignalPublisher(env, {
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
 
   const repository = new SupabaseAutomationJobRepository(supabase);
   const documentRequestsRepository = new SupabaseDocumentRequestRepository(supabase);
   const adapters = createLiveOrchestratorAdapters({
     supabase,
     documentRequestsRepository,
-    ...(extraction === undefined ? {} : { extraction }),
+    signalPublisher,
     ...(options.now === undefined ? {} : { now: options.now }),
   });
 

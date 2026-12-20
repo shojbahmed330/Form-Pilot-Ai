@@ -64,15 +64,11 @@ export function loadWorkerApiDependencies(
     },
     issuer,
     ...(options.now === undefined ? {} : { now: options.now }),
-    ...(storage.provider === "azure"
-      ? {
-          loadObject: (input) =>
-            storage.client.download({
-              container: input.bucket,
-              path: input.path,
-            }),
-        }
-      : {}),
+    loadObject: (input) =>
+      storage.storage.download({
+        bucket: input.bucket,
+        path: input.path,
+      }),
   });
 
   return {

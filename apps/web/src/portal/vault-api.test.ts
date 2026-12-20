@@ -1,75 +1,43 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const customerId = "11111111-1111-4111-8111-111111111111";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  upload: vi.fn(),
-  remove: vi.fn(),
-  rpc: vi.fn(),
-  getUser: vi.fn(),
+  getSession: vi.fn(),
 }));
 
 vi.mock("../lib/supabase", () => ({
   supabase: {
-    auth: { getUser: mocks.getUser },
-    from: (table: string) => {
-      if (table !== "customer_identities") {
-        throw new Error(`Unexpected table ${table}`);
-      }
-      return {
-        select: () => ({
-          limit: () => ({
-            maybeSingle: async () => ({
-              data: { id: customerId, status: "active" },
-              error: null,
-            }),
-          }),
-        }),
-      };
-    },
-    storage: {
-      from: () => ({
-        upload: mocks.upload,
-        remove: mocks.remove,
-      }),
-    },
-    rpc: mocks.rpc,
+    auth: { getSession: mocks.getSession },
   },
 }));
 
 import { PortalDataError, uploadVaultDocument, validateVaultUploadFile } from "./api";
 
 function testFile(name: string, type: string): File {
-  const file = new File([new Uint8Array([1, 2, 3])], name, { type });
-  Object.defineProperty(file, "arrayBuffer", {
-    value: async () => new Uint8Array([1, 2, 3]).buffer,
+  return new File([new Uint8Array([1, 2, 3])], name, { type });
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
   });
-  return file;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
-  mocks.upload.mockResolvedValue({ error: null });
-  mocks.remove.mockResolvedValue({ error: null });
-  mocks.rpc.mockResolvedValue({
-    data: {
-      document_id: "doc-1",
-      document_version_id: "version-1",
-      version: 1,
-      scan_status: "pending",
-    },
+  vi.stubEnv("VITE_API_BASE_URL", "https://api.formpilot.test");
+  mocks.getSession.mockResolvedValue({
+    data: { session: { access_token: "synthetic-access-token" } },
     error: null,
-  });
-  vi.stubGlobal("crypto", {
-    randomUUID: () => "uuid-1",
-    subtle: {
-      digest: vi.fn(async () => new Uint8Array(32).fill(0xab).buffer),
-    },
   });
 });
 
-describe("vault upload client", () => {
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("vault upload client (API-mediated)", () => {
   it("validates file type and size limits", () => {
     expect(validateVaultUploadFile(new File(["a"], "a.txt", { type: "text/plain" }))).toMatch(
       /choose a pdf/i,
@@ -79,26 +47,37 @@ describe("vault upload client", () => {
     );
   });
 
-  it("uploads to quarantine and registers immutable version metadata", async () => {
+  it("uploads through the Backend API with the authenticated session and no direct Storage call", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          documentId: "doc-1",
+          documentVersionId: "version-1",
+          version: 1,
+          scanStatus: "pending",
+          sha256: "ab".repeat(32),
+          sizeBytes: 3,
+          mimeType: "application/pdf",
+        },
+        201,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
     const file = testFile("passport.pdf", "application/pdf");
 
     const result = await uploadVaultDocument(file, "passport");
 
-    expect(mocks.upload).toHaveBeenCalledWith(`${customerId}/uuid-1.pdf`, file, {
-      contentType: "application/pdf",
-      upsert: false,
-    });
-    expect(mocks.rpc).toHaveBeenCalledWith("customer_register_document_version", {
-      p_document_id: null,
-      p_category: "passport",
-      p_scope: "vault",
-      p_reusable: true,
-      p_mime_type: "application/pdf",
-      p_size_bytes: file.size,
-      p_sha256: "ab".repeat(32),
-      p_storage_path: `${customerId}/uuid-1.pdf`,
-      p_expires_at: null,
-    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.formpilot.test/v1/documents/upload");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(file);
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer synthetic-access-token");
+    expect(headers["Content-Type"]).toBe("application/pdf");
+    expect(headers["x-document-category"]).toBe("passport");
+    expect(headers["x-document-scope"]).toBe("vault");
+    expect(headers["x-document-reusable"]).toBe("true");
     expect(result).toEqual({
       documentId: "doc-1",
       documentVersionId: "version-1",
@@ -107,14 +86,58 @@ describe("vault upload client", () => {
     });
   });
 
-  it("removes the quarantined upload when registration RPC fails", async () => {
-    mocks.rpc.mockResolvedValueOnce({
-      data: null,
-      error: { message: "document_storage_path_invalid" },
-    });
-    const file = testFile("passport.pdf", "application/pdf");
+  it("sends existing document ID when replacing a version", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          documentId: "doc-existing",
+          documentVersionId: "version-2",
+          version: 2,
+          scanStatus: "pending",
+        },
+        201,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
 
-    await expect(uploadVaultDocument(file, "passport")).rejects.toBeInstanceOf(PortalDataError);
-    expect(mocks.remove).toHaveBeenCalledWith([`${customerId}/uuid-1.pdf`]);
+    await uploadVaultDocument(
+      testFile("replacement.pdf", "application/pdf"),
+      "passport",
+      "doc-existing",
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>)["x-document-id"]).toBe("doc-existing");
+  });
+
+  it("surfaces consent required and API failures safely", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({ error: { code: "consent_required", message: "Consent required" } }, 422),
+      ),
+    );
+    await expect(
+      uploadVaultDocument(testFile("passport.pdf", "application/pdf"), "passport"),
+    ).rejects.toThrow(/Document storage consent is required/i);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ error: { code: "dependency_unavailable" } }, 503)),
+    );
+    await expect(
+      uploadVaultDocument(testFile("passport.pdf", "application/pdf"), "passport"),
+    ).rejects.toBeInstanceOf(PortalDataError);
+  });
+
+  it("fails closed when the upload API base URL is missing", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      uploadVaultDocument(testFile("passport.pdf", "application/pdf"), "passport"),
+    ).rejects.toThrow(/upload API is not configured/i);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

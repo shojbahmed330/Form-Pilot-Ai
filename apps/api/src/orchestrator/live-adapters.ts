@@ -13,16 +13,16 @@ import {
   validateRequirementSet,
   type DocumentRequestItem,
 } from "@formpilot/shared/requirements";
-import { DocumentExtractionError, DocumentExtractionService } from "../ai/document-extraction.js";
 import type { DocumentRequestRepository } from "../document-requests/service.js";
 import { SupabaseDocumentRequestRepository } from "../document-requests/supabase-repository.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
+import type { JobSignalPublisher } from "../queue/job-signal.js";
 import { OrchestratorStageError, type AutomationAdapters } from "./types.js";
 
 export type LiveOrchestratorAdaptersOptions = {
   supabase: SupabaseServerConfig;
   documentRequestsRepository?: DocumentRequestRepository;
-  extraction?: DocumentExtractionService;
+  signalPublisher?: JobSignalPublisher;
   now?: () => Date;
 };
 
@@ -166,36 +166,6 @@ function inferFieldType(
   return "text";
 }
 
-function mapDocumentExtractionError(error: unknown): OrchestratorStageError {
-  if (error instanceof OrchestratorStageError) return error;
-  if (error instanceof DocumentExtractionError) {
-    switch (error.code) {
-      case "consent_required":
-        return stageError("consent_required", "Customer AI processing consent is required.", false);
-      case "provider_disabled":
-        return stageError("ai_provider_disabled", "AI provider is disabled.", false);
-      case "invalid_input":
-        return stageError("ai_extraction_invalid_input", "AI extraction input was invalid.", false);
-      case "invalid_provider_output":
-      case "unauthorized_source":
-        return stageError(error.code, "AI output failed validation.", false);
-      case "document_unavailable":
-      case "document_too_large":
-      case "unsupported_document_type":
-        return stageError(error.code, "Authorized document could not be processed.", false);
-      case "provider_timeout":
-      case "provider_failed":
-      case "audit_unavailable":
-        return stageError(
-          error.code,
-          "AI provider or audit service is temporarily unavailable.",
-          true,
-        );
-    }
-  }
-  return stageError("ai_fill_failed", "AI preparation failed.", true);
-}
-
 function normalizeHostname(value: string): string[] {
   const host = value.toLowerCase().replace(/\.$/, "");
   if (host.length === 0) return [];
@@ -209,7 +179,6 @@ export function createLiveOrchestratorAdapters(
   const client = new SupabaseRestClient(options.supabase);
   const documentRequests =
     options.documentRequestsRepository ?? new SupabaseDocumentRequestRepository(options.supabase);
-  const extraction = options.extraction;
 
   const loadApplication = async (applicationId: string): Promise<ApplicationRow> => {
     const rows = await client.json<ApplicationRow[]>(
@@ -846,14 +815,6 @@ export function createLiveOrchestratorAdapters(
           return { fields: [], needsInput: [] };
         }
 
-        if (extraction === undefined) {
-          throw stageError(
-            "ai_provider_unavailable",
-            "AI provider/service is not configured.",
-            false,
-          );
-        }
-
         const profileFields = await documentRequests.listProfileFields(input.customerId);
         const sourceValues: AiSourceValue[] = [];
         for (const field of profileFields) {
@@ -909,74 +870,76 @@ export function createLiveOrchestratorAdapters(
           }
         }
 
-        let totalTokens = 0;
-        if (documentVersionIds.length > 0) {
+        // Long-running OCR/extraction/classification/mapping runs in the
+        // dedicated background AI worker. The API only enqueues durable job
+        // state in PostgreSQL and publishes an optional wake-up signal.
+        const idempotencyKey = `ai-fill:${input.jobId}:${input.requirementSetId}:${input.attempt ?? 1}`;
+        let enqueued: unknown;
+        try {
+          enqueued = await client.json<unknown>("/rest/v1/rpc/ai_worker_job_enqueue", {
+            method: "POST",
+            body: JSON.stringify({
+              p_tenant_id: input.tenantId,
+              p_customer_id: input.customerId,
+              p_application_id: input.applicationId,
+              p_automation_job_id: input.jobId,
+              p_job_type: "ai_extract",
+              p_idempotency_key: idempotencyKey,
+              p_input_refs: {
+                documentVersionIds,
+                requirementSetId: input.requirementSetId,
+                targetFields: targetFields.map((field) => ({
+                  fieldKey: field.fieldKey,
+                  label: field.label,
+                  type: field.type,
+                  required: field.required,
+                })),
+                profileSourceValues: sourceValues.map((source) => ({
+                  sourceKey: source.sourceKey,
+                  value: source.value,
+                  sourceKind: source.sourceKind,
+                  ...(source.sourceField === undefined ? {} : { sourceField: source.sourceField }),
+                  ...(source.confidence === undefined ? {} : { confidence: source.confidence }),
+                })),
+              },
+              p_max_attempts: 3,
+            }),
+          });
+        } catch {
+          throw stageError("ai_queue_unavailable", "Background AI queue is unavailable.", true);
+        }
+
+        const aiJobId =
+          typeof enqueued === "object" &&
+          enqueued !== null &&
+          !Array.isArray(enqueued) &&
+          typeof (enqueued as Record<string, unknown>).id === "string" &&
+          isUuid((enqueued as Record<string, unknown>).id as string)
+            ? ((enqueued as Record<string, unknown>).id as string)
+            : undefined;
+        if (aiJobId === undefined) {
+          throw stageError(
+            "ai_queue_invalid",
+            "Background AI queue returned an invalid response.",
+            true,
+          );
+        }
+
+        if (options.signalPublisher !== undefined) {
           try {
-            const extracted = await extraction.extractDocuments({
+            await options.signalPublisher.publish({
+              kind: "ai_job_enqueued",
+              jobId: aiJobId,
               tenantId: input.tenantId,
-              customerId: input.customerId,
-              applicationId: input.applicationId,
-              jobId: input.jobId,
-              workerId: "api-orchestrator",
-              documentVersionIds,
-              requirementSetId: input.requirementSetId,
-              targetFields,
+              jobType: "ai_extract",
+              enqueuedAt: now().toISOString(),
             });
-            totalTokens += extracted.tokenCount ?? 0;
-            for (const [index, field] of extracted.extraction.fields.entries()) {
-              if (field.status !== "ready") continue;
-              sourceValues.push({
-                sourceKey: `document_${index}_${slugKey(field.key, "field")}`,
-                value: field.value,
-                sourceKind: "extracted_field",
-                sourceField: field.key,
-                sourceDocumentVersionId: field.source.documentVersionId,
-                sourceLocator: field.source.locator,
-                confidence: field.confidence,
-              });
-            }
-          } catch (error) {
-            throw mapDocumentExtractionError(error);
+          } catch {
+            // PostgreSQL polling remains authoritative if the wake-up signal fails.
           }
         }
 
-        if (sourceValues.length === 0) {
-          return {
-            fields: [],
-            needsInput: targetFields
-              .filter((field) => field.required)
-              .map((field) => field.fieldKey),
-          };
-        }
-
-        try {
-          const mapped = await extraction.mapApplicationFields({
-            tenantId: input.tenantId,
-            customerId: input.customerId,
-            applicationId: input.applicationId,
-            jobId: input.jobId,
-            workerId: "api-orchestrator",
-            requirementSetId: input.requirementSetId,
-            targetFields,
-            sourceValues,
-            persist: true,
-          });
-          totalTokens += mapped.tokenCount ?? 0;
-          const costCents = totalTokens > 0 ? Math.ceil(totalTokens / 100_000) : undefined;
-          return {
-            fields: mapped.mapping.fields
-              .filter((field) => field.status === "ready")
-              .map((field) => ({
-                fieldKey: field.fieldKey,
-                value: field.value,
-                confidence: field.confidence,
-              })),
-            needsInput: mapped.mapping.needsInput,
-            ...(costCents === undefined ? {} : { costCents }),
-          };
-        } catch (error) {
-          throw mapDocumentExtractionError(error);
-        }
+        return { fields: [], needsInput: [], pending: { jobId: aiJobId } };
       },
     },
 

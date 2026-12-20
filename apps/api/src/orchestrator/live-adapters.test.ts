@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { DocumentRequestRepository } from "../document-requests/service.js";
-import type { DocumentExtractionService } from "../ai/document-extraction.js";
 import type { IntegrationSpec } from "@formpilot/shared/integrations";
 import { createLiveOrchestratorAdapters } from "./live-adapters.js";
 import { OrchestratorStageError } from "./types.js";
@@ -438,68 +437,14 @@ describe("createLiveOrchestratorAdapters", () => {
         ] as never;
       },
     });
+    const enqueuedJobId = "abababab-abab-4bab-8bab-abababababab";
     const calls: Array<Record<string, unknown>> = [];
-    const extraction = {
-      async extractDocuments(input: unknown) {
-        calls.push({ method: "extractDocuments", input });
-        return {
-          extraction: {
-            fields: [
-              {
-                key: "full_name",
-                status: "ready",
-                value: "Synthetic Student",
-                source: { documentVersionId, locator: "image page 1" },
-                confidence: 0.97,
-              },
-            ],
-            needsInput: [],
-          },
-          consentId: approvalId,
-          policyVersionId: approvalId,
-          provider: "openrouter",
-          model: "deepseek/deepseek-v4.1-flash-1214",
-          promptVersion: "v1",
-          documents: [{ documentVersionId, mode: "vision", pageCount: 1 }],
-          tokenCount: 120,
-          durationMs: 100,
-          responseHash: "e".repeat(64),
-        };
-      },
-      async mapApplicationFields(input: unknown) {
-        calls.push({ method: "mapApplicationFields", input });
-        return {
-          mapping: {
-            fields: [
-              {
-                fieldKey: "full_name",
-                status: "ready",
-                value: "Synthetic Student",
-                required: true,
-                confidence: 0.96,
-                source: {
-                  sourceKey: "document_0_full_name",
-                  sourceKind: "extracted_field",
-                  sourceDocumentVersionId: documentVersionId,
-                },
-              },
-            ],
-            needsInput: [],
-          },
-          consentId: approvalId,
-          policyVersionId: approvalId,
-          provider: "openrouter",
-          model: "deepseek/deepseek-v4.1-flash-1214",
-          promptVersion: "v1",
-          tokenCount: 80,
-          durationMs: 50,
-          responseHash: "f".repeat(64),
-          persistedFieldCount: 1,
-        };
-      },
-    } as unknown as DocumentExtractionService;
-
+    const signals: Array<Record<string, unknown>> = [];
     const { fetchImpl } = createFetch((call) => {
+      if (call.url.endsWith("/rest/v1/rpc/ai_worker_job_enqueue")) {
+        calls.push({ method: "enqueueAiJob", input: call.body });
+        return jsonResponse({ id: enqueuedJobId, status: "queued", created: true });
+      }
       if (call.url.includes("/rest/v1/applications?")) {
         return jsonResponse([
           {
@@ -536,7 +481,11 @@ describe("createLiveOrchestratorAdapters", () => {
     const adapters = createLiveOrchestratorAdapters({
       supabase: { url: "https://project.supabase.test", serviceRoleKey: serviceKey, fetchImpl },
       documentRequestsRepository: repository,
-      extraction,
+      signalPublisher: {
+        async publish(signal) {
+          signals.push(signal as unknown as Record<string, unknown>);
+        },
+      },
     });
 
     const result = await adapters.aiFill.prepare({
@@ -545,30 +494,42 @@ describe("createLiveOrchestratorAdapters", () => {
       applicationId,
       jobId,
       requirementSetId,
+      attempt: 1,
     });
 
-    expect(result).toMatchObject({
+    expect(result).toEqual({
+      fields: [],
       needsInput: [],
-      fields: [expect.objectContaining({ fieldKey: "full_name", value: "Synthetic Student" })],
+      pending: { jobId: enqueuedJobId },
     });
     expect(calls[0]).toMatchObject({
-      method: "extractDocuments",
+      method: "enqueueAiJob",
       input: expect.objectContaining({
-        documentVersionIds: [documentVersionId],
-        jobId,
-        workerId: "api-orchestrator",
+        p_tenant_id: tenantId,
+        p_customer_id: customerId,
+        p_application_id: applicationId,
+        p_automation_job_id: jobId,
+        p_job_type: "ai_extract",
+        p_idempotency_key: `ai-fill:${jobId}:${requirementSetId}:1`,
+        p_input_refs: expect.objectContaining({
+          documentVersionIds: [documentVersionId],
+          requirementSetId,
+          targetFields: [
+            expect.objectContaining({ fieldKey: "full_name", type: "name" }),
+            expect.objectContaining({ fieldKey: "email", type: "email" }),
+          ],
+          profileSourceValues: [expect.objectContaining({ sourceKey: "profile_email" })],
+        }),
       }),
     });
-    expect(calls[1]).toMatchObject({
-      method: "mapApplicationFields",
-      input: expect.objectContaining({
-        persist: true,
-        targetFields: [
-          expect.objectContaining({ fieldKey: "full_name", type: "name" }),
-          expect.objectContaining({ fieldKey: "email", type: "email" }),
-        ],
+    expect(signals).toEqual([
+      expect.objectContaining({
+        kind: "ai_job_enqueued",
+        jobId: enqueuedJobId,
+        tenantId,
+        jobType: "ai_extract",
       }),
-    });
+    ]);
   });
 
   it("creates an immutable snapshot and obtains the canonical hash from the database", async () => {

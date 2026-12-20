@@ -5,7 +5,9 @@ import { loadSupabaseSessionResolver } from "./auth/supabase-session-resolver.js
 import { loadApiEnv } from "./config/env.js";
 import { loadDocumentRequestDependencies } from "./document-requests/runtime.js";
 import { loadDocumentAccessDependencies } from "./documents/runtime.js";
+import { loadDocumentUploadService } from "./documents/upload-runtime.js";
 import { loadHandoffDependencies } from "./handoffs/runtime.js";
+import { loadBrowserRelayService } from "./handoffs/relay-service.js";
 import { createLoggerOptions } from "./observability/logger.js";
 import { loadOrchestratorRuntime } from "./orchestrator/runtime.js";
 import { loadWorkerApiDependencies } from "./workers/runtime.js";
@@ -13,10 +15,9 @@ import { loadWorkerApiDependencies } from "./workers/runtime.js";
 const env = loadApiEnv();
 const sessionResolver = loadSupabaseSessionResolver(process.env);
 const documentAccess = loadDocumentAccessDependencies(process.env);
+const documentUpload = loadDocumentUploadService(process.env);
 const aiProvider = loadOpenRouterProvider(process.env);
-const orchestrator = loadOrchestratorRuntime(process.env, {
-  ...(aiProvider === undefined ? {} : { aiProvider }),
-});
+const orchestrator = loadOrchestratorRuntime(process.env);
 const documentRequests = loadDocumentRequestDependencies(process.env, {
   ...(orchestrator === undefined
     ? {}
@@ -27,15 +28,23 @@ const documentRequests = loadDocumentRequestDependencies(process.env, {
       }),
 });
 const handoffs = loadHandoffDependencies(process.env);
+const relay = loadBrowserRelayService(process.env);
 const auditArchives = loadAuditArchiveDependencies(process.env);
 const workerApi = loadWorkerApiDependencies(process.env);
+if (workerApi !== undefined && orchestrator !== undefined) {
+  workerApi.service.setAiCompletionHandler(async ({ tenantId, automationJobId }) => {
+    await orchestrator.resumeAfterBackgroundAi({ tenantId, jobId: automationJobId });
+  });
+}
 const app = buildApp({
   logger: createLoggerOptions(env.logLevel),
   ...(sessionResolver === undefined ? {} : { sessionResolver }),
   ...(documentAccess === undefined ? {} : { documentAccess }),
+  ...(documentUpload === undefined ? {} : { documentUpload }),
   ...(documentRequests === undefined ? {} : { documentRequests }),
   ...(orchestrator === undefined ? {} : { orchestrator }),
   ...(handoffs === undefined ? {} : { handoffs }),
+  ...(relay === undefined ? {} : { relay }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),
   ...(workerApi === undefined ? {} : { workerApi }),

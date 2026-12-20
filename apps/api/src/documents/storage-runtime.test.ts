@@ -7,7 +7,13 @@ const accountKey = btoa("0123456789abcdef0123456789abcdef");
 
 describe("document storage provider runtime", () => {
   it("defaults to Supabase Storage and selects Azure Blob when configured", () => {
-    expect(loadDocumentStorageRuntime({})).toEqual({ provider: "supabase" });
+    const supabase = loadDocumentStorageRuntime({
+      SUPABASE_URL: "https://project.supabase.test",
+      SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+    });
+    expect(supabase.provider).toBe("supabase");
+    expect(typeof supabase.storage.upload).toBe("function");
+    expect(typeof supabase.storage.download).toBe("function");
 
     const azure = loadDocumentStorageRuntime({
       DOCUMENT_STORAGE_PROVIDER: "azure",
@@ -15,6 +21,7 @@ describe("document storage provider runtime", () => {
       AZURE_STORAGE_ACCOUNT_KEY: accountKey,
     });
     expect(azure.provider).toBe("azure");
+    expect(typeof azure.storage.upload).toBe("function");
 
     expect(() => loadDocumentStorageRuntime({ DOCUMENT_STORAGE_PROVIDER: "azure" })).toThrow(
       /AZURE_STORAGE_ACCOUNT_NAME/,

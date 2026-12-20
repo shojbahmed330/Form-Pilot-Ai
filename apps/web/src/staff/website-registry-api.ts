@@ -70,6 +70,36 @@ export type StaffWebsiteRegistrySnapshot = {
   requests: StaffWebsiteRegistryRequest[];
 };
 
+export type PlatformSuperAdminContext = {
+  isSuperAdmin: boolean;
+  authUserId: string | null;
+  displayName: string | null;
+};
+
+export type BusinessWebsiteApproval = {
+  id: string;
+  organizationId: string;
+  websiteEntryId: string;
+  status: string;
+  approvedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedReason: string | null;
+  notes: string | null;
+};
+
+export type OrganizationMemberPermissionRecord = {
+  id: string;
+  memberId: string;
+  permission: string;
+  status: string;
+  grantedAt: string;
+  revokedAt: string | null;
+};
+
+export const WEBSITE_PERMISSION_KEYS = ["website.request", "website.business_approve"] as const;
+export type WebsitePermissionKey = (typeof WEBSITE_PERMISSION_KEYS)[number];
+
 export type UpsertWebsiteRegistryEntryInput = {
   entryId?: string;
   canonicalDomain: string;
@@ -99,8 +129,20 @@ function requireClient(): SupabaseClient {
 
 function registryError(message: string, fallback: string): string {
   const normalized = message.toLowerCase();
+  if (normalized.includes("website_registry_super_admin_required")) {
+    return "Only the platform Super Admin can manage the Global Website Registry.";
+  }
+  if (normalized.includes("website_registry_not_globally_eligible")) {
+    return "This website is not globally approved yet. Platform Super Admin review is required first.";
+  }
+  if (normalized.includes("website_business_permission_required")) {
+    return "Your Business role or delegated permission does not allow this website action.";
+  }
+  if (normalized.includes("website_business_owner_required")) {
+    return "Only the Business Owner can grant or revoke staff permissions.";
+  }
   if (normalized.includes("website_registry_admin_required")) {
-    return "Only an Owner or Admin can manage the Global Website Registry.";
+    return "Only the platform Super Admin can manage the Global Website Registry.";
   }
   if (normalized.includes("website_registry_domain_invalid")) {
     return "Enter a valid lowercase domain, for example example.gov.bd.";
@@ -124,6 +166,141 @@ function registryError(message: string, fallback: string): string {
     return "The website registry request was rejected. Check the values and try again.";
   }
   return fallback;
+}
+
+export async function loadPlatformSuperAdminContext(): Promise<PlatformSuperAdminContext> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("platform_current_super_admin");
+  if (error !== null || data === null) {
+    throw new StaffDataError("We could not verify platform governance access.");
+  }
+  const record = data as Record<string, unknown>;
+  return {
+    isSuperAdmin: record.is_super_admin === true,
+    authUserId: typeof record.auth_user_id === "string" ? record.auth_user_id : null,
+    displayName: typeof record.display_name === "string" ? record.display_name : null,
+  };
+}
+
+export async function loadBusinessWebsiteAccess(organizationId: string): Promise<{
+  approvals: BusinessWebsiteApproval[];
+  permissions: OrganizationMemberPermissionRecord[];
+}> {
+  const client = requireClient();
+  const [approvalsResult, permissionsResult] = await Promise.all([
+    client
+      .from("business_website_approvals")
+      .select(
+        "id,organization_id,website_entry_id,status,approved_at,expires_at,revoked_at,revoked_reason,notes",
+      )
+      .eq("organization_id", organizationId),
+    client
+      .from("organization_member_permissions")
+      .select("id,member_id,permission,status,granted_at,revoked_at")
+      .eq("organization_id", organizationId),
+  ]);
+  if (
+    approvalsResult.error !== null ||
+    approvalsResult.data === null ||
+    permissionsResult.error !== null ||
+    permissionsResult.data === null
+  ) {
+    throw new StaffDataError("We could not load Business website approvals.");
+  }
+  return {
+    approvals: approvalsResult.data.map((row) => ({
+      id: row.id,
+      organizationId: row.organization_id,
+      websiteEntryId: row.website_entry_id,
+      status: row.status,
+      approvedAt: row.approved_at ?? null,
+      expiresAt: row.expires_at ?? null,
+      revokedAt: row.revoked_at ?? null,
+      revokedReason: row.revoked_reason ?? null,
+      notes: row.notes ?? null,
+    })),
+    permissions: permissionsResult.data.map((row) => ({
+      id: row.id,
+      memberId: row.member_id,
+      permission: row.permission,
+      status: row.status,
+      grantedAt: row.granted_at,
+      revokedAt: row.revoked_at ?? null,
+    })),
+  };
+}
+
+export async function approveBusinessWebsite(
+  websiteEntryId: string,
+  notes?: string,
+  expiresAt?: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_business_website_approve", {
+    p_website_entry_id: websiteEntryId,
+    p_notes: notes?.trim() || null,
+    p_expires_at: expiresAt ?? null,
+  });
+  if (error !== null) {
+    throw new StaffDataError(
+      registryError(
+        error.message,
+        "We could not approve this website for your Business. Global Super Admin approval is still required.",
+      ),
+    );
+  }
+}
+
+export async function revokeBusinessWebsite(websiteEntryId: string, reason: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_business_website_revoke", {
+    p_website_entry_id: websiteEntryId,
+    p_reason: reason.trim(),
+  });
+  if (error !== null) {
+    throw new StaffDataError(
+      registryError(error.message, "We could not revoke Business approval."),
+    );
+  }
+}
+
+export async function grantOrganizationWebsitePermission(
+  memberId: string,
+  permission: WebsitePermissionKey,
+  reason?: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_organization_permission_grant", {
+    p_member_id: memberId,
+    p_permission: permission,
+    p_reason: reason?.trim() || null,
+  });
+  if (error !== null) {
+    throw new StaffDataError(
+      registryError(
+        error.message,
+        "We could not delegate this permission. Only the Business Owner can delegate.",
+      ),
+    );
+  }
+}
+
+export async function revokeOrganizationWebsitePermission(
+  memberId: string,
+  permission: WebsitePermissionKey,
+  reason?: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_organization_permission_revoke", {
+    p_member_id: memberId,
+    p_permission: permission,
+    p_reason: reason?.trim() || null,
+  });
+  if (error !== null) {
+    throw new StaffDataError(
+      registryError(error.message, "We could not revoke this delegated permission."),
+    );
+  }
 }
 
 export async function loadStaffWebsiteRegistry(): Promise<StaffWebsiteRegistrySnapshot> {
@@ -272,11 +449,13 @@ export async function upsertStaffWebsiteRegistryEntry(
 export async function setStaffWebsiteRegistryEntryStatus(
   entryId: string,
   status: "draft" | "in_review" | "approved" | "suspended" | "removed",
+  reason: string,
 ): Promise<void> {
   const client = requireClient();
-  const { error } = await client.rpc("staff_website_registry_set_entry_status", {
+  const { error } = await client.rpc("staff_website_registry_set_entry_status_reasoned", {
     p_entry_id: entryId,
     p_status: status,
+    p_reason: reason.trim(),
   });
   if (error !== null) {
     throw new StaffDataError(
@@ -306,11 +485,13 @@ export async function upsertStaffWebsiteRegistryHostname(
 export async function setStaffWebsiteRegistryHostnameStatus(
   hostnameId: string,
   status: "pending" | "approved" | "suspended" | "removed",
+  reason: string,
 ): Promise<void> {
   const client = requireClient();
-  const { error } = await client.rpc("staff_website_registry_set_hostname_status", {
+  const { error } = await client.rpc("staff_website_registry_set_hostname_status_reasoned", {
     p_hostname_id: hostnameId,
     p_status: status,
+    p_reason: reason.trim(),
   });
   if (error !== null) {
     throw new StaffDataError(

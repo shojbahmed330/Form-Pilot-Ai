@@ -1106,16 +1106,12 @@ export function loadDocumentExtractionService(
     },
     provider,
     ...(options.now === undefined ? {} : { now: options.now }),
-    ...(storage.provider === "azure"
-      ? {
-          loadObject: async (input) => {
-            const object = await storage.client.download({
-              container: input.bucket,
-              path: input.path,
-            });
-            return Buffer.from(object.bytes);
-          },
-        }
-      : {}),
+    loadObject: async (input) => {
+      const object = await storage.storage.download({
+        bucket: input.bucket,
+        path: input.path,
+      });
+      return Buffer.from(object.bytes);
+    },
   });
 }

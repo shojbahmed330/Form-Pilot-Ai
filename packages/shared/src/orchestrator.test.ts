@@ -80,6 +80,10 @@ describe("automation job state machine", () => {
 
   it("supports pause/resume, retry, and human-handoff transitions", () => {
     expect(canTransitionAutomationJob("filling", "paused")).toBe(true);
+    expect(canTransitionAutomationJob("filling", "ai_processing")).toBe(true);
+    expect(canTransitionAutomationJob("ai_processing", "ready_for_submission")).toBe(true);
+    expect(canTransitionAutomationJob("ai_processing", "awaiting_clarification")).toBe(true);
+    expect(canTransitionAutomationJob("paused", "ai_processing")).toBe(true);
     expect(canTransitionAutomationJob("paused", "filling")).toBe(true);
     expect(canTransitionAutomationJob("filling", "awaiting_human_handoff")).toBe(true);
     expect(canTransitionAutomationJob("awaiting_human_handoff", "filling")).toBe(true);

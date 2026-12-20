@@ -405,6 +405,19 @@ export class AutomationOrchestratorService {
     return this.runAdvance(approved);
   }
 
+  /**
+   * Continues a background AI-processing job after the dedicated worker has
+   * completed extraction/mapping and advanced the job to a resumable status.
+   */
+  async resumeAfterBackgroundAi(input: { tenantId: string; jobId: string }): Promise<void> {
+    const job = await this.repository.findJob(input.tenantId, input.jobId);
+    if (job === undefined) return;
+    if (job.status !== "ready_for_submission" && job.status !== "awaiting_clarification") {
+      return;
+    }
+    await this.runAdvance(job);
+  }
+
   async enqueueApplicationResume(input: {
     tenantId: string;
     customerId: string;
@@ -991,11 +1004,22 @@ export class AutomationOrchestratorService {
               applicationId: job.applicationId,
               jobId: job.id,
               requirementSetId,
+              attempt: job.attempt + 1,
             }),
           );
 
           if (!fillResult.ok) {
             return fillResult.job;
+          }
+
+          if (fillResult.value.pending !== undefined) {
+            job = await this.transitionJob(fillResult.job, "ai_processing", {
+              event: {
+                event: "ai_processing_queued",
+                metadata: { ai_job_id: fillResult.value.pending.jobId },
+              },
+            });
+            return job;
           }
 
           const fillCost = await this.applyCost(fillResult.job, fillResult.value.costCents);

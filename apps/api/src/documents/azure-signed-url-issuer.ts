@@ -1,11 +1,15 @@
-import { AzureBlobClient } from "@formpilot/shared/azure-blob";
 import type { SignedUrlIssuer } from "./access.js";
+import type { DocumentStorageAdapter } from "./storage-runtime.js";
 
-export class AzureBlobSignedUrlIssuer implements SignedUrlIssuer {
-  private readonly client: AzureBlobClient;
+/**
+ * Provider-independent signed read URL issuer backed by the selected document
+ * storage adapter (Supabase Storage or Azure Blob private service SAS).
+ */
+export class StorageSignedUrlIssuer implements SignedUrlIssuer {
+  private readonly storage: DocumentStorageAdapter;
 
-  constructor(options: { client: AzureBlobClient }) {
-    this.client = options.client;
+  constructor(options: { storage: DocumentStorageAdapter }) {
+    this.storage = options.storage;
   }
 
   async createSignedUrl(input: {
@@ -16,10 +20,12 @@ export class AzureBlobSignedUrlIssuer implements SignedUrlIssuer {
     if (!Number.isInteger(input.expiresInSeconds) || input.expiresInSeconds < 1) {
       throw new Error("Signed URL lifetime must be a positive integer.");
     }
-    return this.client.createReadSignedUrl({
-      container: input.bucket,
+    return this.storage.createReadSignedUrl({
+      bucket: input.bucket,
       path: input.objectPath,
       expiresInSeconds: input.expiresInSeconds,
     });
   }
 }
+
+export { StorageSignedUrlIssuer as AzureBlobSignedUrlIssuer };

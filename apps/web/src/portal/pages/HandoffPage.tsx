@@ -4,6 +4,7 @@ import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
+import { RelayViewer } from "../components/RelayViewer";
 import { PortalDataError } from "../api";
 import {
   completeRemoteHandoff,
@@ -194,6 +195,14 @@ export function HandoffPage({ handoffId }: { handoffId: string }) {
             privately on the site first, then confirm here. Never share passwords or one-time codes
             in chat; FormPilot does not store them.
           </div>
+        ) : null}
+
+        {isActive ? (
+          <RelayViewer
+            handoffId={handoffId}
+            active={isActive}
+            mode={handoff.mode === "remote_handoff" ? "remote_handoff" : "assisted_kiosk"}
+          />
         ) : null}
 
         <div className="mt-4 flex flex-wrap gap-2">

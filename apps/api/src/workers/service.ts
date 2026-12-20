@@ -11,6 +11,8 @@ import { encodeStoragePath } from "../documents/supabase-rest.js";
 import type { JobTokenIssuer } from "./job-token-issuer.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
 import { ApiError } from "../http/errors.js";
+import { BrowserRelayService } from "../handoffs/relay-service.js";
+import { AiWorkerService, type AiCompletionHandler } from "./ai-service.js";
 
 export type WorkerApiServiceOptions = {
   supabase: SupabaseServerConfig;
@@ -209,6 +211,8 @@ export class WorkerApiService {
     bucket: string;
     path: string;
   }) => Promise<{ bytes: Uint8Array; contentType?: string }>;
+  readonly ai: AiWorkerService;
+  readonly relay: BrowserRelayService;
 
   constructor(options: WorkerApiServiceOptions) {
     this.client = new SupabaseRestClient(options.supabase);
@@ -217,14 +221,27 @@ export class WorkerApiService {
     if (options.loadObject !== undefined) {
       this.loadObjectImpl = options.loadObject;
     }
+    this.ai = new AiWorkerService({
+      supabase: options.supabase,
+      issuer: options.issuer,
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.loadObject === undefined ? {} : { loadObject: options.loadObject }),
+    });
+    this.relay = new BrowserRelayService({
+      supabase: options.supabase,
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
+  }
+
+  setAiCompletionHandler(handler: AiCompletionHandler | undefined): void {
+    this.ai.setCompletionHandler(handler);
   }
 
   async claim(worker: WorkerIdentity): Promise<{ claim: JobClaim; jobToken: string } | null> {
+    if (worker.pool === "ai") {
+      return this.ai.claim(worker);
+    }
     if (worker.pool !== "browser") {
-      // AI extraction/mapping currently runs through the trusted API
-      // orchestrator with server-side provider credentials. There is no
-      // API-mediated AI worker queue yet; return no claim rather than falling
-      // back to direct database access.
       return null;
     }
 

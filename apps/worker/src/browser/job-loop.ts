@@ -30,7 +30,10 @@ export type BrowserJobTokenVerifier = {
 export type BrowserSubmissionProcessor = {
   processSubmission(
     context: AuthenticatedJobContext,
-    options?: { handoffMode?: "assisted_kiosk" | "remote_handoff" },
+    options?: {
+      handoffMode?: "assisted_kiosk" | "remote_handoff";
+      jobToken?: string;
+    },
   ): Promise<BrowserSubmissionOutcome>;
 };
 
@@ -205,8 +208,9 @@ export class BrowserWorkerLoop {
       const lease = toLease(claimed.claim, this.deps.config.worker);
 
       try {
-        const context = await this.loadAndVerify(claimed);
-        const outcome = await this.processWithTimeout(context);
+        const verified = await this.loadAndVerify(claimed);
+        const context = verified.context;
+        const outcome = await this.processWithTimeout(context, verified.jobToken);
         const recorded = await this.updateQueue(() => this.deps.queue.complete(lease));
 
         if (recorded) {
@@ -243,7 +247,9 @@ export class BrowserWorkerLoop {
     return summary;
   }
 
-  private async loadAndVerify(claimed: BrowserClaimedJob): Promise<AuthenticatedJobContext> {
+  private async loadAndVerify(
+    claimed: BrowserClaimedJob,
+  ): Promise<{ context: AuthenticatedJobContext; jobToken: string }> {
     const { claim, jobToken } = claimed;
     const worker = this.deps.config.worker;
 
@@ -282,11 +288,12 @@ export class BrowserWorkerLoop {
     }
 
     assertTokenClaimsMatchContext(tokenClaims, context);
-    return context;
+    return { context, jobToken };
   }
 
   private async processWithTimeout(
     context: AuthenticatedJobContext,
+    jobToken: string,
   ): Promise<BrowserSubmissionOutcome> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -301,7 +308,10 @@ export class BrowserWorkerLoop {
     });
 
     try {
-      return await Promise.race([this.deps.processor.processSubmission(context), timeoutPromise]);
+      return await Promise.race([
+        this.deps.processor.processSubmission(context, { jobToken }),
+        timeoutPromise,
+      ]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }

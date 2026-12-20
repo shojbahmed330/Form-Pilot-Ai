@@ -264,6 +264,43 @@ describe("AutomationOrchestratorService end-to-end mock flow", () => {
     expect(await repository.listJobs(tenantId)).toHaveLength(1);
   });
 
+  it("parks filling in ai_processing for the background worker and resumes after completion", async () => {
+    const { service, repository, fixture } = setup({
+      requiresApproval: false,
+      hasMissingDocuments: false,
+    });
+    const originalPrepare = fixture.adapters.aiFill.prepare.bind(fixture.adapters.aiFill);
+    fixture.adapters.aiFill.prepare = async (input) => {
+      fixture.calls.aiFill.push(input);
+      return { fields: [], needsInput: [], pending: { jobId: "ai-job-1" } };
+    };
+    const created = await createFullJob(service, "idem-ai-bg-0001");
+
+    const waiting = await service.advanceJob(principal, created.job.id);
+
+    expect(waiting.status).toBe("ai_processing");
+    expect(fixture.calls.aiFill).toHaveLength(1);
+    expect(fixture.calls.aiFill[0]).toMatchObject({ jobId: created.job.id });
+    expect(fixture.calls.snapshot).toHaveLength(0);
+    const timeline = await service.getJob(principal, created.job.id);
+    expect(timeline.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event: "ai_processing_queued",
+          metadata: { ai_job_id: "ai-job-1" },
+        }),
+      ]),
+    );
+
+    fixture.adapters.aiFill.prepare = originalPrepare;
+    await repository.saveJob({ ...waiting, status: "ready_for_submission" });
+    await service.resumeAfterBackgroundAi({ tenantId, jobId: created.job.id });
+
+    const resumed = (await service.getJob(principal, created.job.id)).job;
+    expect(resumed.status).toBe("submitted");
+    expect(fixture.calls.snapshot).toHaveLength(1);
+  });
+
   it("leaves a live queued submission in submitting and records the queued attempt", async () => {
     const { service, fixture } = setup({
       requiresApproval: false,

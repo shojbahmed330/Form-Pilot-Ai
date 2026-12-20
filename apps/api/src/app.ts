@@ -12,8 +12,11 @@ import {
 import { ApiError, toErrorResponse } from "./http/errors.js";
 import { registerDocumentRequestRoutes } from "./document-requests/routes.js";
 import type { DocumentRequestService } from "./document-requests/service.js";
+import { registerRelayRoutes } from "./handoffs/relay-routes.js";
+import type { BrowserRelayService } from "./handoffs/relay-service.js";
 import { registerHandoffRoutes } from "./handoffs/routes.js";
 import type { HandoffService } from "./handoffs/service.js";
+import type { DocumentUploadService } from "./documents/upload-service.js";
 import { registerAutomationRoutes } from "./orchestrator/routes.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import { registerWorkerApiRoutes, type WorkerRouteDeps } from "./workers/routes.js";
@@ -36,9 +39,11 @@ export type AppDependencies = {
   logger?: NonNullable<FastifyServerOptions["logger"]>;
   now?: () => Date;
   documentAccess?: DocumentAccessDependencies;
+  documentUpload?: DocumentUploadService;
   documentRequests?: DocumentRequestService;
   orchestrator?: AutomationOrchestratorService;
   handoffs?: HandoffService;
+  relay?: BrowserRelayService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
   workerApi?: WorkerRouteDeps;
@@ -57,6 +62,40 @@ export function buildApp(deps: AppDependencies = {}) {
     sessionResolver: deps.sessionResolver ?? noSessionResolver,
   });
 
+  app.addContentTypeParser(
+    ["application/pdf", "image/jpeg", "image/png"],
+    { parseAs: "buffer" },
+    (request, body, done) => {
+      void request;
+      done(null, body);
+    },
+  );
+
+  if (deps.documentUpload !== undefined) {
+    app.post("/v1/documents/upload", { bodyLimit: 52_428_800 }, async (request, reply) => {
+      const header = (name: string): string | undefined => {
+        const value = request.headers[name];
+        if (typeof value === "string") return value;
+        if (Array.isArray(value) && value.length === 1) return value[0];
+        return undefined;
+      };
+      const principal = await app.services.sessionResolver({
+        headers: { authorization: request.headers.authorization },
+      });
+      const result = await deps.documentUpload!.upload({
+        principal,
+        category: header("x-document-category"),
+        scope: header("x-document-scope"),
+        reusable: header("x-document-reusable"),
+        mimeType: header("content-type"),
+        bytes: request.body,
+        existingDocumentId: header("x-document-id"),
+        applicationId: header("x-application-id"),
+      });
+      reply.status(201).send(result);
+    });
+  }
+
   if (deps.documentRequests !== undefined) {
     registerDocumentRequestRoutes(app, {
       service: deps.documentRequests,
@@ -74,6 +113,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.handoffs !== undefined) {
     registerHandoffRoutes(app, {
       service: deps.handoffs,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.relay !== undefined) {
+    registerRelayRoutes(app, {
+      service: deps.relay,
       sessionResolver: app.services.sessionResolver,
     });
   }
@@ -119,6 +165,22 @@ export function buildApp(deps: AppDependencies = {}) {
     if (error.validation !== undefined) {
       const validationError = new ApiError("validation_error", "Request validation failed.");
       reply.status(validationError.status).send(validationError.toBody(request.id));
+      return;
+    }
+
+    if (error.statusCode === 413 || error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+      const tooLarge = new ApiError("validation_error", "Upload exceeds size limit.", {
+        status: 413,
+      });
+      reply.status(tooLarge.status).send(tooLarge.toBody(request.id));
+      return;
+    }
+
+    if (error.statusCode === 415 || error.code === "FST_ERR_CTP_INVALID_MEDIA_TYPE") {
+      const unsupported = new ApiError("validation_error", "Unsupported media type.", {
+        status: 415,
+      });
+      reply.status(unsupported.status).send(unsupported.toBody(request.id));
       return;
     }
 

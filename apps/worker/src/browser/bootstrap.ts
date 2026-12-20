@@ -24,6 +24,7 @@ import {
   BrowserWorkerError,
   createDisabledBrowserSiteDriver,
   type BrowserJobBundlePort,
+  type BrowserRelayAttachmentPort,
   type BrowserSiteDriver,
   type HumanHandoffPort,
   type SubmissionAuthorizationPort,
@@ -64,6 +65,7 @@ export type BrowserWorkerRuntimeOptions = {
   bundlePort?: BrowserJobBundlePort;
   authorizationPort?: SubmissionAuthorizationPort;
   handoffPort?: HumanHandoffPort;
+  relayPort?: BrowserRelayAttachmentPort;
   submissionService?: BrowserSubmissionProcessor;
   health?: WorkerHealthServer;
   logger?: SafeLogger;
@@ -184,6 +186,7 @@ export function createBrowserWorkerRuntime(
       bundlePort: options.bundlePort ?? unavailableBundlePort(),
       authorizationPort: options.authorizationPort ?? unavailableAuthorizationPort(),
       handoffPort: options.handoffPort ?? unavailableHandoffPort(),
+      ...(options.relayPort === undefined ? {} : { relayPort: options.relayPort }),
       now,
     });
   const queue = options.queue ?? unavailableQueue();

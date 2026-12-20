@@ -5,6 +5,104 @@ import { PortalDataError } from "./api";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const REMOTE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
+export type CustomerRelayTicket = {
+  handoffId: string;
+  sessionId: string;
+  ticket: string;
+  wsUrl: string;
+  expiresAt: string;
+  sessionExpiresAt: string;
+  mode: "assisted_kiosk" | "remote_handoff";
+};
+
+function readApiBaseUrl(): string {
+  const raw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (raw.length === 0) {
+    throw new PortalDataError("Browser relay API is not configured for this environment.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new PortalDataError("Browser relay API URL is invalid.");
+  }
+  if (
+    parsed.protocol !== "https:" &&
+    !(parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname))
+  ) {
+    throw new PortalDataError("Browser relay API must use HTTPS.");
+  }
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+export async function requestRelayTicket(handoffId: string): Promise<CustomerRelayTicket> {
+  if (!isValidHandoffId(handoffId)) {
+    throw new PortalDataError("This handoff link is not valid.");
+  }
+  const apiBaseUrl = readApiBaseUrl();
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new PortalDataError("Please sign in with your customer account to continue.");
+  }
+  let response: Response;
+  try {
+    response = await fetch(
+      `${apiBaseUrl}/v1/handoffs/${encodeURIComponent(handoffId)}/relay-ticket`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+          Accept: "application/json",
+        },
+      },
+    );
+  } catch {
+    throw new PortalDataError("We could not reach the browser relay service. Please try again.");
+  }
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new PortalDataError("Your customer account is not authorized for this relay session.");
+    }
+    if (response.status === 409) {
+      throw new PortalDataError("The browser relay session is not active or has expired.");
+    }
+    throw new PortalDataError("We could not start the browser relay session. Please try again.");
+  }
+  if (body === null || typeof body !== "object") {
+    throw new PortalDataError("The browser relay response was invalid.");
+  }
+  const record = body as Record<string, unknown>;
+  if (
+    typeof record.handoffId !== "string" ||
+    typeof record.sessionId !== "string" ||
+    !UUID_PATTERN.test(record.sessionId) ||
+    typeof record.ticket !== "string" ||
+    !REMOTE_TOKEN_PATTERN.test(record.ticket) ||
+    typeof record.wsUrl !== "string" ||
+    typeof record.expiresAt !== "string" ||
+    typeof record.sessionExpiresAt !== "string" ||
+    (record.mode !== "assisted_kiosk" && record.mode !== "remote_handoff")
+  ) {
+    throw new PortalDataError("The browser relay response was invalid.");
+  }
+  return {
+    handoffId: record.handoffId,
+    sessionId: record.sessionId,
+    ticket: record.ticket,
+    wsUrl: record.wsUrl,
+    expiresAt: record.expiresAt,
+    sessionExpiresAt: record.sessionExpiresAt,
+    mode: record.mode,
+  };
+}
+
 export type CustomerHandoffView = {
   handoffId: string;
   handoffType: string;

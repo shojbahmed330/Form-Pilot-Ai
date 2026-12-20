@@ -12,6 +12,7 @@ import {
   type SubmissionEvidence,
 } from "@formpilot/shared/browser-automation";
 import type { IntegrationBlockerType, IntegrationSpec } from "@formpilot/shared/integrations";
+import { createPlaywrightRelaySource } from "./playwright-relay-source.js";
 import {
   BrowserWorkerError,
   type BrowserDocumentUpload,
@@ -738,6 +739,10 @@ export function createPlaywrightBrowserSiteDriver(
 
           await context?.close().catch(() => undefined);
           await browser.close().catch(() => undefined);
+        },
+
+        getRelaySource() {
+          return closed ? undefined : createPlaywrightRelaySource(page);
         },
       };
 

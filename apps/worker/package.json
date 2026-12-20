@@ -22,11 +22,15 @@
   },
   "dependencies": {
     "jose": "6.3.1",
-    "playwright": "^1.66.1"
+    "pdf-to-img": "^7.0.2",
+    "pdfjs-dist": "6.4.299",
+    "playwright": "^1.66.1",
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@formpilot/shared": "workspace:*",
     "@types/node": "26.6.12",
+    "@types/ws": "8.18.1",
     "typescript": "5.8.3",
     "vitest": "4.1.12"
   },

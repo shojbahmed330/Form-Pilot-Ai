@@ -2469,7 +2469,18 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {page === "website-registry" ? <WebsiteRegistryPanel role={workspace.role} /> : null}
+        {page === "website-registry" ? (
+          <WebsiteRegistryPanel
+            role={workspace.role}
+            organizationId={workspace.organization.id}
+            members={workspace.members.map((member) => ({
+              id: member.id,
+              displayName: member.displayName,
+              role: member.role,
+              status: member.status,
+            }))}
+          />
+        ) : null}
 
         {page === "not-found" ? (
           <PortalCard>

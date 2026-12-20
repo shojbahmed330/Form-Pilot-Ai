@@ -374,4 +374,230 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
     );
     reply.send({ ok: true, authorizationVersion: result.authorizationVersion });
   });
+
+  // API-mediated background AI worker endpoints (Decision #8).
+  app.post("/internal/v1/workers/ai/claim", async (request, reply) => {
+    guard(request);
+    const worker = parseWorker(readBody(request));
+    if (worker.pool !== "ai") {
+      throw new ApiError("validation_error", "AI worker claim requires the ai pool.");
+    }
+    const claimed = await deps.service.ai.claim(worker);
+    reply.send({ job: validateClaim(claimed) });
+  });
+
+  app.post("/internal/v1/workers/ai/context", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    if (
+      typeof body.jobId !== "string" ||
+      typeof body.tenantId !== "string" ||
+      typeof body.workerId !== "string" ||
+      typeof body.instanceId !== "string" ||
+      typeof body.leaseId !== "string"
+    ) {
+      throw new ApiError("validation_error", "AI worker context request is invalid.");
+    }
+    const context = await deps.service.ai.loadContext({
+      jobId: body.jobId,
+      tenantId: body.tenantId,
+      workerId: body.workerId,
+      instanceId: body.instanceId,
+      leaseId: body.leaseId,
+    });
+    reply.send({ context });
+  });
+
+  app.post("/internal/v1/workers/ai/heartbeat", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const lease = await deps.service.ai.heartbeat(parseLeaseInput(body.lease));
+    reply.send({ lease });
+  });
+
+  app.post("/internal/v1/workers/ai/complete", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    await deps.service.ai.complete(parseLeaseInput(body.lease));
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/ai/fail", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const reason = typeof body.reason === "string" ? body.reason : "ai_job_failed";
+    await deps.service.ai.fail(parseLeaseInput(body.lease), reason);
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/ai/retry", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const retryAfterMs =
+      typeof body.retryAfterMs === "number" && Number.isFinite(body.retryAfterMs)
+        ? body.retryAfterMs
+        : 1000;
+    await deps.service.ai.retry(
+      parseLeaseInput(body.lease),
+      typeof body.reason === "string" ? body.reason : "ai_job_failed",
+      retryAfterMs,
+    );
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/ai/cancel", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    await deps.service.ai.cancel(parseLeaseInput(body.lease));
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/ai/inputs", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    const inputs = await deps.service.ai.loadInputs(claims);
+    reply.send({ inputs });
+  });
+
+  app.post("/internal/v1/workers/ai/consent", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    const decision = await deps.service.ai.checkConsent(claims, {
+      tenantId: body.tenantId,
+      customerId: body.customerId,
+      purpose: body.purpose,
+      ...(body.policyVersionId === undefined ? {} : { policyVersionId: body.policyVersionId }),
+    });
+    reply.send({ decision });
+  });
+
+  app.get("/internal/v1/workers/ai/documents/:documentVersionId", async (request, reply) => {
+    guard(request);
+    const params = request.params as { documentVersionId?: unknown };
+    if (typeof params.documentVersionId !== "string") {
+      throw new ApiError("validation_error", "Document version ID is invalid.");
+    }
+    const claims = requireJobToken(request, deps.issuer);
+    const document = await deps.service.ai.loadDocument(claims, params.documentVersionId);
+    reply
+      .header("content-type", document.mimeType)
+      .header("cache-control", "no-store")
+      .header("x-content-type-options", "nosniff")
+      .send(document.bytes);
+  });
+
+  app.post("/internal/v1/workers/ai/audit", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    const record = body.record ?? body;
+    await deps.service.ai.recordAudit(claims, record);
+    reply.send({ ok: true });
+  });
+
+  app.post("/internal/v1/workers/ai/revocation/check", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    if (
+      typeof body.jobId !== "string" ||
+      typeof body.authorizationVersion !== "number" ||
+      typeof body.expectedAuthorizationVersion !== "number" ||
+      typeof body.attempt !== "number" ||
+      typeof body.expiresAt !== "number"
+    ) {
+      throw new ApiError("validation_error", "AI revocation check request is invalid.");
+    }
+    const status = await deps.service.ai.checkRevocation({
+      jobId: body.jobId,
+      authorizationVersion: body.authorizationVersion,
+      expectedAuthorizationVersion: body.expectedAuthorizationVersion,
+      attempt: body.attempt,
+      expiresAt: body.expiresAt,
+    });
+    reply.send({ status });
+  });
+
+  app.post("/internal/v1/workers/ai/result", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    const leaseId = requireStringField(body, "leaseId");
+    await deps.service.ai.recordResult(claims, leaseId, body.result);
+    reply.send({ ok: true });
+  });
+
+  // Browser relay session control (self-hosted CDP Screencast + WSS gateway).
+  app.post("/internal/v1/workers/relay/sessions", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const claims = requireJobToken(
+      request,
+      deps.issuer,
+      typeof body.jobId === "string" ? body.jobId : undefined,
+    );
+    const session = await deps.service.relay.createSessionForWorker({
+      claims,
+      handoffId: body.handoffId,
+      ...(body.ttlSeconds === undefined ? {} : { ttlSeconds: body.ttlSeconds }),
+    });
+    reply.status(201).send({ session });
+  });
+
+  app.post("/internal/v1/workers/relay/tickets/verify", async (request, reply) => {
+    guard(request);
+    const body = readBody(request);
+    const session = await deps.service.relay.verifyTicketForGateway({
+      ticket: body.ticket,
+      sessionId: body.sessionId,
+    });
+    reply.send({ session });
+  });
+
+  app.post("/internal/v1/workers/relay/sessions/:sessionId/revoke", async (request, reply) => {
+    guard(request);
+    const params = request.params as { sessionId?: unknown };
+    const body = readBody(request);
+    if (typeof params.sessionId !== "string") {
+      throw new ApiError("validation_error", "Relay session ID is invalid.");
+    }
+    const session = await deps.service.relay.revokeSession(
+      params.sessionId,
+      typeof body.reason === "string" ? body.reason : "revoked",
+    );
+    reply.send({ session });
+  });
+
+  app.post("/internal/v1/workers/relay/expire", async (request, reply) => {
+    guard(request);
+    const expired = await deps.service.relay.expireDue();
+    reply.send({ expired });
+  });
+
+  app.get("/internal/v1/workers/relay/sessions/:sessionId/status", async (request, reply) => {
+    guard(request);
+    const params = request.params as { sessionId?: unknown };
+    if (typeof params.sessionId !== "string") {
+      throw new ApiError("validation_error", "Relay session ID is invalid.");
+    }
+    const status = await deps.service.relay.getSessionStatus(params.sessionId);
+    reply.send({ status });
+  });
 }

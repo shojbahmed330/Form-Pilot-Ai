@@ -1,8 +1,7 @@
 import type { DocumentAccessDependencies } from "../app.js";
-import { AzureBlobSignedUrlIssuer } from "./azure-signed-url-issuer.js";
+import { StorageSignedUrlIssuer } from "./azure-signed-url-issuer.js";
 import { loadDocumentStorageRuntime } from "./storage-runtime.js";
 import { SupabaseDocumentAccessRepository } from "./supabase-repository.js";
-import { SupabaseSignedUrlIssuer } from "./supabase-signed-url-issuer.js";
 
 export type DocumentAccessRuntimeOptions = {
   fetchImpl?: typeof fetch;
@@ -43,12 +42,6 @@ export function loadDocumentAccessDependencies(
 
   return {
     repository: new SupabaseDocumentAccessRepository(config),
-    issuer:
-      storage.provider === "azure"
-        ? new AzureBlobSignedUrlIssuer({ client: storage.client })
-        : new SupabaseSignedUrlIssuer({
-            ...config,
-            ...(options.now === undefined ? {} : { now: options.now }),
-          }),
+    issuer: new StorageSignedUrlIssuer({ storage: storage.storage }),
   };
 }

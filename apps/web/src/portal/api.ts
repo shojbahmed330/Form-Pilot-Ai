@@ -233,24 +233,6 @@ export function validateVaultUploadFile(file: File): string | null {
   return null;
 }
 
-async function sha256HexOfFile(file: File): Promise<string> {
-  if (typeof globalThis.crypto?.subtle?.digest !== "function") {
-    throw new PortalDataError("Secure hashing is not available in this browser.");
-  }
-
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function randomUploadId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 export async function loadCustomerVaultDocuments(): Promise<VaultDocumentRecord[]> {
   const client = requireClient();
   const { data: userData, error: userError } = await client.auth.getUser();
@@ -333,68 +315,97 @@ export async function uploadVaultDocument(
     throw new PortalDataError(fileError);
   }
 
-  const client = requireClient();
-  const { data: userData, error: userError } = await client.auth.getUser();
+  const apiBaseRaw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (apiBaseRaw.length === 0) {
+    throw new PortalDataError("Document upload API is not configured for this environment.");
+  }
+  let apiBaseUrl: URL;
+  try {
+    apiBaseUrl = new URL(apiBaseRaw);
+  } catch {
+    throw new PortalDataError("Document upload API URL is invalid.");
+  }
+  if (
+    apiBaseUrl.protocol !== "https:" &&
+    !(apiBaseUrl.protocol === "http:" && ["localhost", "127.0.0.1"].includes(apiBaseUrl.hostname))
+  ) {
+    throw new PortalDataError("Document upload API must use HTTPS.");
+  }
 
-  if (userError !== null || userData.user === null) {
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+
+  if (sessionError !== null || sessionData.session === null) {
     throw new PortalDataError("Your session has expired. Please sign in again.");
   }
 
-  const identityResult = await client
-    .from("customer_identities")
-    .select("id,status")
-    .limit(1)
-    .maybeSingle();
-
-  if (identityResult.error !== null || identityResult.data === null) {
-    throw new PortalDataError("Your customer account is not ready for document upload.");
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${sessionData.session.access_token}`,
+    "Content-Type": file.type,
+    "x-document-category": category,
+    "x-document-scope": "vault",
+    "x-document-reusable": "true",
+  };
+  if (existingDocumentId !== null) {
+    headers["x-document-id"] = existingDocumentId;
   }
 
-  const customerId = identityResult.data.id;
-  const extension =
-    file.type === "application/pdf" ? "pdf" : file.type === "image/jpeg" ? "jpg" : "png";
-  const storagePath = `${customerId}/${randomUploadId()}.${extension}`;
-  const sha256 = await sha256HexOfFile(file);
-
-  const { error: uploadError } = await client.storage
-    .from("customer-document-quarantine")
-    .upload(storagePath, file, {
-      contentType: file.type,
-      upsert: false,
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl.toString().replace(/\/+$/, "")}/v1/documents/upload`, {
+      method: "POST",
+      headers,
+      body: file,
     });
+  } catch {
+    throw new PortalDataError("We could not reach the document upload API. Please try again.");
+  }
 
-  if (uploadError !== null) {
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+
+  if (!response.ok) {
+    const error =
+      body !== null && typeof body === "object" && "error" in body
+        ? (body as { error?: { code?: unknown; message?: unknown } }).error
+        : undefined;
+    const code = typeof error?.code === "string" ? error.code : "";
+    if (code === "consent_required") {
+      throw new PortalDataError(
+        "Document storage consent is required before uploading documents. Please review Access & consent.",
+      );
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new PortalDataError("Your session is not authorized to upload documents.");
+    }
+    if (response.status === 413) {
+      throw new PortalDataError("The document is larger than the allowed upload limit.");
+    }
     throw new PortalDataError("We could not upload your document. Please try again.");
   }
 
-  const { data, error: rpcError } = await client.rpc("customer_register_document_version", {
-    p_document_id: existingDocumentId,
-    p_category: category,
-    p_scope: "vault",
-    p_reusable: true,
-    p_mime_type: file.type,
-    p_size_bytes: file.size,
-    p_sha256: sha256,
-    p_storage_path: storagePath,
-    p_expires_at: null,
-  });
-
-  if (rpcError !== null || data === null) {
-    await client.storage
-      .from("customer-document-quarantine")
-      .remove([storagePath])
-      .catch(() => undefined);
-    throw new PortalDataError(
-      mapDataError(rpcError ?? {}, "We could not register your document. Please try again."),
-    );
+  if (body === null || typeof body !== "object") {
+    throw new PortalDataError("The document upload response was invalid.");
+  }
+  const record = body as Record<string, unknown>;
+  if (
+    typeof record.documentId !== "string" ||
+    typeof record.documentVersionId !== "string" ||
+    typeof record.version !== "number" ||
+    typeof record.scanStatus !== "string"
+  ) {
+    throw new PortalDataError("The document upload response was invalid.");
   }
 
-  const record = data as Record<string, unknown>;
   return {
-    documentId: String(record.document_id),
-    documentVersionId: String(record.document_version_id),
-    version: Number(record.version),
-    scanStatus: (record.scan_status as VaultDocumentScanStatus) ?? "pending",
+    documentId: record.documentId,
+    documentVersionId: record.documentVersionId,
+    version: record.version,
+    scanStatus: record.scanStatus as VaultDocumentScanStatus,
   };
 }
 

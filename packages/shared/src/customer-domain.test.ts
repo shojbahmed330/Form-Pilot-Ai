@@ -302,7 +302,7 @@ describe("multi-shop authorization", () => {
     purposes: ["profile.read", "documents.read"],
     status: "active",
     grantedAt: createdAt,
-    expiresAt: "2026-12-20T10:00:00.000Z",
+    expiresAt: "2027-12-20T10:00:00.000Z",
   });
 
   it("allows only the matching customer, shop, tenant, and purpose", () => {
@@ -392,7 +392,7 @@ describe("multi-shop authorization", () => {
           tenantId: tenantA,
           purpose: "profile.read",
         },
-        new Date("2026-12-21T10:00:00.000Z"),
+        new Date("2027-12-21T10:00:00.000Z"),
       ),
     ).toEqual({ allowed: false, reason: "expired" });
   });

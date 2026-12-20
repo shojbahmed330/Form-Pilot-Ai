@@ -1,17 +1,27 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+﻿import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WebsiteRegistryPanel } from "./WebsiteRegistryPanel";
 import type { StaffWebsiteRegistrySnapshot } from "./website-registry-api";
 
 const loadStaffWebsiteRegistry = vi.fn();
+const loadPlatformSuperAdminContext = vi.fn();
+const loadBusinessWebsiteAccess = vi.fn();
 const reviewStaffWebsiteRegistryRequest = vi.fn();
 const setStaffWebsiteRegistryEntryStatus = vi.fn();
 const setStaffWebsiteRegistryHostnameStatus = vi.fn();
 const upsertStaffWebsiteRegistryEntry = vi.fn();
 const upsertStaffWebsiteRegistryHostname = vi.fn();
+const approveBusinessWebsite = vi.fn();
+const revokeBusinessWebsite = vi.fn();
+const grantOrganizationWebsitePermission = vi.fn();
+const revokeOrganizationWebsitePermission = vi.fn();
+const requestStaffWebsiteSupport = vi.fn();
 
 vi.mock("./website-registry-api", () => ({
+  WEBSITE_PERMISSION_KEYS: ["website.request", "website.business_approve"],
   loadStaffWebsiteRegistry: () => loadStaffWebsiteRegistry(),
+  loadPlatformSuperAdminContext: () => loadPlatformSuperAdminContext(),
+  loadBusinessWebsiteAccess: () => loadBusinessWebsiteAccess(),
   reviewStaffWebsiteRegistryRequest: (...args: unknown[]) =>
     reviewStaffWebsiteRegistryRequest(...args),
   setStaffWebsiteRegistryEntryStatus: (...args: unknown[]) =>
@@ -21,6 +31,13 @@ vi.mock("./website-registry-api", () => ({
   upsertStaffWebsiteRegistryEntry: (...args: unknown[]) => upsertStaffWebsiteRegistryEntry(...args),
   upsertStaffWebsiteRegistryHostname: (...args: unknown[]) =>
     upsertStaffWebsiteRegistryHostname(...args),
+  approveBusinessWebsite: (...args: unknown[]) => approveBusinessWebsite(...args),
+  revokeBusinessWebsite: (...args: unknown[]) => revokeBusinessWebsite(...args),
+  grantOrganizationWebsitePermission: (...args: unknown[]) =>
+    grantOrganizationWebsitePermission(...args),
+  revokeOrganizationWebsitePermission: (...args: unknown[]) =>
+    revokeOrganizationWebsitePermission(...args),
+  requestStaffWebsiteSupport: (...args: unknown[]) => requestStaffWebsiteSupport(...args),
 }));
 
 const snapshot: StaffWebsiteRegistrySnapshot = {
@@ -86,29 +103,50 @@ const snapshot: StaffWebsiteRegistrySnapshot = {
 
 beforeEach(() => {
   loadStaffWebsiteRegistry.mockReset();
+  loadPlatformSuperAdminContext.mockReset();
+  loadBusinessWebsiteAccess.mockReset();
   reviewStaffWebsiteRegistryRequest.mockReset();
   setStaffWebsiteRegistryEntryStatus.mockReset();
   setStaffWebsiteRegistryHostnameStatus.mockReset();
   upsertStaffWebsiteRegistryEntry.mockReset();
   upsertStaffWebsiteRegistryHostname.mockReset();
   loadStaffWebsiteRegistry.mockResolvedValue(snapshot);
+  loadPlatformSuperAdminContext.mockResolvedValue({
+    isSuperAdmin: true,
+    authUserId: "super-1",
+    displayName: "Platform Creator",
+  });
+  loadBusinessWebsiteAccess.mockResolvedValue({ approvals: [], permissions: [] });
   setStaffWebsiteRegistryEntryStatus.mockResolvedValue(undefined);
   reviewStaffWebsiteRegistryRequest.mockResolvedValue(undefined);
 });
 
+const members = [
+  { id: "m-1", displayName: "Owner", role: "owner", status: "active" },
+  { id: "m-2", displayName: "Operator", role: "operator", status: "active" },
+];
+
 describe("WebsiteRegistryPanel", () => {
-  it("shows registry entries, default-deny notice and hostname rules for admins", async () => {
-    render(<WebsiteRegistryPanel role="owner" />);
+  it("shows registry entries, default-deny notice and hostname rules for Super Admin", async () => {
+    render(<WebsiteRegistryPanel role="owner" organizationId="org-1" members={members} />);
 
     expect(await screen.findByText("Example Government Portal")).toBeInTheDocument();
-    expect(screen.getByText(/default deny/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Super Admin.*Global Website Registry/i).length).toBeGreaterThan(0);
     expect(screen.getByText("example.gov.bd")).toBeInTheDocument();
     expect(screen.getByText("Create entry")).toBeInTheDocument();
 
+    expect(screen.getByRole("button", { name: "Approve entry" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Decision reason"), {
+      target: { value: "Ownership, HTTPS and ToS reviewed" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Approve entry" }));
 
     await waitFor(() => {
-      expect(setStaffWebsiteRegistryEntryStatus).toHaveBeenCalledWith("entry-1", "approved");
+      expect(setStaffWebsiteRegistryEntryStatus).toHaveBeenCalledWith(
+        "entry-1",
+        "approved",
+        "Ownership, HTTPS and ToS reviewed",
+      );
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Mark approved" }));
@@ -118,13 +156,19 @@ describe("WebsiteRegistryPanel", () => {
     });
   });
 
-  it("keeps non-admin staff read-only", async () => {
-    render(<WebsiteRegistryPanel role="operator" />);
+  it("routes non-Super-Admin staff to Business-level website access only", async () => {
+    loadPlatformSuperAdminContext.mockResolvedValue({
+      isSuperAdmin: false,
+      authUserId: null,
+      displayName: null,
+    });
+    render(<WebsiteRegistryPanel role="owner" organizationId="org-1" members={members} />);
 
-    expect(await screen.findByText("Example Government Portal")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve entry" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Two-layer website approval/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create entry" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Mark approved" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Only Owners and Admins can add/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve entry" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Only websites already approved by the platform Super Admin/i),
+    ).toBeInTheDocument();
   });
 });

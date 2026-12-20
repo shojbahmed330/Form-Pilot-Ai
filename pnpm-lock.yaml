@@ -301,9 +301,18 @@ importers:
       jose:
         specifier: 6.3.1
         version: 6.3.1
+      pdf-to-img:
+        specifier: ^7.0.2
+        version: 7.0.2
+      pdfjs-dist:
+        specifier: 6.4.299
+        version: 6.4.299
       playwright:
         specifier: ^1.66.1
         version: 1.66.1
+      ws:
+        specifier: 8.23.2
+        version: 8.23.2
     devDependencies:
       '@formpilot/shared':
         specifier: workspace:*
@@ -311,6 +320,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
       typescript:
         specifier: 5.8.3
         version: 5.8.3
@@ -1062,6 +1074,9 @@ packages:
 
   '@types/react@19.1.8':
     resolution: {integrity: sha512-AwAfQ2Wa5bCx9WP8nZL2uMZWod7J7/JSplxbTmBQ5ms6QpqNYm672H0Vu9ZVKVngQ+ii4R/byguVEUZQyeg44g==}
+
+  '@types/ws@8.18.1':
+    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
 
   '@typescript-eslint/eslint-plugin@8.75.0':
     resolution: {integrity: sha512-v5P+L8ewNJEfnuJ7wxiSeBGsMc+iExY2nqAk5Yc57VPWBtZTh6PpNvnUlZ+KqqeWGPKjOe6S+aHkZVePCzrA/Q==}
@@ -2919,6 +2934,10 @@ snapshots:
   '@types/react@19.1.8':
     dependencies:
       csstype: 3.2.4
+
+  '@types/ws@8.18.1':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@typescript-eslint/eslint-plugin@8.75.0(@typescript-eslint/parser@8.75.0(eslint@9.27.0(jiti@1.21.7)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.8.3))(eslint@9.27.0(jiti@1.21.7)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.8.3)':
     dependencies:

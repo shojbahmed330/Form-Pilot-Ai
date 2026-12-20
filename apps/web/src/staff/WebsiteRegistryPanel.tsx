@@ -9,19 +9,24 @@ import { PortalCard } from "../portal/components/PortalCard";
 import { SelectField } from "../portal/components/SelectField";
 import { TextField } from "../portal/components/TextField";
 import { formatPortalDate } from "../portal/validation";
+import { BusinessWebsiteAccessPanel } from "./BusinessWebsiteAccessPanel";
 import {
+  loadPlatformSuperAdminContext,
   loadStaffWebsiteRegistry,
   reviewStaffWebsiteRegistryRequest,
   setStaffWebsiteRegistryEntryStatus,
   setStaffWebsiteRegistryHostnameStatus,
   upsertStaffWebsiteRegistryEntry,
   upsertStaffWebsiteRegistryHostname,
+  type PlatformSuperAdminContext,
   type StaffWebsiteRegistryEntry,
   type StaffWebsiteRegistrySnapshot,
 } from "./website-registry-api";
 
 type Props = {
   role: "owner" | "admin" | "operator" | "reviewer";
+  organizationId: string;
+  members: Array<{ id: string; displayName: string | null; role: string; status: string }>;
 };
 
 type Notice = { variant: "success" | "error" | "info"; message: string };
@@ -65,8 +70,8 @@ function emptyEntryForm() {
 
 type EntryFormState = ReturnType<typeof emptyEntryForm>;
 
-export function WebsiteRegistryPanel({ role }: Props) {
-  const canManage = role === "owner" || role === "admin";
+export function WebsiteRegistryPanel({ role, organizationId, members }: Props) {
+  const [platformContext, setPlatformContext] = useState<PlatformSuperAdminContext | null>(null);
   const [snapshot, setSnapshot] = useState<StaffWebsiteRegistrySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -77,12 +82,18 @@ export function WebsiteRegistryPanel({ role }: Props) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [form, setForm] = useState<EntryFormState>(emptyEntryForm);
   const [requestNotes, setRequestNotes] = useState<Record<string, string>>({});
+  const [decisionReason, setDecisionReason] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      setSnapshot(await loadStaffWebsiteRegistry());
+      const [context, registry] = await Promise.all([
+        loadPlatformSuperAdminContext(),
+        loadStaffWebsiteRegistry(),
+      ]);
+      setPlatformContext(context);
+      setSnapshot(registry);
     } catch (error) {
       setLoadError(errorMessage(error));
     } finally {
@@ -195,9 +206,17 @@ export function WebsiteRegistryPanel({ role }: Props) {
     setNotice({ variant: "info", message: `Editing ${entry.displayName}.` });
   };
 
-  if (loading && snapshot === null) {
+  if (loading && (snapshot === null || platformContext === null)) {
     return <LoadingSkeletonCard label="Loading Global Website Registry" />;
   }
+
+  if (platformContext !== null && !platformContext.isSuperAdmin) {
+    return (
+      <BusinessWebsiteAccessPanel role={role} organizationId={organizationId} members={members} />
+    );
+  }
+
+  const canManage = platformContext?.isSuperAdmin === true;
 
   if (loadError !== null && snapshot === null) {
     return (
@@ -218,11 +237,12 @@ export function WebsiteRegistryPanel({ role }: Props) {
 
   return (
     <div className="space-y-5">
-      <Alert variant="info" title="Global Website Registry — default deny">
-        Automation is allowed only when the exact hostname is explicitly approved, ownership/HTTPS
-        are verified, ToS is approved, and the entry is approved. Subdomains are never trusted
-        automatically. CAPTCHA, OTP, access controls, payment and legally significant declarations
-        always require a human; user confirmation is required before final submission.
+      <Alert variant="info" title="Super Admin — Global Website Registry (default deny)">
+        Platform-level Super Admin controls Global Website Registry eligibility, categories,
+        countries, risk classifications and hostname approval. Businesses never receive global
+        mutation authority. Automation requires BOTH global approval and Business-level approval for
+        the exact hostname; subdomains are never trusted automatically. CAPTCHA, OTP, access
+        controls, payment and legally significant declarations always require a human.
       </Alert>
 
       {notice === null ? null : (
@@ -420,18 +440,35 @@ export function WebsiteRegistryPanel({ role }: Props) {
           </form>
         </PortalCard>
       ) : (
-        <Alert variant="info" title="Read-only access">
-          Only Owners and Admins can add, review, approve, suspend or remove registry entries.
+        <Alert variant="info" title="Super Admin required">
+          Only the platform Super Admin can add, review, approve, suspend or remove Global Website
+          Registry entries.
         </Alert>
       )}
 
       <section className="space-y-4" aria-label="Website registry entries">
+        {canManage ? (
+          <Alert variant="info" title="Audited decisions">
+            Every global approval, suspension, removal or hostname decision is recorded with your
+            Super Admin identity, website, action, timestamp and reason. Enter a reason below before
+            changing a status.
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap items-end gap-3">
           <TextField
             label="Search domain or name"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
+          {canManage ? (
+            <TextField
+              label="Decision reason"
+              value={decisionReason}
+              onChange={(event) => setDecisionReason(event.target.value)}
+              placeholder="Reference to ownership/HTTPS/ToS review"
+              required
+            />
+          ) : null}
           <SelectField
             label="Category"
             value={categoryFilter}
@@ -533,7 +570,7 @@ export function WebsiteRegistryPanel({ role }: Props) {
                                   <Button
                                     type="button"
                                     variant="secondary"
-                                    disabled={busy !== null}
+                                    disabled={busy !== null || decisionReason.trim().length === 0}
                                     onClick={() =>
                                       void runAction(
                                         `host-${hostname.id}`,
@@ -541,6 +578,7 @@ export function WebsiteRegistryPanel({ role }: Props) {
                                           setStaffWebsiteRegistryHostnameStatus(
                                             hostname.id,
                                             "approved",
+                                            decisionReason,
                                           ),
                                         `${hostname.hostname} approved.`,
                                       )
@@ -552,7 +590,7 @@ export function WebsiteRegistryPanel({ role }: Props) {
                                   <Button
                                     type="button"
                                     variant="secondary"
-                                    disabled={busy !== null}
+                                    disabled={busy !== null || decisionReason.trim().length === 0}
                                     onClick={() =>
                                       void runAction(
                                         `host-${hostname.id}`,
@@ -560,6 +598,7 @@ export function WebsiteRegistryPanel({ role }: Props) {
                                           setStaffWebsiteRegistryHostnameStatus(
                                             hostname.id,
                                             "suspended",
+                                            decisionReason,
                                           ),
                                         `${hostname.hostname} suspended.`,
                                       )
@@ -582,11 +621,16 @@ export function WebsiteRegistryPanel({ role }: Props) {
                         <Button
                           type="button"
                           variant="portal"
-                          disabled={busy !== null}
+                          disabled={busy !== null || decisionReason.trim().length === 0}
                           onClick={() =>
                             void runAction(
                               `entry-${entry.id}`,
-                              () => setStaffWebsiteRegistryEntryStatus(entry.id, "approved"),
+                              () =>
+                                setStaffWebsiteRegistryEntryStatus(
+                                  entry.id,
+                                  "approved",
+                                  decisionReason,
+                                ),
                               `${entry.displayName} approved.`,
                             )
                           }
@@ -626,11 +670,16 @@ export function WebsiteRegistryPanel({ role }: Props) {
                         <Button
                           type="button"
                           variant="secondary"
-                          disabled={busy !== null}
+                          disabled={busy !== null || decisionReason.trim().length === 0}
                           onClick={() =>
                             void runAction(
                               `entry-${entry.id}`,
-                              () => setStaffWebsiteRegistryEntryStatus(entry.id, "suspended"),
+                              () =>
+                                setStaffWebsiteRegistryEntryStatus(
+                                  entry.id,
+                                  "suspended",
+                                  decisionReason,
+                                ),
                               `${entry.displayName} suspended.`,
                             )
                           }
@@ -642,11 +691,16 @@ export function WebsiteRegistryPanel({ role }: Props) {
                         <Button
                           type="button"
                           variant="danger"
-                          disabled={busy !== null}
+                          disabled={busy !== null || decisionReason.trim().length === 0}
                           onClick={() =>
                             void runAction(
                               `entry-${entry.id}`,
-                              () => setStaffWebsiteRegistryEntryStatus(entry.id, "removed"),
+                              () =>
+                                setStaffWebsiteRegistryEntryStatus(
+                                  entry.id,
+                                  "removed",
+                                  decisionReason,
+                                ),
                               `${entry.displayName} removed from automation.`,
                             )
                           }

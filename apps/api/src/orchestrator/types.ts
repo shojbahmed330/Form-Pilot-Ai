@@ -218,7 +218,13 @@ export type AiFillStagePort = {
     applicationId: string;
     jobId: string;
     requirementSetId: string;
-  }): Promise<{ fields: unknown[]; needsInput: string[]; costCents?: number }>;
+    attempt?: number;
+  }): Promise<{
+    fields: unknown[];
+    needsInput: string[];
+    costCents?: number;
+    pending?: { jobId: string };
+  }>;
 };
 
 export type SnapshotStagePort = {

@@ -27,6 +27,7 @@ export const webEnvSchema = z
     VITE_APP_ENV: z.enum(["development", "test", "production"]).default("development"),
     VITE_SUPABASE_URL: optionalNonEmpty(z.string().trim().url()),
     VITE_SUPABASE_ANON_KEY: optionalNonEmpty(z.string().trim().min(20)),
+    VITE_API_BASE_URL: optionalNonEmpty(z.string().trim().url()),
   })
   .strict()
   .superRefine((value, context) => {
@@ -46,6 +47,7 @@ export type WebEnvironment = {
   appEnv: z.infer<typeof webEnvSchema>["VITE_APP_ENV"];
   supabaseUrl?: string;
   supabaseAnonKey?: string;
+  apiBaseUrl?: string;
 };
 
 export function parseWebEnv(env: Record<string, unknown>): WebEnvironment {
@@ -62,5 +64,6 @@ export function parseWebEnv(env: Record<string, unknown>): WebEnvironment {
     ...(parsed.VITE_SUPABASE_ANON_KEY === undefined
       ? {}
       : { supabaseAnonKey: parsed.VITE_SUPABASE_ANON_KEY }),
+    ...(parsed.VITE_API_BASE_URL === undefined ? {} : { apiBaseUrl: parsed.VITE_API_BASE_URL }),
   };
 }

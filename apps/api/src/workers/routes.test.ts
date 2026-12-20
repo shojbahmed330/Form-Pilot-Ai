@@ -93,6 +93,7 @@ function setup() {
     calls.push({ method, url, body });
 
     if (url.endsWith("/rpc/worker_browser_job_claim")) return jsonResponse(jobRow());
+    if (url.endsWith("/rpc/ai_worker_job_claim")) return jsonResponse(null);
     if (url.endsWith("/rpc/worker_job_authorization_ensure")) {
       return jsonResponse({ job_id: jobId, authorization_version: 1, revoked_at: null });
     }

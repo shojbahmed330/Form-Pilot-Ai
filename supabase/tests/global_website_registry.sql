@@ -40,6 +40,32 @@ values (
   'Owner', 'owner', 'active'
 );
 
+-- Platform Super Admin is a separate platform-level authority (bootstrapped by service role).
+select public.platform_super_admin_grant(
+  'd1111111-1111-4111-8111-111111111111', 'Platform Creator', 'rollback test'
+);
+
+-- Second Business for cross-business isolation checks.
+insert into public.organizations (id, name, slug)
+values ('bbbb2222-2222-4222-8222-222222222222', 'Second Business', 'second-business-org');
+
+insert into public.organization_members (
+  id, organization_id, auth_user_id, display_name, role, status
+)
+values
+  (
+    'cccc2222-2222-4222-8222-222222222222',
+    'bbbb2222-2222-4222-8222-222222222222',
+    'd2222222-2222-4222-8222-222222222222',
+    'Second Owner', 'owner', 'active'
+  ),
+  (
+    'cccc3333-3333-4333-8333-333333333333',
+    'bbbb2222-2222-4222-8222-222222222222',
+    'd3333333-3333-4333-8333-333333333333',
+    'Second Operator', 'operator', 'active'
+  );
+
 create temp table registry_ids (name text primary key, id uuid) on commit drop;
 grant select, insert on registry_ids to authenticated;
 
@@ -145,11 +171,55 @@ do $$
 declare
   v_result jsonb;
 begin
-  v_result := public.staff_website_registry_set_entry_status(
-    (select id from registry_ids where name = 'entry'), 'approved'
+  v_result := public.staff_website_registry_set_entry_status_reasoned(
+    (select id from registry_ids where name = 'entry'), 'approved', 'Global ownership/HTTPS/ToS reviewed'
   );
   if v_result ->> 'status' <> 'approved' then
     raise exception 'entry approval failed';
+  end if;
+
+  if not exists (
+    select 1 from public.website_registry_audit_events
+    where entry_id = (select id from registry_ids where name = 'entry')
+      and action = 'entry_status_changed'
+      and actor_role = 'super_admin'
+      and actor_auth_user_id = 'd1111111-1111-4111-8111-111111111111'::uuid
+      and reason = 'Global ownership/HTTPS/ToS reviewed'
+      and created_at is not null
+  ) then
+    raise exception 'global approval audit event missing actor/role/reason';
+  end if;
+
+  begin
+    perform public.staff_website_registry_set_entry_status_reasoned(
+      (select id from registry_ids where name = 'entry'), 'suspended', null
+    );
+    raise exception 'reasonless global status change must fail';
+  exception
+    when others then
+      if sqlerrm not like '%website_registry_reason_required%' then
+        raise;
+      end if;
+  end;
+
+  -- Business-level approval is a second, separate layer for this Business only.
+  v_result := public.staff_business_website_approve(
+    (select id from registry_ids where name = 'entry'), 'Business approval for test', null
+  );
+  if v_result ->> 'organization_id' <> 'bbbb1111-1111-4111-8111-111111111111' then
+    raise exception 'business approval was not scoped to the business';
+  end if;
+
+  if not exists (
+    select 1 from public.website_registry_audit_events
+    where entry_id = (select id from registry_ids where name = 'entry')
+      and action = 'business_website_approved'
+      and business_id = 'bbbb1111-1111-4111-8111-111111111111'::uuid
+      and actor_role = 'owner'
+      and reason = 'Business approval for test'
+      and created_at is not null
+  ) then
+    raise exception 'business approval audit event missing actor/business/reason';
   end if;
 end
 $$;
@@ -164,11 +234,15 @@ begin
   if public.website_registry_is_host_allowed('sub.registry-test.gov.bd') then
     raise exception 'unapproved subdomain allowed after entry approval';
   end if;
-  if public.website_registry_record_usage('unlisted.registry-test.gov.bd', 'site_discovery', null, null) is not false then
+  if public.website_registry_record_usage('unlisted.registry-test.gov.bd', 'site_discovery', 'bbbb1111-1111-4111-8111-111111111111', null) is not false then
     raise exception 'unlisted subdomain usage not denied';
   end if;
-  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', null, null) is not true then
+  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb1111-1111-4111-8111-111111111111', null) is not true then
     raise exception 'approved primary usage not allowed/logged';
+  end if;
+  -- Another Business has no approval yet, so globally approved website stays denied for it.
+  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb2222-2222-4222-8222-222222222222', null) is not false then
+    raise exception 'business without approval was allowed';
   end if;
 end
 $$;
@@ -204,11 +278,172 @@ begin
   if not public.website_registry_is_host_allowed('sub.registry-test.gov.bd') then
     raise exception 'explicitly approved subdomain was not allowed';
   end if;
-  if public.website_registry_record_usage('sub.registry-test.gov.bd', 'site_discovery', null, null) is not true then
+  if public.website_registry_record_usage('sub.registry-test.gov.bd', 'site_discovery', 'bbbb1111-1111-4111-8111-111111111111', null) is not true then
     raise exception 'approved subdomain usage was not allowed/logged';
   end if;
 end
 $$;
+
+-- Business Owner (not Super Admin) cannot mutate global registry and cannot
+-- approve globally ineligible websites; only their own Business approval is allowed.
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'd2222222-2222-4222-8222-222222222222', 'role', 'authenticated')::text,
+  true
+);
+
+do $$
+declare
+  v_entry_id uuid := (select id from registry_ids where name = 'entry');
+  v_result jsonb;
+begin
+  begin
+    perform public.staff_website_registry_upsert_entry(
+      null, 'hijack.example.com', 'other', 'BD', null, 'Hijack', 'https://hijack.example.com/',
+      null, false, null, null, false, 'unreviewed', null, 'standard', null, null
+    );
+    raise exception 'business owner mutated global registry';
+  exception
+    when others then
+      if sqlerrm not like '%website_registry_super_admin_required%' then
+        raise;
+      end if;
+  end;
+
+  begin
+    perform public.staff_business_website_approve(
+      (select id from public.website_registry_entries where canonical_domain = 'bpsc.gov.bd'),
+      null, null
+    );
+    raise exception 'business approved globally in-review website';
+  exception
+    when others then
+      if sqlerrm not like '%website_registry_not_globally_eligible%' then
+        raise;
+      end if;
+  end;
+
+  -- Business owner can approve globally-eligible website for own Business only.
+  v_result := public.staff_business_website_approve(v_entry_id, 'second business approval', null);
+  if v_result ->> 'organization_id' <> 'bbbb2222-2222-4222-8222-222222222222' then
+    raise exception 'second business approval scope mismatch';
+  end if;
+end
+$$;
+
+reset role;
+
+do $$
+begin
+  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb2222-2222-4222-8222-222222222222', null) is not true then
+    raise exception 'second business approval did not authorize its own usage';
+  end if;
+end
+$$;
+
+-- Delegation permission: Owner grants, Operator can manage business approval,
+-- then Owner revokes and Operator loses permission.
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'd2222222-2222-4222-8222-222222222222', 'role', 'authenticated')::text,
+  true
+);
+
+do $$
+declare
+  v_result jsonb;
+begin
+  v_result := public.staff_organization_permission_grant(
+    'cccc3333-3333-4333-8333-333333333333', 'website.business_approve', 'delegate in test'
+  );
+  if v_result ->> 'status' <> 'active' then
+    raise exception 'permission grant failed';
+  end if;
+end
+$$;
+
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'd3333333-3333-4333-8333-333333333333', 'role', 'authenticated')::text,
+  true
+);
+
+do $$
+declare
+  v_result jsonb;
+begin
+  v_result := public.staff_business_website_revoke(
+    (select id from registry_ids where name = 'entry'), 'operator delegated revoke'
+  );
+  if v_result ->> 'status' <> 'revoked' then
+    raise exception 'delegated operator could not revoke business approval';
+  end if;
+end
+$$;
+
+reset role;
+
+do $$
+begin
+  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb2222-2222-4222-8222-222222222222', null) is not false then
+    raise exception 'revoked business approval still allowed';
+  end if;
+end
+$$;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'd2222222-2222-4222-8222-222222222222', 'role', 'authenticated')::text,
+  true
+);
+
+do $$
+declare
+  v_result jsonb;
+begin
+  v_result := public.staff_organization_permission_revoke(
+    'cccc3333-3333-4333-8333-333333333333', 'website.business_approve', 'revoked in test'
+  );
+  if v_result ->> 'status' <> 'revoked' then
+    raise exception 'permission revoke failed';
+  end if;
+end
+$$;
+
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'd3333333-3333-4333-8333-333333333333', 'role', 'authenticated')::text,
+  true
+);
+
+do $$
+begin
+  begin
+    perform public.staff_business_website_approve(
+      (select id from registry_ids where name = 'entry'), 'should fail', null
+    );
+    raise exception 'revoked permission still allowed approval';
+  exception
+    when others then
+      if sqlerrm not like '%website_business_permission_required%' then
+        raise;
+      end if;
+  end;
+end
+$$;
+
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'd1111111-1111-4111-8111-111111111111', 'role', 'authenticated')::text,
+  true
+);
 
 -- Customer can submit a website support request; owner can review it.
 set local role authenticated;

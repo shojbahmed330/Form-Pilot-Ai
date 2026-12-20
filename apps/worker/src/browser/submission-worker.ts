@@ -8,6 +8,7 @@ import {
 } from "@formpilot/shared/browser-automation";
 import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
 import type { AuthenticatedJobContext } from "../runtime/authenticated-context.js";
+import type { RelayScreencastSource } from "./relay-gateway.js";
 
 export class BrowserWorkerError extends Error {
   readonly code: string;
@@ -58,6 +59,18 @@ export type BrowserSiteSession = {
   submit(): Promise<BrowserSubmissionResult>;
   captureEvidence(): Promise<SubmissionEvidence>;
   close(): Promise<void>;
+  /** Optional in-memory CDP Screencast source for assisted/remote relay. */
+  getRelaySource?(): RelayScreencastSource | undefined;
+};
+
+export type BrowserRelayAttachmentPort = {
+  attach(input: {
+    handoffId: string;
+    jobId: string;
+    jobToken: string;
+    mode: "assisted_kiosk" | "remote_handoff";
+    source: RelayScreencastSource;
+  }): Promise<void>;
 };
 
 export type BrowserSiteDriver = {
@@ -185,6 +198,7 @@ export type BrowserSubmissionServiceOptions = {
   bundlePort: BrowserJobBundlePort;
   authorizationPort: SubmissionAuthorizationPort;
   handoffPort: HumanHandoffPort;
+  relayPort?: BrowserRelayAttachmentPort;
   now?: () => Date;
   handoffTtlSeconds?: number;
 };
@@ -214,6 +228,7 @@ export class BrowserSubmissionService {
   private readonly bundlePort: BrowserJobBundlePort;
   private readonly authorizationPort: SubmissionAuthorizationPort;
   private readonly handoffPort: HumanHandoffPort;
+  private readonly relayPort: BrowserRelayAttachmentPort | undefined;
   private readonly now: () => Date;
   private readonly handoffTtlSeconds: number;
 
@@ -222,6 +237,7 @@ export class BrowserSubmissionService {
     this.bundlePort = options.bundlePort;
     this.authorizationPort = options.authorizationPort;
     this.handoffPort = options.handoffPort;
+    this.relayPort = options.relayPort;
     this.now = options.now ?? (() => new Date());
     this.handoffTtlSeconds = options.handoffTtlSeconds ?? HUMAN_HANDOFF_MAX_TTL_SECONDS;
 
@@ -236,7 +252,10 @@ export class BrowserSubmissionService {
 
   async processSubmission(
     context: AuthenticatedJobContext,
-    options: { handoffMode?: "assisted_kiosk" | "remote_handoff" } = {},
+    options: {
+      handoffMode?: "assisted_kiosk" | "remote_handoff";
+      jobToken?: string;
+    } = {},
   ): Promise<BrowserSubmissionOutcome> {
     if (context.workerPool !== "browser" || context.jobType !== "submit") {
       throw new BrowserWorkerError(
@@ -450,6 +469,27 @@ export class BrowserSubmissionService {
           expiresAt: handoff.expiresAt,
           createdAt: this.now().toISOString(),
         });
+
+        if (
+          this.relayPort !== undefined &&
+          options.jobToken !== undefined &&
+          session.getRelaySource !== undefined
+        ) {
+          const source = session.getRelaySource();
+          if (source !== undefined) {
+            try {
+              await this.relayPort.attach({
+                handoffId: handoff.handoffId,
+                jobId: context.jobId,
+                jobToken: options.jobToken,
+                mode: options.handoffMode ?? "assisted_kiosk",
+                source,
+              });
+            } catch {
+              // Assisted kiosk remains available when the optional relay is unavailable.
+            }
+          }
+        }
 
         return {
           outcome: "awaiting_human_handoff",
