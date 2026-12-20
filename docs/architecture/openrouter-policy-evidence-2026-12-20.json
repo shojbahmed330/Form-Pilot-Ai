@@ -1,0 +1,499 @@
+{
+  "generatedAt": "2026-12-20T17:10:50.480Z",
+  "evidenceScope": "openrouter_live_verification",
+  "model": "deepseek/deepseek-v4.1-flash-1214",
+  "apiKeyUsed": false,
+  "modelFound": true,
+  "modelCanonicalSlug": "deepseek/deepseek-v4.1-flash-20261214",
+  "modality": "text+image->text",
+  "inputModalities": [
+    "text",
+    "image"
+  ],
+  "endpointCounts": {
+    "total": 62,
+    "strictZdr": 55,
+    "safetyRetention": 0,
+    "nonZdr": 7
+  },
+  "nonZdrProviders": [
+    "Alibaba",
+    "Chutes",
+    "DeepSeek",
+    "Hyperbolic",
+    "SiliconFlow",
+    "StepFun",
+    "StreamLake"
+  ],
+  "strictZdrProviders": [
+    {
+      "name": "Anyscale",
+      "slug": "anyscale",
+      "datacenters": []
+    },
+    {
+      "name": "BaseTen",
+      "slug": "baseten",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.baseten.co/terms-and-conditions",
+      "privacyPolicyUrl": "https://www.baseten.co/privacy-policy"
+    },
+    {
+      "name": "Cloudflare",
+      "slug": "cloudflare",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.cloudflare.com/service-specific-terms-developer-platform/#developer-platform-terms",
+      "privacyPolicyUrl": "https://developers.cloudflare.com/workers-ai/privacy"
+    },
+    {
+      "name": "Cohere",
+      "slug": "cohere",
+      "headquarters": "CA",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://cohere.com/saas-agreement",
+      "privacyPolicyUrl": "https://cohere.com/privacy"
+    },
+    {
+      "name": "CoreWeave",
+      "slug": "coreweave",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://docs.coreweave.com/policies/terms-of-service",
+      "privacyPolicyUrl": "https://docs.coreweave.com/policies/terms-of-service/privacy-policy"
+    },
+    {
+      "name": "Crusoe",
+      "slug": "crusoe",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://legal.crusoe.ai/open-router#managed-inference-tos-open-router",
+      "privacyPolicyUrl": "https://legal.crusoe.ai/open-router#cloud-privacy-policy"
+    },
+    {
+      "name": "DeepInfra",
+      "slug": "deepinfra",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://deepinfra.com/terms",
+      "privacyPolicyUrl": "https://deepinfra.com/privacy"
+    },
+    {
+      "name": "DekaLLM",
+      "slug": "dekallm",
+      "headquarters": "ID",
+      "datacenters": [
+        "ID"
+      ],
+      "termsOfServiceUrl": "https://docs.cloudeka.ai/service-portal-ai/end-user-license-agreement",
+      "privacyPolicyUrl": "https://www.cloudeka.id/id/privacy-policy/"
+    },
+    {
+      "name": "DigitalOcean",
+      "slug": "digitalocean",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.digitalocean.com/legal/terms-of-service-agreement",
+      "privacyPolicyUrl": "https://www.digitalocean.com/legal/privacy-policy"
+    },
+    {
+      "name": "Doubleword",
+      "slug": "doubleword",
+      "headquarters": "GB",
+      "datacenters": [
+        "US",
+        "AU",
+        "JP",
+        "IN",
+        "DE",
+        "IL",
+        "GB",
+        "FR",
+        "FI",
+        "ES",
+        "IS",
+        "CA",
+        "IE",
+        "NL",
+        "SE",
+        "BE",
+        "IT",
+        "PL",
+        "SG",
+        "KR"
+      ],
+      "termsOfServiceUrl": "https://doubleword.ai/terms-of-service",
+      "privacyPolicyUrl": "https://doubleword.ai/privacy"
+    },
+    {
+      "name": "Featherless",
+      "slug": "featherless",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://featherless.ai/terms",
+      "privacyPolicyUrl": "https://featherless.ai/privacy"
+    },
+    {
+      "name": "Fireworks",
+      "slug": "fireworks",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://fireworks.ai/terms-of-service",
+      "privacyPolicyUrl": "https://fireworks.ai/privacy-policy"
+    },
+    {
+      "name": "Inceptron",
+      "slug": "inceptron",
+      "headquarters": "SE",
+      "datacenters": [
+        "FI"
+      ],
+      "termsOfServiceUrl": "https://www.inceptron.io/termsofservice",
+      "privacyPolicyUrl": "https://www.inceptron.io/privacy"
+    },
+    {
+      "name": "Inferact vLLM",
+      "slug": "inferact-vllm",
+      "headquarters": "US",
+      "datacenters": [
+        "US",
+        "FI"
+      ],
+      "termsOfServiceUrl": "https://inferact.ai/ortoc",
+      "privacyPolicyUrl": "https://inferact.ai/privacy-policy"
+    },
+    {
+      "name": "InferenceNet",
+      "slug": "inference-net",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://inference.net/terms-of-service",
+      "privacyPolicyUrl": "https://inference.net/privacy-policy"
+    },
+    {
+      "name": "Inworld",
+      "slug": "inworld",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://inworld.ai/terms",
+      "privacyPolicyUrl": "https://inworld.ai/privacy"
+    },
+    {
+      "name": "Ionstream",
+      "slug": "ionstream",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://ionstream.ai/terms-and-conditions/",
+      "privacyPolicyUrl": "https://ionstream.ai/privacy-policy/"
+    },
+    {
+      "name": "Makora",
+      "slug": "makora",
+      "headquarters": "US",
+      "datacenters": []
+    },
+    {
+      "name": "Modal",
+      "slug": "modal",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://modal.com/legal/terms",
+      "privacyPolicyUrl": "https://modal.com/legal/privacy-policy"
+    },
+    {
+      "name": "ModelRun",
+      "slug": "modelrun",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://www.modular.com/legal/terms",
+      "privacyPolicyUrl": "https://www.modular.com/legal/privacy"
+    },
+    {
+      "name": "Morph",
+      "slug": "morph",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://www.morphllm.com/privacy/tos",
+      "privacyPolicyUrl": "https://morphllm.com/privacy"
+    },
+    {
+      "name": "Parasail",
+      "slug": "parasail",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://parasail.io/legal/terms-of-service",
+      "privacyPolicyUrl": "https://www.parasail.io/legal/privacy-policy"
+    },
+    {
+      "name": "Pareto Inference",
+      "slug": "pareto-inference",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://paretoinference.com/terms",
+      "privacyPolicyUrl": "https://paretoinference.com/privacy"
+    },
+    {
+      "name": "Particle AI",
+      "slug": "particle-ai",
+      "headquarters": "US",
+      "datacenters": [
+        "US",
+        "TH"
+      ],
+      "termsOfServiceUrl": "https://particle.ai/terms/",
+      "privacyPolicyUrl": "https://particle.ai/privacy/"
+    },
+    {
+      "name": "Pearl Research",
+      "slug": "pearl-research",
+      "headquarters": "IL",
+      "datacenters": [
+        "US",
+        "DE",
+        "CZ",
+        "ES",
+        "SE",
+        "AU",
+        "IL"
+      ],
+      "termsOfServiceUrl": "https://pearlresearch.ai/legal/terms",
+      "privacyPolicyUrl": "https://pearlresearch.ai/legal/privacy"
+    },
+    {
+      "name": "Perplexity",
+      "slug": "perplexity",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service",
+      "privacyPolicyUrl": "https://www.perplexity.ai/hub/legal/privacy-policy"
+    },
+    {
+      "name": "PrimaLabs",
+      "slug": "primalabs",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.primalabs.ai/terms",
+      "privacyPolicyUrl": "https://www.primalabs.ai/privacy"
+    },
+    {
+      "name": "PrimeIntellect",
+      "slug": "primeintellect",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.primeintellect.ai/terms-of-service",
+      "privacyPolicyUrl": "https://www.primeintellect.ai/privacy-policy"
+    },
+    {
+      "name": "Reka",
+      "slug": "reka",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://reka.ai/legal/terms-of-use",
+      "privacyPolicyUrl": "https://reka.ai/legal/privacy-policy"
+    },
+    {
+      "name": "Relace",
+      "slug": "relace",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://relace.ai/legal/terms-of-use",
+      "privacyPolicyUrl": "https://relace.ai/legal/privacy-policy"
+    },
+    {
+      "name": "River",
+      "slug": "river",
+      "headquarters": "US",
+      "datacenters": [
+        "FI",
+        "IS"
+      ],
+      "termsOfServiceUrl": "https://console.river.ai/terms",
+      "privacyPolicyUrl": "https://river.ai/privacy-policy"
+    },
+    {
+      "name": "Sail Research",
+      "slug": "sail-research",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.sailresearch.com/terms",
+      "privacyPolicyUrl": "https://www.sailresearch.com/privacy"
+    },
+    {
+      "name": "Tenstorrent",
+      "slug": "tenstorrent",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://console.tenstorrent.com/terms",
+      "privacyPolicyUrl": "https://tenstorrent.com/privacy"
+    },
+    {
+      "name": "Together",
+      "slug": "together",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.together.ai/terms-of-service",
+      "privacyPolicyUrl": "https://www.together.ai/privacy"
+    },
+    {
+      "name": "Venice",
+      "slug": "venice",
+      "headquarters": "US",
+      "datacenters": [
+        "US"
+      ],
+      "termsOfServiceUrl": "https://venice.ai/legal/tos",
+      "privacyPolicyUrl": "https://venice.ai/legal/privacy-policy"
+    },
+    {
+      "name": "Wafer",
+      "slug": "wafer",
+      "headquarters": "US",
+      "datacenters": [],
+      "termsOfServiceUrl": "https://www.wafer.ai/terms",
+      "privacyPolicyUrl": "https://www.wafer.ai/privacy-policy"
+    }
+  ],
+  "keyPolicy": {
+    "isManagementKey": false,
+    "isFreeTier": false,
+    "allowedDataRegions": [
+      "global"
+    ],
+    "zdrRequired": {
+      "anthropic": false,
+      "openai": false,
+      "google": false,
+      "xai": false,
+      "other": false
+    },
+    "paidModelTrainingDisabled": true,
+    "freeModelTrainingDisabled": false,
+    "organizationPresent": false,
+    "workspacePresent": true
+  },
+  "configuredAllowedProviders": [],
+  "checks": [
+    {
+      "id": "model_available_multimodal",
+      "passed": true,
+      "category": "technical",
+      "details": "modelFound=true; modality=text+image->text; inputModalities=text+image"
+    },
+    {
+      "id": "strict_zdr_endpoints_available",
+      "passed": true,
+      "category": "technical",
+      "details": "total=62; strictZdr=55; safetyRetention=0; nonZdr=7"
+    },
+    {
+      "id": "non_zdr_endpoints_excluded_by_request",
+      "passed": true,
+      "category": "technical",
+      "details": "request provider.zdr=true excludes 7 non-ZDR endpoint(s): Hyperbolic, SiliconFlow, StreamLake, StepFun, DeepSeek, Alibaba, Chutes"
+    },
+    {
+      "id": "current_model_has_no_safety_retention_endpoints",
+      "passed": true,
+      "category": "technical",
+      "details": "safetyRetentionEndpoints=0; strictZdrOnly requires account/guardrail ZDR-only to exclude future Safety Retention endpoints"
+    },
+    {
+      "id": "account_zdr_only_enforced_for_other_models",
+      "passed": false,
+      "category": "dashboard",
+      "details": "current API key data_policy.zdr_required.other=false; request-level zdr=true follows account/guardrail Safety Retention choice (self-serve default allows Safety Retention)"
+    },
+    {
+      "id": "paid_model_training_disabled",
+      "passed": true,
+      "category": "dashboard",
+      "details": "data_policy.paid_model_training_disabled=true"
+    },
+    {
+      "id": "free_model_training_disabled",
+      "passed": false,
+      "category": "dashboard",
+      "details": "data_policy.free_model_training_disabled=false"
+    },
+    {
+      "id": "request_config_zdr_and_data_collection_deny",
+      "passed": true,
+      "category": "technical",
+      "details": "Every API and worker request sends provider: { zdr: true, data_collection: \"deny\" } (plus optional provider.only allowlist)."
+    },
+    {
+      "id": "configured_provider_allowlist_strict_zdr",
+      "passed": true,
+      "category": "technical",
+      "details": "No provider allowlist configured; all current strict-ZDR endpoints are eligible."
+    },
+    {
+      "id": "organization_account_dpa_confirmed",
+      "passed": false,
+      "category": "contractual",
+      "details": "organizationPresent=false; ownerAttestation=false; DPA covers organization accounts by reference for commercial use"
+    },
+    {
+      "id": "temporary_output_storage_disabled",
+      "passed": false,
+      "category": "dashboard",
+      "details": "ownerAttestation=false; DPA Sensitive Data requires Temporary Output Storage disabled"
+    },
+    {
+      "id": "input_output_logging_disabled",
+      "passed": false,
+      "category": "dashboard",
+      "details": "ownerAttestation=false; Private Input & Output Logging must be off"
+    },
+    {
+      "id": "sensitive_data_legal_basis_confirmed",
+      "passed": false,
+      "category": "contractual",
+      "details": "ownerAttestation=false; DPA §2(f) requires notices/consents/legal bases"
+    },
+    {
+      "id": "biometric_prohibited_data_controlled",
+      "passed": false,
+      "category": "contractual",
+      "details": "ownerAttestation=false; DPA §2(f) prohibits biometric data used to identify a natural person unless excluded/approved"
+    },
+    {
+      "id": "zdr_provider_policies_reviewed",
+      "passed": false,
+      "category": "contractual",
+      "details": "ownerAttestation=false; OpenRouter ZDR registry reflects provider representations and is not a guarantee of provider compliance"
+    }
+  ],
+  "blockers": [
+    "account_zdr_only_enforced_for_other_models",
+    "free_model_training_disabled",
+    "organization_account_dpa_confirmed",
+    "temporary_output_storage_disabled",
+    "input_output_logging_disabled",
+    "sensitive_data_legal_basis_confirmed",
+    "biometric_prohibited_data_controlled",
+    "zdr_provider_policies_reviewed"
+  ],
+  "readyForCustomerDocuments": false,
+  "requiredApiProviderConfig": {
+    "zdr": true,
+    "data_collection": "deny"
+  }
+}

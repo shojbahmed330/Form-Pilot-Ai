@@ -8,6 +8,7 @@ const updateStaffMemberRole = vi.fn();
 const removeStaffMember = vi.fn();
 const updateOrganization = vi.fn();
 const createStaffInvitation = vi.fn();
+const sendStaffInvitationEmail = vi.fn();
 const revokeStaffInvitation = vi.fn();
 const createStaffAssignment = vi.fn();
 const removeStaffAssignment = vi.fn();
@@ -41,6 +42,7 @@ vi.mock("./api", () => ({
   removeStaffMember: (...args: unknown[]) => removeStaffMember(...args),
   updateOrganization: (...args: unknown[]) => updateOrganization(...args),
   createStaffInvitation: (...args: unknown[]) => createStaffInvitation(...args),
+  sendStaffInvitationEmail: (...args: unknown[]) => sendStaffInvitationEmail(...args),
   revokeStaffInvitation: (...args: unknown[]) => revokeStaffInvitation(...args),
   createStaffAssignment: (...args: unknown[]) => createStaffAssignment(...args),
   removeStaffAssignment: (...args: unknown[]) => removeStaffAssignment(...args),
@@ -311,6 +313,7 @@ beforeEach(() => {
   removeStaffMember.mockReset();
   updateOrganization.mockReset();
   createStaffInvitation.mockReset();
+  sendStaffInvitationEmail.mockReset();
   revokeStaffInvitation.mockReset();
   createStaffAssignment.mockReset();
   removeStaffAssignment.mockReset();
@@ -444,7 +447,7 @@ describe("StaffApp", () => {
     expect(await screen.findByText("Organization settings saved.")).toBeInTheDocument();
   });
 
-  it("creates an invitation and shows the one-time token", async () => {
+  it("creates an invitation, emails it, and shows the one-time token", async () => {
     loadStaffWorkspace.mockResolvedValue(workspace);
     createStaffInvitation.mockResolvedValue({
       invitationId: "i-2",
@@ -452,6 +455,11 @@ describe("StaffApp", () => {
       role: "reviewer",
       expiresAt: "2026-12-22T10:00:00.000Z",
       token: "one-time-token-value",
+    });
+    sendStaffInvitationEmail.mockResolvedValue({
+      status: "sent",
+      sent: true,
+      providerMessageId: "email-123",
     });
 
     renderApp("/app/staff");
@@ -463,7 +471,56 @@ describe("StaffApp", () => {
     await waitFor(() => {
       expect(createStaffInvitation).toHaveBeenCalledWith("invitee@example.test", "reviewer");
     });
+    await waitFor(() => {
+      expect(sendStaffInvitationEmail).toHaveBeenCalledWith({
+        email: "invitee@example.test",
+        role: "reviewer",
+        token: "one-time-token-value",
+        expiresAt: "2026-12-22T10:00:00.000Z",
+      });
+    });
     expect(await screen.findByText("one-time-token-value")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Invitation created and emailed to invitee@example.test."),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to a copyable manual invitation message and keeps the token on email failure", async () => {
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    createStaffInvitation.mockResolvedValue({
+      invitationId: "i-2",
+      email: "invitee@example.test",
+      role: "reviewer",
+      expiresAt: "2026-12-22T10:00:00.000Z",
+      token: "one-time-token-value",
+    });
+    sendStaffInvitationEmail.mockResolvedValue({
+      status: "manual_required",
+      sent: false,
+      manualText: "Manual invite message with action link",
+    });
+
+    const { unmount } = renderApp("/app/staff");
+    fireEvent.change(await screen.findByLabelText("Invitation email"), {
+      target: { value: "invitee@example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create invitation" }));
+    expect(await screen.findByText("Manual invite message with action link")).toBeInTheDocument();
+    expect(screen.getByText("one-time-token-value")).toBeInTheDocument();
+    unmount();
+
+    sendStaffInvitationEmail.mockRejectedValue(new Error("network"));
+    renderApp("/app/staff");
+    fireEvent.change(await screen.findByLabelText("Invitation email"), {
+      target: { value: "invitee@example.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create invitation" }));
+    expect(
+      await screen.findByText(
+        "Invitation created, but the email could not be sent. Share the token securely.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("one-time-token-value")).toBeInTheDocument();
   });
 
   it("creates and removes a customer assignment", async () => {

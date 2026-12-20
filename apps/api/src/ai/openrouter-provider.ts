@@ -12,6 +12,8 @@ export type OpenRouterProviderConfig = {
   promptVersion: string;
   siteUrl?: string;
   appName?: string;
+  /** Optional owner-reviewed provider slug allowlist (sent as provider.only). */
+  allowedProviders?: string[];
 };
 
 export type OpenRouterImageAttachment = {
@@ -207,6 +209,33 @@ function validateText(value: string | undefined, maxLength: number): string | un
   return trimmed;
 }
 
+const PROVIDER_SLUG_PATTERN = /^[a-z0-9][a-z0-9._/-]{0,99}$/;
+
+function parseAllowedProviders(value: string | undefined): string[] | undefined {
+  if (value === undefined || value.trim().length === 0) return undefined;
+  const rawItems = value
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item.length > 0);
+  if (rawItems.length === 0 || rawItems.length > 20) {
+    throw new OpenRouterError(
+      "invalid_provider_config",
+      "AI_PROVIDER_ALLOWED_PROVIDERS must contain 1-20 provider slugs.",
+    );
+  }
+  const unique: string[] = [];
+  for (const item of rawItems) {
+    if (!PROVIDER_SLUG_PATTERN.test(item)) {
+      throw new OpenRouterError(
+        "invalid_provider_config",
+        "AI_PROVIDER_ALLOWED_PROVIDERS contains an invalid provider slug.",
+      );
+    }
+    if (!unique.includes(item)) unique.push(item);
+  }
+  return unique;
+}
+
 function validateApiKey(value: string | undefined): string | undefined {
   if (value === undefined || value.trim().length === 0) {
     return undefined;
@@ -252,6 +281,7 @@ export function parseOpenRouterEnv(
   const promptVersion = validateText(env.AI_PROVIDER_PROMPT_VERSION, 120) ?? "v1";
   const siteUrl = validateOptionalUrl(env.AI_PROVIDER_SITE_URL);
   const appName = validateText(env.AI_PROVIDER_APP_NAME, 120);
+  const allowedProviders = parseAllowedProviders(env.AI_PROVIDER_ALLOWED_PROVIDERS);
 
   if (modelRaw.length > 200 || /[\r\n]/.test(modelRaw)) {
     throw new OpenRouterError("invalid_provider_config", "AI provider model is invalid.");
@@ -275,6 +305,7 @@ export function parseOpenRouterEnv(
     promptVersion,
     ...(siteUrl === undefined ? {} : { siteUrl }),
     ...(appName === undefined ? {} : { appName }),
+    ...(allowedProviders === undefined ? {} : { allowedProviders }),
   };
 }
 
@@ -363,6 +394,7 @@ export function createOpenRouterProvider(
               provider: {
                 zdr: true,
                 data_collection: "deny",
+                ...(config.allowedProviders === undefined ? {} : { only: config.allowedProviders }),
               },
             }),
             signal: controller.signal,

@@ -1,6 +1,6 @@
 # Email delivery workflows (Owner Decision #6)
 
-**Status:** Backend module/outbox/manual-token foundation implemented locally; migration `20261215570000_email_delivery_and_manual_tokens.sql` is **not hosted-approved**. Live provider delivery remains disabled by default and requires domain purchase + SPF/DKIM/DMARC verification; no sender domain is purchased or assumed (`formpilot.ai` is not assumed).
+**Status:** Backend module/outbox/manual-token foundation implemented and wired into registration, password recovery, staff invitations and orchestrator notification emails locally; migration `20261215570000_email_delivery_and_manual_tokens.sql` is **not hosted-approved**. Live provider delivery remains disabled by default and requires an existing owner-approved domain/subdomain with SPF/DKIM/DMARC verification; no sender domain is purchased or assumed (`formpilot.ai` is not assumed). Live Resend domain/account inspection is pending owner-provided domain/API credentials or dashboard access and a designated test recipient; no live email has been sent yet.
 
 ## Backend module
 
@@ -16,17 +16,32 @@
 
 Migration `20261215570000_email_delivery_and_manual_tokens.sql` adds `email_delivery_outbox`, `email_delivery_events`, `manual_action_tokens` (RLS enabled; no authenticated/anon privileges; service_role only) and service-role RPCs `manual_action_token_register`, `manual_action_token_consume`, `manual_action_token_revoke`.
 
+## API and web wiring
+
+- `apps/api/src/notifications/runtime.ts` loads `EmailWorkflowService`, requires `APP_PUBLIC_URL` when email delivery/provider config is present, and creates `AuthEmailWorkflowService` when Supabase service-role config is available (`server.ts` injects it into Fastify).
+- Routes in `apps/api/src/notifications/email-routes.ts`:
+  - `GET /v1/notifications/email/status` — safe delivery status (provider, domain-verified/live flags, from-domain only; no secrets).
+  - `POST /v1/auth/register` — rate-limited, validates input, generates a Supabase signup link via `/auth/v1/admin/generate_link` (service-role server-side only), sends verification through `EmailWorkflowService`, deletes the unconfirmed auth user if delivery fails, and never returns the action link/token.
+  - `POST /v1/auth/password-reset` — rate-limited and always returns a generic response to avoid account enumeration; recovery link is sent only by email.
+  - `POST /v1/staff/invitations/email` — requires authenticated Owner/Admin, validates the pending invitation token hash server-side, and emails the invitation action link; returns `manualDelivery` only when live delivery is unavailable, for the authenticated staff member to copy/send securely.
+- `apps/api/src/orchestrator/live-adapters.ts` sends best-effort email copies of orchestrator notifications via `transactional-email.ts` for customer and/or operator audiences; in-app/job/audit state remains authoritative.
+- `apps/web/src/auth/email-auth-api.ts` probes `/v1/notifications/email/status`; `AuthProvider` uses backend registration/password-reset only when live delivery is confirmed enabled (`liveDeliveryEnabled === true`), otherwise keeps the existing Supabase Auth flow. `StaffApp` calls the invitation email route after creating an invitation, shows sent/manual/failure notices and always retains the one-time token for secure manual sharing.
+
 ## Configuration
 
-- Transport: `EMAIL_PROVIDER=resend` or `disabled`, `EMAIL_ENABLED=false` default, `EMAIL_API_KEY`/`RESEND_API_KEY`, `EMAIL_FROM` (configurable sender; domain must be purchased/verified before live use), `EMAIL_BASE_URL`, `EMAIL_TIMEOUT_MS`.
-- Gate: `EMAIL_DOMAIN_VERIFIED=false` default; `EMAIL_MANUAL_TOKEN_TTL_SECONDS=900`; `APP_PUBLIC_URL` for action links.
+- Transport: `EMAIL_PROVIDER=resend` or `disabled`, `EMAIL_ENABLED=false` default, `EMAIL_API_KEY`/`RESEND_API_KEY`, `EMAIL_FROM` (configurable sender; existing domain/subdomain must be verified before live use), `EMAIL_BASE_URL`, `EMAIL_TIMEOUT_MS`, `EMAIL_DOMAIN_VERIFIED=false` default.
+- Gate: `EMAIL_MANUAL_TOKEN_TTL_SECONDS=900`; `APP_PUBLIC_URL` for action links (HTTPS except localhost development). Auth email registration/recovery also require server-side `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; `POST /v1/auth/register` fails closed if live email delivery is disabled.
 
 ## Tests
 
 - `apps/api/src/notifications/email-workflows.test.ts` (manual token issue/consume/no raw storage, domain-unverified block, Resend retry/success/failure audit, config validation).
-- `supabase/tests/manual_action_tokens.sql` (RLS/privilege checks, hash/expiry/use limits, single-use, purpose mismatch, expiry, revoke, outbox no-raw-column assertion).
+- `apps/api/src/notifications/auth-email-workflows.test.ts` (registration/admin-link email, cleanup on failure, generic password reset, manual invitation fallback, route auth/status and no token leakage).
+- `apps/web/src/auth/email-auth-api.test.ts`, `apps/web/src/staff/StaffApp.test.tsx` (live-status gating fallback, conflict/rate-limit mapping, invitation email/manual/failure UI).
+- `supabase/tests/manual_action_tokens.sql` (RLS/privilege checks, hash/expiry/use limits, single-use, purpose mismatch, expiry, revoke, outbox no-raw-column assertion). No live email was sent in tests (fake transport only).
 
-## Remaining wiring/owner actions
+## Remaining owner/external actions for live Resend delivery
 
-- Existing Supabase-invitation/auth UI flows still need to call `EmailWorkflowService` (or a thin staff API route) when the owner approves delivery wiring; until a sender domain is purchased and SPF/DKIM/DMARC verified and `EMAIL_DOMAIN_VERIFIED=true` is set, only manual token fallback is available. No email was sent in tests (fake transport only).
+- Provide/preserve the existing domain and a secure server-side Resend API key (`.env.local` or hosting secret; never commit/print), plus a designated test recipient email.
+- Inspect Resend account/domains; add a dedicated sending subdomain (`mail.<domain>` or `notify.<domain>` per owner preference), retrieve exact DNS records (SPF/return-path, DKIM, DMARC guidance), and give registrar instructions for DNS propagation.
+- Verify the subdomain in Resend, then set `EMAIL_PROVIDER=resend`, `EMAIL_ENABLED=true`, `EMAIL_DOMAIN_VERIFIED=true`, `EMAIL_FROM`, `EMAIL_API_KEY`/`RESEND_API_KEY`, `APP_PUBLIC_URL` and `VITE_API_BASE_URL` as appropriate; test actual delivery to the designated recipient before general customer delivery.
 - Hosted migration apply of `20261215570000` requires separate exact approval.

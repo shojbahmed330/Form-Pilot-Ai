@@ -216,6 +216,100 @@ export async function createStaffInvitation(
   };
 }
 
+export type StaffInvitationEmailResult = {
+  status: string;
+  sent: boolean;
+  manualActionUrl?: string;
+  manualText?: string;
+  providerMessageId?: string;
+};
+
+export async function sendStaffInvitationEmail(input: {
+  email: string;
+  role: StaffWorkspace["role"];
+  token: string;
+  expiresAt?: string;
+}): Promise<StaffInvitationEmailResult | null> {
+  const apiBaseRaw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (apiBaseRaw.length === 0) return null;
+  let apiBase: URL;
+  try {
+    apiBase = new URL(apiBaseRaw);
+  } catch {
+    return null;
+  }
+  if (
+    apiBase.protocol !== "https:" &&
+    !(apiBase.protocol === "http:" && ["localhost", "127.0.0.1"].includes(apiBase.hostname))
+  ) {
+    return null;
+  }
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase.toString().replace(/\/+$/, "")}/v1/staff/invitations/email`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${sessionData.session.access_token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        email: input.email,
+        role: input.role,
+        token: input.token,
+        ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+      }),
+    });
+  } catch {
+    throw new StaffDataError("We could not reach the invitation email service.");
+  }
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    if (response.status === 403) {
+      throw new StaffDataError("Only Owners and Admins can email staff invitations.");
+    }
+    if (response.status === 404) {
+      throw new StaffDataError("Pending invitation was not found or has expired.");
+    }
+    if (response.status === 429) {
+      throw new StaffDataError("Too many email requests. Please try again later.");
+    }
+    throw new StaffDataError("The invitation email could not be sent. Share the token securely.");
+  }
+  if (body === null || typeof body !== "object") {
+    throw new StaffDataError("The invitation email response was invalid.");
+  }
+  const record = body as Record<string, unknown>;
+  const status = typeof record.status === "string" ? record.status : "unknown";
+  const manual =
+    typeof record.manualDelivery === "object" &&
+    record.manualDelivery !== null &&
+    !Array.isArray(record.manualDelivery)
+      ? (record.manualDelivery as Record<string, unknown>)
+      : null;
+  return {
+    status,
+    sent: status === "sent",
+    ...(manual !== null && typeof manual.actionUrl === "string"
+      ? { manualActionUrl: manual.actionUrl }
+      : {}),
+    ...(manual !== null && typeof manual.text === "string" ? { manualText: manual.text } : {}),
+    ...(typeof record.providerMessageId === "string"
+      ? { providerMessageId: record.providerMessageId }
+      : {}),
+  };
+}
+
 export async function revokeStaffInvitation(invitationId: string): Promise<void> {
   const client = requireClient();
   const { error } = await client.rpc("staff_revoke_invitation", {

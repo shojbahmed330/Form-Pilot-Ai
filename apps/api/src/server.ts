@@ -8,6 +8,7 @@ import { loadDocumentAccessDependencies } from "./documents/runtime.js";
 import { loadDocumentUploadService } from "./documents/upload-runtime.js";
 import { loadHandoffDependencies } from "./handoffs/runtime.js";
 import { loadBrowserRelayService } from "./handoffs/relay-service.js";
+import { loadEmailRuntimeDependencies } from "./notifications/runtime.js";
 import { createLoggerOptions } from "./observability/logger.js";
 import { loadOrchestratorRuntime } from "./orchestrator/runtime.js";
 import { loadWorkerApiDependencies } from "./workers/runtime.js";
@@ -17,7 +18,12 @@ const sessionResolver = loadSupabaseSessionResolver(process.env);
 const documentAccess = loadDocumentAccessDependencies(process.env);
 const documentUpload = loadDocumentUploadService(process.env);
 const aiProvider = loadOpenRouterProvider(process.env);
-const orchestrator = loadOrchestratorRuntime(process.env);
+const emailRuntime = loadEmailRuntimeDependencies(process.env);
+const orchestrator = loadOrchestratorRuntime(process.env, {
+  ...(emailRuntime.emailWorkflows === undefined
+    ? {}
+    : { emailWorkflows: emailRuntime.emailWorkflows }),
+});
 const documentRequests = loadDocumentRequestDependencies(process.env, {
   ...(orchestrator === undefined
     ? {}
@@ -45,6 +51,7 @@ const app = buildApp({
   ...(orchestrator === undefined ? {} : { orchestrator }),
   ...(handoffs === undefined ? {} : { handoffs }),
   ...(relay === undefined ? {} : { relay }),
+  ...(emailRuntime.authEmails === undefined ? {} : { emailAuth: emailRuntime.authEmails }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),
   ...(workerApi === undefined ? {} : { workerApi }),

@@ -34,6 +34,7 @@ import {
   removeStaffAssignment,
   removeStaffMember,
   revokeStaffInvitation,
+  sendStaffInvitationEmail,
   StaffDataError,
   submitStaffApplicationForReview,
   updateOrganization,
@@ -415,6 +416,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [inviteRole, setInviteRole] = useState<StaffWorkspace["role"]>("reviewer");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteManualText, setInviteManualText] = useState<string | null>(null);
   const [assignmentCustomerId, setAssignmentCustomerId] = useState("");
   const [assignmentMemberId, setAssignmentMemberId] = useState("");
   const [assignmentRole, setAssignmentRole] = useState<"operator" | "reviewer">("operator");
@@ -541,15 +543,52 @@ export function StaffApp({ pathname }: { pathname: string }) {
     setInviteBusy(true);
     setNotice(null);
     setInviteToken(null);
+    setInviteManualText(null);
 
     try {
       const created = await createStaffInvitation(inviteEmail, inviteRole);
       setInviteToken(created.token);
       setInviteEmail("");
-      setNotice({
+
+      let notice: { variant: "success" | "error"; message: string } = {
         variant: "success",
         message: "Invitation created. Share the token securely; email delivery is not connected.",
-      });
+      };
+      try {
+        const emailed = await sendStaffInvitationEmail({
+          email: created.email,
+          role: created.role,
+          token: created.token,
+          expiresAt: created.expiresAt,
+        });
+        if (emailed?.sent === true) {
+          notice = {
+            variant: "success",
+            message: `Invitation created and emailed to ${created.email}.`,
+          };
+        } else if (emailed?.manualText !== undefined) {
+          setInviteManualText(emailed.manualText);
+          notice = {
+            variant: "success",
+            message:
+              "Invitation created. Email delivery is not connected; copy and share the message securely.",
+          };
+        } else if (emailed !== null && emailed !== undefined) {
+          setInviteManualText(emailed.manualText ?? null);
+          notice = {
+            variant: "success",
+            message:
+              "Invitation created. Share the token securely; email delivery is not connected.",
+          };
+        }
+      } catch {
+        notice = {
+          variant: "error",
+          message: "Invitation created, but the email could not be sent. Share the token securely.",
+        };
+      }
+
+      setNotice(notice);
       await loadWorkspace();
     } catch (actionError) {
       setNotice({
@@ -1320,6 +1359,13 @@ export function StaffApp({ pathname }: { pathname: string }) {
                 {inviteToken === null ? null : (
                   <Alert variant="success" title="Invitation token (share securely)">
                     <code className="break-all text-xs">{inviteToken}</code>
+                  </Alert>
+                )}
+                {inviteManualText === null ? null : (
+                  <Alert variant="info" title="Invitation message (copy and send securely)">
+                    <pre className="whitespace-pre-wrap break-words font-sans text-xs">
+                      {inviteManualText}
+                    </pre>
                   </Alert>
                 )}
               </form>

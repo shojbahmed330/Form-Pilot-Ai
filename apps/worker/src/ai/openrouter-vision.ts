@@ -13,6 +13,8 @@ export type OpenRouterVisionConfig = {
   promptVersion: string;
   siteUrl?: string;
   appName?: string;
+  /** Optional owner-reviewed provider slug allowlist (sent as provider.only). */
+  allowedProviders?: string[];
 };
 
 export type OpenRouterVisionImage = {
@@ -136,6 +138,35 @@ function validateApiKey(value: string | undefined): string | undefined {
   return trimmed;
 }
 
+const PROVIDER_SLUG_PATTERN = /^[a-z0-9][a-z0-9._/-]{0,99}$/;
+
+function parseAllowedProviders(value: string | undefined): string[] | undefined {
+  if (value === undefined || value.trim().length === 0) return undefined;
+  const items = value
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item.length > 0);
+  if (items.length === 0 || items.length > 20) {
+    throw new AiWorkerError(
+      "invalid_provider_config",
+      "AI_PROVIDER_ALLOWED_PROVIDERS must contain 1-20 provider slugs.",
+      { retryable: false },
+    );
+  }
+  const unique: string[] = [];
+  for (const item of items) {
+    if (!PROVIDER_SLUG_PATTERN.test(item)) {
+      throw new AiWorkerError(
+        "invalid_provider_config",
+        "AI_PROVIDER_ALLOWED_PROVIDERS contains an invalid provider slug.",
+        { retryable: false },
+      );
+    }
+    if (!unique.includes(item)) unique.push(item);
+  }
+  return unique;
+}
+
 export function parseOpenRouterVisionEnv(
   env: Record<string, string | undefined>,
 ): OpenRouterVisionConfig {
@@ -172,6 +203,8 @@ export function parseOpenRouterVisionEnv(
   if (siteUrl !== undefined) config.siteUrl = siteUrl;
   const appName = validateText(env.AI_PROVIDER_APP_NAME, 120);
   if (appName !== undefined) config.appName = appName;
+  const allowedProviders = parseAllowedProviders(env.AI_PROVIDER_ALLOWED_PROVIDERS);
+  if (allowedProviders !== undefined) config.allowedProviders = allowedProviders;
   return config;
 }
 
@@ -297,7 +330,11 @@ export function createOpenRouterVisionProvider(
             ],
             response_format: { type: "json_object" },
             // Mandatory privacy routing: ZDR-only endpoints, no data collection.
-            provider: { zdr: true, data_collection: "deny" },
+            provider: {
+              zdr: true,
+              data_collection: "deny",
+              ...(config.allowedProviders === undefined ? {} : { only: config.allowedProviders }),
+            },
           }),
           signal: invocation.signal ?? AbortSignal.timeout(config.timeoutMs),
         });

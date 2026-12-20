@@ -58,9 +58,11 @@ describe("OpenRouter API provider", () => {
         model: string;
         messages: Array<{ role: string; content: string }>;
         response_format: { type: string };
+        provider: { zdr: boolean; data_collection: string; only?: string[] };
       };
       expect(body.model).toBe("openai/gpt-4o-mini");
       expect(body.response_format).toEqual({ type: "json_object" });
+      expect(body.provider).toEqual({ zdr: true, data_collection: "deny" });
       expect(body.messages[0]?.content).toContain("untrusted data");
       expect(body.messages[1]?.content).toBe("Extract the requested fields.");
 
@@ -101,6 +103,35 @@ describe("OpenRouter API provider", () => {
     });
     expect(result.responseHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(result)).not.toContain("synthetic-openrouter-key-not-real");
+  });
+
+  it("supports an optional owner-reviewed provider allowlist while preserving ZDR/data_collection", async () => {
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        provider: { zdr: boolean; data_collection: string; only?: string[] };
+      };
+      expect(body.provider).toEqual({
+        zdr: true,
+        data_collection: "deny",
+        only: ["cloudflare", "deepinfra"],
+      });
+      return jsonResponse({ choices: [{ message: { content: '{"fields":[]}' } }] });
+    });
+    const config = parseOpenRouterEnv({
+      ...enabledEnv,
+      AI_PROVIDER_ALLOWED_PROVIDERS: "Cloudflare, deepinfra, cloudflare",
+    });
+    expect(config.allowedProviders).toEqual(["cloudflare", "deepinfra"]);
+    const provider = createOpenRouterProvider(config, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(
+      provider.invoke({ operation: "extract_documents", prompt: "x" }),
+    ).resolves.toMatchObject({ output: { fields: [] } });
+
+    expect(() =>
+      parseOpenRouterEnv({ ...enabledEnv, AI_PROVIDER_ALLOWED_PROVIDERS: "bad provider!" }),
+    ).toThrow(/invalid provider slug/i);
   });
 
   it("sends multimodal image attachments for model-based document OCR/extraction", async () => {

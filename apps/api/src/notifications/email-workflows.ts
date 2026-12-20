@@ -348,6 +348,27 @@ export class EmailWorkflowService {
     );
   }
 
+  getDeliveryStatus(): {
+    liveDeliveryEnabled: boolean;
+    domainVerified: boolean;
+    provider: string | null;
+    providerConfigured: boolean;
+    providerEnabled: boolean;
+    fromDomain: string | null;
+  } {
+    const from = this.transport?.config.from ?? this.config.from ?? null;
+    const address =
+      from === null ? null : (/<([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)>$/.exec(from)?.[1] ?? from);
+    return {
+      liveDeliveryEnabled: this.liveDeliveryEnabled,
+      domainVerified: this.config.domainVerified,
+      provider: this.transport?.config.provider ?? null,
+      providerConfigured: this.transport !== undefined,
+      providerEnabled: this.transport?.config.enabled ?? false,
+      fromDomain: address === null ? null : (address.split("@")[1]?.toLowerCase() ?? null),
+    };
+  }
+
   async deliver(input: DeliverEmailWorkflowInput): Promise<EmailWorkflowResult> {
     if (!EMAIL_WORKFLOW_PURPOSES.includes(input.purpose)) {
       throw new Error("Email workflow purpose is invalid.");
@@ -417,11 +438,11 @@ export class EmailWorkflowService {
     const manualDelivery: ManualDeliveryPayload = {
       subject,
       text,
+      ...(data.action_url === undefined ? {} : { actionUrl: data.action_url }),
       ...(issuedToken === undefined
         ? {}
         : {
             token: issuedToken.token,
-            actionUrl: data.action_url,
             expiresAt: issuedToken.expiresAt,
           }),
     };

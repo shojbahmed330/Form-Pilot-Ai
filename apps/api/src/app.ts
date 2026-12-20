@@ -17,6 +17,8 @@ import type { BrowserRelayService } from "./handoffs/relay-service.js";
 import { registerHandoffRoutes } from "./handoffs/routes.js";
 import type { HandoffService } from "./handoffs/service.js";
 import type { DocumentUploadService } from "./documents/upload-service.js";
+import type { AuthEmailWorkflowService } from "./notifications/auth-email-workflows.js";
+import { registerEmailWorkflowRoutes } from "./notifications/email-routes.js";
 import { registerAutomationRoutes } from "./orchestrator/routes.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import { registerWorkerApiRoutes, type WorkerRouteDeps } from "./workers/routes.js";
@@ -44,6 +46,7 @@ export type AppDependencies = {
   orchestrator?: AutomationOrchestratorService;
   handoffs?: HandoffService;
   relay?: BrowserRelayService;
+  emailAuth?: AuthEmailWorkflowService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
   workerApi?: WorkerRouteDeps;
@@ -120,6 +123,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.relay !== undefined) {
     registerRelayRoutes(app, {
       service: deps.relay,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.emailAuth !== undefined) {
+    registerEmailWorkflowRoutes(app, {
+      service: deps.emailAuth,
       sessionResolver: app.services.sessionResolver,
     });
   }

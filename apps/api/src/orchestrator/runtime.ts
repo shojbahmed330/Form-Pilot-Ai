@@ -1,4 +1,5 @@
 import { SupabaseDocumentRequestRepository } from "../document-requests/supabase-repository.js";
+import type { EmailWorkflowService } from "../notifications/email-workflows.js";
 import { loadJobSignalPublisher } from "../queue/job-signal.js";
 import { AutomationOrchestratorService } from "./engine.js";
 import { createLiveOrchestratorAdapters } from "./live-adapters.js";
@@ -9,6 +10,7 @@ export type OrchestratorRuntimeOptions = {
   now?: () => Date;
   retryBaseMs?: number;
   retryMaxMs?: number;
+  emailWorkflows?: EmailWorkflowService;
 };
 
 /**
@@ -49,6 +51,7 @@ export function loadOrchestratorRuntime(
     supabase,
     documentRequestsRepository,
     signalPublisher,
+    ...(options.emailWorkflows === undefined ? {} : { emailWorkflows: options.emailWorkflows }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
 

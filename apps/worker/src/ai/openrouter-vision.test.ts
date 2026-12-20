@@ -90,6 +90,27 @@ describe("worker OpenRouter vision provider (ZDR-only)", () => {
     );
   });
 
+  it("supports optional reviewed provider allowlisting with mandatory ZDR/no-collection", async () => {
+    const fetchMock = vi.fn(async () => completionResponse(JSON.stringify({ fields: [] })));
+    const config = parseOpenRouterVisionEnv({
+      AI_PROVIDER_ENABLED: "true",
+      AI_PROVIDER_API_KEY: "synthetic-openrouter-key",
+      AI_PROVIDER_ALLOWED_PROVIDERS: "cloudflare,deepinfra",
+    });
+    expect(config.allowedProviders).toEqual(["cloudflare", "deepinfra"]);
+    const provider = createOpenRouterVisionProvider(config, {
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await provider.invoke({ operation: "extract_documents", prompt: "x" });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as { provider: Record<string, unknown> };
+    expect(body.provider).toEqual({
+      zdr: true,
+      data_collection: "deny",
+      only: ["cloudflare", "deepinfra"],
+    });
+  });
+
   it("rejects non-local HTTP endpoints", () => {
     expect(() =>
       parseOpenRouterVisionEnv({ AI_PROVIDER_BASE_URL: "http://openrouter.ai/api/v1" }),

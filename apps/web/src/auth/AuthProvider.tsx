@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { AuthContext, type AuthContextValue, type AuthResult, type AuthStatus } from "./context";
+import { resetPasswordViaEmailApi, signUpViaEmailApi } from "./email-auth-api";
 import { resolveUiRole } from "./role";
 
 type AuthProviderProps = {
@@ -145,6 +146,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       async signUp({ email, password, fullName }) {
         if (supabase === null) return unavailable;
 
+        const emailApiResult = await signUpViaEmailApi({ email, password, fullName });
+        if (emailApiResult !== null) {
+          return emailApiResult;
+        }
+
         const { data, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
@@ -182,6 +188,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       },
       async resetPassword(email) {
         if (supabase === null) return unavailable;
+
+        const emailApiResult = await resetPasswordViaEmailApi(email);
+        if (emailApiResult !== null) {
+          return emailApiResult;
+        }
 
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${window.location.origin}/portal/reset-password`,

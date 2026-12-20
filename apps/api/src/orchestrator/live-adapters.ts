@@ -16,6 +16,8 @@ import {
 import type { DocumentRequestRepository } from "../document-requests/service.js";
 import { SupabaseDocumentRequestRepository } from "../document-requests/supabase-repository.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
+import type { EmailWorkflowService } from "../notifications/email-workflows.js";
+import { sendOrchestratorNotificationEmail } from "../notifications/transactional-email.js";
 import type { JobSignalPublisher } from "../queue/job-signal.js";
 import { OrchestratorStageError, type AutomationAdapters } from "./types.js";
 
@@ -23,6 +25,7 @@ export type LiveOrchestratorAdaptersOptions = {
   supabase: SupabaseServerConfig;
   documentRequestsRepository?: DocumentRequestRepository;
   signalPublisher?: JobSignalPublisher;
+  emailWorkflows?: EmailWorkflowService;
   now?: () => Date;
 };
 
@@ -1326,6 +1329,19 @@ export function createLiveOrchestratorAdapters(
               },
               created_at: now().toISOString(),
             }),
+          });
+        }
+        if (options.emailWorkflows !== undefined) {
+          await sendOrchestratorNotificationEmail({
+            client,
+            emailWorkflows: options.emailWorkflows,
+            tenantId: input.tenantId,
+            customerId: input.customerId,
+            operatorMemberId: input.operatorMemberId,
+            audience: input.audience,
+            kind: input.kind,
+            title,
+            body,
           });
         }
       },

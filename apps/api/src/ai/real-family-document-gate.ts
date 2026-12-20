@@ -62,6 +62,22 @@ export function evaluateFamilyDocumentTestReadiness(
   if (!isTrue(env.DOCUMENT_STORAGE_PROVIDER_LOCAL_QUARANTINE_CONFIRMED)) {
     blockers.push("private_quarantine_storage_confirmation_missing");
   }
+  for (const [flagName, blocker] of [
+    ["OPENROUTER_ORG_DPA_CONFIRMED", "openrouter_organization_dpa_confirmation_missing"],
+    [
+      "OPENROUTER_TEMPORARY_OUTPUT_STORAGE_DISABLED",
+      "openrouter_temporary_output_storage_disable_unconfirmed",
+    ],
+    ["OPENROUTER_INPUT_OUTPUT_LOGGING_DISABLED", "openrouter_input_output_logging_off_unconfirmed"],
+    ["OPENROUTER_SENSITIVE_DATA_CONSENT_LEGAL_OK", "openrouter_sensitive_data_legal_basis_missing"],
+    ["OPENROUTER_BIOMETRIC_DATA_CONTROL", "openrouter_biometric_prohibited_data_control_missing"],
+    [
+      "OPENROUTER_ZDR_PROVIDER_POLICIES_REVIEWED",
+      "openrouter_zdr_provider_policies_review_missing",
+    ],
+  ] as const) {
+    if (!isTrue(env[flagName])) blockers.push(blocker);
+  }
   return {
     ready: blockers.length === 0,
     scope: "family_dev_test_only",

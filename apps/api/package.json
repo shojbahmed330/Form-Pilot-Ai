@@ -11,6 +11,7 @@
     "start:env": "node --env-file=../../.env.local dist/server.js",
     "smoke:openrouter": "node --env-file=../../.env.local dist/ai/openrouter-smoke.js",
     "smoke:openrouter:vision": "node --env-file=../../.env.local dist/ai/openrouter-smoke.js --vision",
+    "verify:openrouter-policy": "node --env-file=../../.env.local dist/ai/openrouter-policy-verify.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:run": "vitest run"
