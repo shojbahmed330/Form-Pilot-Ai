@@ -6,3 +6,5 @@ docs/
 answer.md
 README.md
 AGENTS.md
+*.ps1
+*.cmd

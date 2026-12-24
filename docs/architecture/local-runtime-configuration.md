@@ -1,6 +1,6 @@
 # Local Runtime Configuration (Server Secrets & OpenRouter)
 
-**Status:** 2026-12-19. Local/development instructions. Never commit real secrets.
+**Status:** 2026-12-19; local toolchain path updated 2026-12-25. Local/development instructions. Never commit real secrets. Portable toolchain now lives on `H:\FormPilotTools`; see `docs/architecture/local-windows-toolchain.md` and dot-source `.\scripts\use-local-toolchain.ps1` in PowerShell before running commands.
 
 ## Where secrets go
 

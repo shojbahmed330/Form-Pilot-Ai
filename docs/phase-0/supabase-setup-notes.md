@@ -6,10 +6,12 @@
 
 - Docker Desktop client/server `29.10.1`; Docker Compose `5.8.1`.
 - Supabase CLI `3.6.0`.
-- PostgreSQL `17.12` server and client.
-- Node `26.13.0` at `C:\Users\rajsh\AppData\Local\FormPilotTools\node-v26.13.0-win-x64`.
-- pnpm `12.27.0`.
+- PostgreSQL `17.12` server and client (now portable at `H:\FormPilotTools\pgsql`).
+- Node `26.13.0` at `H:\FormPilotTools\node-v26.13.0-win-x64`.
+- pnpm `12.27.0` at `H:\FormPilotTools\bin\pnpm.exe`.
 - WSL Ubuntu is broken (missing `F:\WSL\...\ext4.vhdx`), but Docker Linux containers work and are unaffected.
+
+See `docs/architecture/local-windows-toolchain.md` for the H: toolchain layout and post-Windows-reinstall setup.
 
 ## Prerequisites
 
@@ -20,7 +22,8 @@
 ## Local commands
 
 ```powershell
-. C:\Users\rajsh\AppData\Local\FormPilotTools\dev-env.ps1
+. H:\FormPilotTools\dev-env.ps1
+# or from the repo root: . .\scripts\use-local-toolchain.ps1
 supabase start
 supabase status
 supabase migration up

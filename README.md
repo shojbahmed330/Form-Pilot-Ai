@@ -39,6 +39,7 @@ Do not treat planning documents as evidence of runtime security testing.
 - [Development runbook](docs/phase-0/development-runbook.md)
 - [Environment variables](docs/phase-0/environment-variables.md)
 - [Supabase local setup](docs/phase-0/supabase-setup-notes.md)
+- [Local Windows toolchain (H: drive)](docs/architecture/local-windows-toolchain.md)
 - [Customer account deletion](docs/phase-0/customer-account-deletion.md)
 - [Backup deletion architecture](docs/phase-0/backup-deletion-architecture.md)
 - [Encryption integration plan](docs/phase-0/encryption-integration-plan.md)

@@ -1,5 +1,11 @@
 # FormPilot AI — Agent Instructions
 
+## Local Windows toolchain (H: drive)
+- Portable project tools are on `H:\FormPilotTools\` (Node `26.13.0`, pnpm `12.27.0`, PostgreSQL `17.12`, Supabase CLI `3.6.0`, Playwright Chromium, Git). The pnpm store and project `node_modules` are already on H:.
+- Do not rely on `C:\Users\rajsh\AppData\Local\FormPilotTools` or other C: user-profile tool paths.
+- If `node`, `pnpm`, `psql`, `supabase`, `git`, or Playwright browsers are unavailable in PowerShell, run `. .\scripts\use-local-toolchain.ps1` first (sets PATH and `PLAYWRIGHT_BROWSERS_PATH` for the session).
+- After a Windows reinstall, run `H:\FormPilotTools\setup-windows.cmd` once, then open a new terminal. See `docs/architecture/local-windows-toolchain.md`.
+
 ## Mandatory first step: read-only audit
 Read this file and all relevant project documentation. Inventory the repository, identify actual code/configuration/tests/migrations, and compare observed implementation with the intended product and security requirements. Produce an evidence-based report with file paths and line numbers. Do not modify files during this audit.
 
