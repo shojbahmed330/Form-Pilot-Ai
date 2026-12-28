@@ -30,8 +30,6 @@ const cancelStaffAutomationJob = vi.fn();
 const approveStaffAutomationJob = vi.fn();
 const advanceStaffAutomationJob = vi.fn();
 const createStaffDocumentUploadToken = vi.fn();
-const recordStaffManualSubmission = vi.fn();
-const getStaffDocumentSignedUrl = vi.fn();
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
@@ -47,8 +45,6 @@ vi.mock("./api", () => ({
   approveStaffAutomationJob: (...args: unknown[]) => approveStaffAutomationJob(...args),
   advanceStaffAutomationJob: (...args: unknown[]) => advanceStaffAutomationJob(...args),
   createStaffDocumentUploadToken: (...args: unknown[]) => createStaffDocumentUploadToken(...args),
-  recordStaffManualSubmission: (...args: unknown[]) => recordStaffManualSubmission(...args),
-  getStaffDocumentSignedUrl: (...args: unknown[]) => getStaffDocumentSignedUrl(...args),
   updateStaffMemberRole: (...args: unknown[]) => updateStaffMemberRole(...args),
   removeStaffMember: (...args: unknown[]) => removeStaffMember(...args),
   updateOrganization: (...args: unknown[]) => updateOrganization(...args),
@@ -347,8 +343,6 @@ beforeEach(() => {
   approveStaffAutomationJob.mockReset();
   advanceStaffAutomationJob.mockReset();
   createStaffDocumentUploadToken.mockReset();
-  recordStaffManualSubmission.mockReset();
-  getStaffDocumentSignedUrl.mockReset();
 });
 
 describe("StaffApp", () => {
@@ -1023,123 +1017,6 @@ describe("StaffApp", () => {
     expect(
       screen.getByText("Document upload link created. Share it with the customer."),
     ).toBeInTheDocument();
-  });
-
-  it("offers manual-assisted filing with copy-ready fields, vault documents, and receipt entry", async () => {
-    const manualWorkspace = {
-      ...workspace,
-      applications: [
-        {
-          id: "app-manual",
-          customerId: "cust-manual",
-          title: "BDJobs Application",
-          destinationName: "BDJobs",
-          status: "approved",
-          updatedAt: "2026-12-28T10:00:00.000Z",
-        },
-      ],
-      applicationFields: [
-        {
-          id: "field-1",
-          applicationId: "app-manual",
-          fieldKey: "full_name",
-          fieldValue: "Synthetic Applicant",
-          verificationStatus: "verified",
-        },
-      ],
-      applicationSnapshots: [
-        {
-          id: "snap-1",
-          applicationId: "app-manual",
-          customerId: "cust-manual",
-          title: "BDJobs Application",
-          destinationName: "BDJobs",
-          fields: [
-            { kind: "field", fieldKey: "full_name", value: "Synthetic Applicant" },
-            { kind: "field", fieldKey: "email", value: "synthetic@example.test" },
-          ],
-          createdAt: "2026-12-28T09:59:00.000Z",
-        },
-      ],
-      applicationStatusHistory: [],
-      customerDocuments: [
-        {
-          id: "doc-1",
-          customerId: "cust-manual",
-          category: "passport",
-          scope: "vault",
-          status: "active",
-          currentVersionId: "version-1",
-          expiresAt: null,
-          updatedAt: "2026-12-28T09:58:00.000Z",
-        },
-      ],
-    };
-    loadStaffWorkspace.mockResolvedValue(manualWorkspace);
-    loadStaffAutomationJobs.mockResolvedValue([
-      automationJobFixture({
-        applicationId: "app-manual",
-        plan: { deadline: "2027-01-15" },
-      }),
-    ]);
-    getStaffDocumentSignedUrl.mockResolvedValue({
-      documentId: "doc-1",
-      url: "https://signed.example.test/passport",
-      expiresAt: "2026-12-28T10:05:00.000Z",
-    });
-    recordStaffManualSubmission.mockResolvedValue({
-      applicationId: "app-manual",
-      customerId: "cust-manual",
-      status: "submitted",
-      submittedAt: "2026-12-28T10:00:00.000Z",
-      receiptReference: "BDJ-2026-0001",
-      note: "Manual submission",
-    });
-
-    renderApp("/app/applications");
-
-    expect(await screen.findByText("Manual-assisted mode")).toBeInTheDocument();
-    expect(await screen.findByText(/Deadline: 2027-01-15/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("textbox", {
-        name: "Copy value full_name for BDJobs Application",
-      }),
-    ).toHaveValue("Synthetic Applicant");
-    expect(
-      screen.getByRole("textbox", {
-        name: "Copy value email for BDJobs Application",
-      }),
-    ).toHaveValue("synthetic@example.test");
-
-    fireEvent.click(screen.getByRole("button", { name: "Get document link" }));
-    await waitFor(() => expect(getStaffDocumentSignedUrl).toHaveBeenCalledWith("doc-1"));
-    expect(await screen.findByRole("link", { name: "Open document" })).toHaveAttribute(
-      "href",
-      "https://signed.example.test/passport",
-    );
-
-    fireEvent.change(
-      screen.getByRole("textbox", {
-        name: "Receipt or reference for BDJobs Application",
-      }),
-      { target: { value: "BDJ-2026-0001" } },
-    );
-    fireEvent.change(
-      screen.getByRole("textbox", {
-        name: "Manual submission note for BDJobs Application",
-      }),
-      { target: { value: "Manual submission" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Record manual submission" }));
-
-    await waitFor(() =>
-      expect(recordStaffManualSubmission).toHaveBeenCalledWith(
-        "app-manual",
-        "BDJ-2026-0001",
-        "Manual submission",
-      ),
-    );
-    expect(await screen.findByText("Manual submission recorded.")).toBeInTheDocument();
   });
 
   it("supports pause and cancel autopilot job actions", async () => {

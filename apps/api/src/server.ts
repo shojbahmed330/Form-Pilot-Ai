@@ -1,6 +1,5 @@
 import { buildApp } from "./app.js";
 import { loadOpenRouterProvider } from "./ai/openrouter-provider.js";
-import { loadManualSubmissionService } from "./applications/manual-submission.js";
 import { loadAuditArchiveDependencies } from "./audit/runtime.js";
 import { loadSupabaseSessionResolver } from "./auth/supabase-session-resolver.js";
 import { loadApiEnv } from "./config/env.js";
@@ -41,7 +40,6 @@ const documentRequests = loadDocumentRequestDependencies(process.env, {
 const handoffs = loadHandoffDependencies(process.env);
 const relay = loadBrowserRelayService(process.env);
 const auditArchives = loadAuditArchiveDependencies(process.env);
-const manualSubmission = loadManualSubmissionService(process.env);
 const workerApi = loadWorkerApiDependencies(process.env);
 if (workerApi !== undefined && orchestrator !== undefined) {
   workerApi.service.setAiCompletionHandler(async ({ tenantId, automationJobId }) => {
@@ -61,7 +59,6 @@ const app = buildApp({
   ...(emailRuntime.authEmails === undefined ? {} : { emailAuth: emailRuntime.authEmails }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),
-  ...(manualSubmission === undefined ? {} : { manualSubmission }),
   ...(workerApi === undefined ? {} : { workerApi }),
 });
 
