@@ -382,6 +382,7 @@ export function StaffChatPanel() {
             { label: "Apply for a role", value: "apply for " },
             { label: "Check status", value: "status" },
             { label: "Verify site", value: "site check " },
+            { label: "Settings", value: "settings" },
           ].map((suggestion) => (
             <button
               key={suggestion.label}

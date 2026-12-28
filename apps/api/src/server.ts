@@ -49,6 +49,7 @@ const staffChat = loadStaffChatService(process.env, {
   ...(orchestrator === undefined ? {} : { orchestrator }),
   ...(documentRequests === undefined ? {} : { documentRequests }),
   ...(emailRuntime.authEmails === undefined ? {} : { authEmails: emailRuntime.authEmails }),
+  ...(aiProvider === undefined ? {} : { aiProvider }),
 });
 const handoffs = loadHandoffDependencies(process.env);
 const relay = loadBrowserRelayService(process.env);

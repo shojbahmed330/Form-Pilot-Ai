@@ -1,6 +1,7 @@
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { isUuid } from "@formpilot/shared/ids";
 import { AUTOMATION_ACTIVE_STATUSES } from "@formpilot/shared/orchestrator";
+import type { OpenRouterProvider } from "../ai/openrouter-provider.js";
 import { requireStaff } from "../auth/guards.js";
 import type { Principal, StaffPrincipal } from "../auth/principal.js";
 import {
@@ -25,6 +26,7 @@ export type StaffChatServiceOptions = {
   orchestrator?: AutomationOrchestratorService;
   documentRequests?: DocumentRequestService;
   authEmails?: AuthEmailWorkflowService;
+  aiProvider?: OpenRouterProvider;
   appBaseUrl?: string;
   codeSecret: string;
   now?: () => Date;
@@ -92,9 +94,45 @@ const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_SECONDS = 1800;
 const HELP_MESSAGE =
-  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• advance — advance the current job to its next step\n• approve — record customer approval and submit the current job (when awaiting approval)\n• site check <url or domain> — verify Website Registry / ToS / hostname status (read-only)\n• site request <url or domain> [reason] — ask Platform Super Admin to review a site\n• site approve <url or domain> [reason] — approve a verified registry entry/hostname (Platform Super Admin only)\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
+  "Here is what I can do:\n" +
+  "? connect customer <email or phone> ? send OTP and connect for 30 minutes\n" +
+  "? apply for <role> at https://... ? start an AI application (optional: by YYYY-MM-DD)\n" +
+  "? status ? check the current job and get a QR/link for missing documents\n" +
+  "? advance / approve ? advance the job or record approval and submit\n" +
+  "? settings ? show organization, shops, staff, invitation and retention settings\n" +
+  "? update settings in plain language: rename organization, change slug, enable/disable invitations, max expiry days, audit retention days\n" +
+  "? staff ? list staff; invite <email> as <role>; change <name> to <role>; remove <name>\n" +
+  "? create shop <name>; list shops; create workspace <name> ... (Platform Super Admin)\n" +
+  "? site check / site request / site approve <url or domain>\n" +
+  "You can write in English, Banglish or Bengali ? I will understand.\n\n" +
+  "Type help anytime to see this list.";
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
+
+function parseLooseJson(output: unknown): Record<string, unknown> | null {
+  if (typeof output === "object" && output !== null && !Array.isArray(output)) {
+    return output as Record<string, unknown>;
+  }
+  if (typeof output !== "string") return null;
+  let text = output.trim();
+  if (text.startsWith("```")) {
+    text = text
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/```\s*$/i, "")
+      .trim();
+  }
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as unknown;
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function extractSiteTarget(message: string): { host: string; url?: string; raw: string } | null {
   const urlMatch = URL_PATTERN.exec(message);
@@ -160,6 +198,7 @@ export class StaffChatService {
   private readonly orchestrator: AutomationOrchestratorService | undefined;
   private readonly documentRequests: DocumentRequestService | undefined;
   private readonly authEmails: AuthEmailWorkflowService | undefined;
+  private readonly aiProvider: OpenRouterProvider | undefined;
   private readonly appBaseUrl: string | undefined;
   private readonly codeSecret: string;
   private readonly now: () => Date;
@@ -179,6 +218,7 @@ export class StaffChatService {
     this.orchestrator = options.orchestrator;
     this.documentRequests = options.documentRequests;
     this.authEmails = options.authEmails;
+    this.aiProvider = options.aiProvider;
     this.appBaseUrl = options.appBaseUrl?.replace(/\/+$/, "");
     this.codeSecret = options.codeSecret;
     this.now = options.now ?? (() => new Date());
@@ -219,6 +259,9 @@ export class StaffChatService {
     }
     if (/^(status|job status|check status)$/i.test(message)) {
       return await this.handleJobStatus(staff, memberId, input.sessionId, input.jobId);
+    }
+    if (/^(settings|show settings|setting)$/i.test(message)) {
+      return await this.handleShowSettings(staff);
     }
     if (/^(site check|check site|verify site)\b/i.test(message)) {
       return await this.handleSiteCheck(message);
@@ -266,6 +309,18 @@ export class StaffChatService {
 
     if (/\bapply\b/i.test(message)) {
       return await this.handleApplyCommand(staff, memberId, input.sessionId, message);
+    }
+
+    if (this.aiProvider !== undefined && this.aiProvider.config.enabled) {
+      const natural = await this.handleNaturalLanguage(
+        staff,
+        accessToken,
+        memberId,
+        message,
+        input.sessionId,
+        input.jobId,
+      );
+      if (natural !== undefined) return natural;
     }
 
     return {
@@ -378,6 +433,592 @@ export class StaffChatService {
       base.reply = `Customer approval recorded (operator-attested via chat). ${base.reply}`;
     }
     return base;
+  }
+
+  private async handleShowSettings(staff: StaffPrincipal): Promise<ChatReply> {
+    const [org, settings, shops, members] = await Promise.all([
+      this.getOrganization(staff.tenantId),
+      this.getOrganizationSettings(staff.tenantId),
+      this.listShops(staff.tenantId),
+      this.listMembers(staff.tenantId),
+    ]);
+    const lines = [
+      `⚙️ Settings for ${org.name ?? "this workspace"}${org.slug ? ` (${org.slug})` : ""}`,
+      `• Your role: ${staff.role}`,
+      `• Staff invitations: ${settings.invitationsEnabled ? "enabled" : "disabled"}`,
+      `• Max invitation expiry: ${settings.maxExpiryDays} days`,
+      `• Audit retention preference: ${settings.auditRetentionDays} days`,
+      `• Shops (${shops.length}): ${shops.length === 0 ? "none" : shops.map((shop) => `${shop.name} [${shop.status}]`).join(", ")}`,
+      `• Staff (${members.length}): ${members.length === 0 ? "none" : members.map((m) => `${m.displayName ?? "Unnamed"} (${m.role})`).join(", ")}`,
+      "",
+      "Tell me what to change in plain language, e.g. `rename organization to Unique Store`, `disable staff invitations`, `set max invitation expiry to 14 days`, `change Rahim to operator`, `create shop Uttara Branch`.",
+    ];
+    return { kind: "info", reply: lines.join("\n") };
+  }
+
+  private async getOrganization(organizationId: string): Promise<{ name?: string; slug?: string }> {
+    try {
+      const rows = await this.client.json<Array<{ name?: unknown; slug?: unknown }>>(
+        `/rest/v1/organizations?id=eq.${encodeURIComponent(
+          organizationId,
+        )}&select=name,slug&limit=1`,
+      );
+      const row = rows[0];
+      return {
+        ...(typeof row?.name === "string" ? { name: row.name } : {}),
+        ...(typeof row?.slug === "string" ? { slug: row.slug } : {}),
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  private async getOrganizationSettings(organizationId: string): Promise<{
+    invitationsEnabled: boolean;
+    maxExpiryDays: number;
+    auditRetentionDays: number;
+  }> {
+    try {
+      const rows = await this.client.json<
+        Array<{
+          invitations_enabled?: unknown;
+          invitation_max_expiry_days?: unknown;
+          audit_retention_days?: unknown;
+        }>
+      >(
+        `/rest/v1/organization_settings?organization_id=eq.${encodeURIComponent(
+          organizationId,
+        )}&select=invitations_enabled,invitation_max_expiry_days,audit_retention_days&limit=1`,
+      );
+      const row = rows[0];
+      return {
+        invitationsEnabled: row?.invitations_enabled !== false,
+        maxExpiryDays:
+          typeof row?.invitation_max_expiry_days === "number" ? row.invitation_max_expiry_days : 30,
+        auditRetentionDays:
+          typeof row?.audit_retention_days === "number" ? row.audit_retention_days : 365,
+      };
+    } catch {
+      return { invitationsEnabled: true, maxExpiryDays: 30, auditRetentionDays: 365 };
+    }
+  }
+
+  private async listShops(
+    organizationId: string,
+  ): Promise<Array<{ id: string; name: string; status: string }>> {
+    try {
+      const rows = await this.client.json<
+        Array<{ id?: unknown; name?: unknown; status?: unknown }>
+      >(
+        `/rest/v1/shops?organization_id=eq.${encodeURIComponent(
+          organizationId,
+        )}&select=id,name,status&order=created_at.asc`,
+      );
+      return rows.flatMap((row) =>
+        typeof row.id === "string" && typeof row.name === "string"
+          ? [
+              {
+                id: row.id,
+                name: row.name,
+                status: typeof row.status === "string" ? row.status : "active",
+              },
+            ]
+          : [],
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private async listMembers(organizationId: string): Promise<
+    Array<{
+      id: string;
+      displayName: string | null;
+      role: string;
+      status: string;
+      authUserId: string | null;
+    }>
+  > {
+    try {
+      const rows = await this.client.json<
+        Array<{
+          id?: unknown;
+          display_name?: unknown;
+          role?: unknown;
+          status?: unknown;
+          auth_user_id?: unknown;
+        }>
+      >(
+        `/rest/v1/organization_members?organization_id=eq.${encodeURIComponent(
+          organizationId,
+        )}&select=id,display_name,role,status,auth_user_id&order=created_at.asc`,
+      );
+      return rows.flatMap((row) =>
+        typeof row.id === "string"
+          ? [
+              {
+                id: row.id,
+                displayName: typeof row.display_name === "string" ? row.display_name : null,
+                role: typeof row.role === "string" ? row.role : "operator",
+                status: typeof row.status === "string" ? row.status : "active",
+                authUserId: typeof row.auth_user_id === "string" ? row.auth_user_id : null,
+              },
+            ]
+          : [],
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private async resolveMember(
+    organizationId: string,
+    query: string,
+  ): Promise<{ id: string; displayName: string | null; role: string; email?: string } | null> {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0) return null;
+    const members = await this.listMembers(organizationId);
+    const direct = members.find(
+      (member) =>
+        member.id.toLowerCase() === needle ||
+        (member.displayName !== null && member.displayName.toLowerCase() === needle) ||
+        (member.displayName !== null && member.displayName.toLowerCase().includes(needle)),
+    );
+    if (direct !== undefined) {
+      return { id: direct.id, displayName: direct.displayName, role: direct.role };
+    }
+    for (const member of members) {
+      if (member.authUserId === null || !isUuid(member.authUserId)) continue;
+      try {
+        const raw = await this.client.json<unknown>(
+          `/auth/v1/admin/users/${encodeURIComponent(member.authUserId)}`,
+        );
+        if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+          const email = (raw as Record<string, unknown>).email;
+          if (typeof email === "string" && email.trim().toLowerCase() === needle) {
+            return {
+              id: member.id,
+              displayName: member.displayName,
+              role: member.role,
+              email: email.trim().toLowerCase(),
+            };
+          }
+        }
+      } catch {
+        // Skip members whose auth email cannot be resolved.
+      }
+    }
+    return null;
+  }
+
+  private async handleUpdateOrg(
+    staff: StaffPrincipal,
+    accessToken: string,
+    nameInput: string | undefined,
+    slugInput: string | undefined,
+  ): Promise<ChatReply> {
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can update organization settings.");
+    }
+    const current = await this.getOrganization(staff.tenantId);
+    const name = (nameInput?.trim() || current.name || "").trim();
+    let slug = (slugInput?.trim() || current.slug || "").trim().toLowerCase();
+    if (slug.length === 0 && name.length > 0) {
+      slug = name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 63);
+    }
+    if (name.length === 0 || name.length > 120) {
+      throw new ApiError(
+        "validation_error",
+        "Organization name must be between 1 and 120 characters.",
+      );
+    }
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug)) {
+      throw new ApiError(
+        "validation_error",
+        "Organization slug must be 2–63 lowercase letters, numbers, or hyphens.",
+      );
+    }
+    try {
+      await this.postRpcWithUserToken(
+        "staff_update_organization",
+        { p_name: name, p_slug: slug },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Organization could not be updated. Check name/slug and permissions.",
+      );
+    }
+    return {
+      kind: "info",
+      reply: `✅ Organization updated: name "${name}", slug "${slug}".`,
+    };
+  }
+
+  private async handleUpdateSecurity(
+    staff: StaffPrincipal,
+    accessToken: string,
+    updates: {
+      invitationsEnabled?: boolean | undefined;
+      maxExpiryDays?: number | undefined;
+      auditRetentionDays?: number | undefined;
+    },
+  ): Promise<ChatReply> {
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can update security settings.");
+    }
+    const current = await this.getOrganizationSettings(staff.tenantId);
+    const invitationsEnabled = updates.invitationsEnabled ?? current.invitationsEnabled;
+    const maxExpiryDays = updates.maxExpiryDays ?? current.maxExpiryDays;
+    const auditRetentionDays = updates.auditRetentionDays ?? current.auditRetentionDays;
+    if (!Number.isInteger(maxExpiryDays) || maxExpiryDays < 1 || maxExpiryDays > 30) {
+      throw new ApiError(
+        "validation_error",
+        "Max invitation expiry must be between 1 and 30 days.",
+      );
+    }
+    if (
+      !Number.isInteger(auditRetentionDays) ||
+      auditRetentionDays < 30 ||
+      auditRetentionDays > 3650
+    ) {
+      throw new ApiError("validation_error", "Audit retention must be between 30 and 3650 days.");
+    }
+    try {
+      await this.postRpcWithUserToken(
+        "staff_update_organization_settings",
+        {
+          p_invitations_enabled: invitationsEnabled,
+          p_invitation_max_expiry_days: maxExpiryDays,
+          p_audit_retention_days: auditRetentionDays,
+        },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError("conflict", "Security settings could not be updated.");
+    }
+    return {
+      kind: "info",
+      reply: `✅ Security settings updated: invitations ${invitationsEnabled ? "enabled" : "disabled"}, max invitation expiry ${maxExpiryDays} days, audit retention ${auditRetentionDays} days.`,
+    };
+  }
+
+  private async handleListShops(staff: StaffPrincipal): Promise<ChatReply> {
+    const shops = await this.listShops(staff.tenantId);
+    return {
+      kind: "info",
+      reply:
+        shops.length === 0
+          ? "No shops exist yet. Say `create shop <name>` to add one."
+          : `Shops (${shops.length}):\n${shops.map((shop) => `• ${shop.name} — ${shop.status}`).join("\n")}`,
+    };
+  }
+
+  private async handleListStaff(staff: StaffPrincipal): Promise<ChatReply> {
+    const members = await this.listMembers(staff.tenantId);
+    return {
+      kind: "info",
+      reply:
+        members.length === 0
+          ? "No staff members found."
+          : `Staff (${members.length}):\n${members.map((member) => `• ${member.displayName ?? "Unnamed"} — ${member.role} (${member.status})`).join("\n")}`,
+    };
+  }
+
+  private async handleChangeRole(
+    staff: StaffPrincipal,
+    accessToken: string,
+    memberQuery: string,
+    roleInput: string,
+  ): Promise<ChatReply> {
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can change staff roles.");
+    }
+    if (!["owner", "admin", "operator", "reviewer"].includes(roleInput)) {
+      throw new ApiError("validation_error", "Role must be owner, admin, operator, or reviewer.");
+    }
+    const member = await this.resolveMember(staff.tenantId, memberQuery);
+    if (member === null) {
+      return { kind: "info", reply: `No staff member matched "${memberQuery}".` };
+    }
+    try {
+      await this.postRpcWithUserToken(
+        "staff_update_member_role",
+        { p_member_id: member.id, p_role: roleInput },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Role could not be changed (check permissions/last owner rule).",
+      );
+    }
+    return {
+      kind: "info",
+      reply: `✅ ${member.displayName ?? memberQuery} is now ${roleInput}.`,
+    };
+  }
+
+  private async handleRemoveStaff(
+    staff: StaffPrincipal,
+    accessToken: string,
+    memberQuery: string,
+  ): Promise<ChatReply> {
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can remove staff.");
+    }
+    const member = await this.resolveMember(staff.tenantId, memberQuery);
+    if (member === null) {
+      return { kind: "info", reply: `No staff member matched "${memberQuery}".` };
+    }
+    try {
+      await this.postRpcWithUserToken(
+        "staff_remove_member",
+        { p_member_id: member.id },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Staff member could not be removed (check permissions/last owner rule).",
+      );
+    }
+    return {
+      kind: "info",
+      reply: `✅ Removed ${member.displayName ?? memberQuery} from the workspace.`,
+    };
+  }
+
+  private async handleCreateWorkspace(
+    staff: StaffPrincipal,
+    accessToken: string,
+    name: string,
+    slug: string,
+    shopName: string,
+  ): Promise<ChatReply> {
+    void staff;
+    let superAdmin = false;
+    try {
+      superAdmin =
+        (await this.postRpcWithUserToken("platform_current_super_admin", {}, accessToken)) === true;
+    } catch {
+      superAdmin = false;
+    }
+    if (!superAdmin) {
+      throw new ApiError(
+        "forbidden",
+        "Only the Platform Super Admin can create a business workspace.",
+      );
+    }
+    const cleanName = name.trim();
+    const cleanSlug = slug.trim().toLowerCase();
+    const cleanShop = shopName.trim();
+    if (cleanName.length === 0 || cleanName.length > 120) {
+      throw new ApiError("validation_error", "Organization name is required (max 120 characters).");
+    }
+    if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(cleanSlug)) {
+      throw new ApiError(
+        "validation_error",
+        "Slug must be 2–63 lowercase letters, numbers, or hyphens.",
+      );
+    }
+    if (cleanShop.length === 0 || cleanShop.length > 120) {
+      throw new ApiError("validation_error", "Shop name is required (max 120 characters).");
+    }
+    try {
+      await this.postRpcWithUserToken(
+        "platform_create_organization_with_shop",
+        { p_name: cleanName, p_slug: cleanSlug, p_shop_name: cleanShop },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Business workspace could not be created (slug may already exist).",
+      );
+    }
+    return {
+      kind: "info",
+      reply: `✅ Business workspace "${cleanName}" (${cleanSlug}) created with first shop "${cleanShop}". It is now your active workspace — refresh or switch if needed.`,
+    };
+  }
+
+  private async handleNaturalLanguage(
+    staff: StaffPrincipal,
+    accessToken: string,
+    memberId: string,
+    message: string,
+    sessionIdInput: unknown,
+    jobIdInput: unknown,
+  ): Promise<ChatReply | undefined> {
+    if (this.aiProvider === undefined) return undefined;
+    const org = await this.getOrganization(staff.tenantId);
+    const prompt = [
+      "You are an intent router for the FormPilot staff chat. Interpret the user's message (English, Banglish, or Bengali) and return ONLY one JSON object, no markdown.",
+      'JSON shape: {"intent":"...","reply":"...","name":"","slug":"","shopName":"","invitationsEnabled":null,"maxExpiryDays":null,"auditRetentionDays":null,"member":"","email":"","role":"","query":"","reason":"","identifier":"","instruction":""}',
+      "Allowed intents: help, show_settings, update_org (name, slug), update_security (invitationsEnabled boolean, maxExpiryDays 1-30, auditRetentionDays 30-3650), list_shops, create_shop (name), list_staff, invite_staff (email, role), change_role (member, role), remove_staff (member), create_workspace (name, slug, shopName), connect_customer (identifier email/phone), apply (instruction incl https URL), status, advance, approve, site_check (query), site_request (query, reason), site_approve (query, reason), unknown (reply).",
+      "Rules: extract exact values from the user's message; never invent an email, URL, role, or setting value. For unknown requests, set intent=unknown and write a short helpful reply in the same language; never claim an action was performed. Approval commands must map to site_approve/approve only if explicitly requested; permissions are enforced server-side.",
+      `Context: staff role=${staff.role}; organization=${org.name ?? "unknown"}; slug=${org.slug ?? "unknown"}.`,
+      `User message: ${message}`,
+    ].join("\n");
+    let output: unknown;
+    try {
+      const result = await this.aiProvider.invoke({
+        operation: "suggest_requirements",
+        prompt,
+      });
+      output = result.output;
+    } catch {
+      return undefined;
+    }
+    const parsed = parseLooseJson(output);
+    if (parsed === null || typeof parsed.intent !== "string") return undefined;
+    const intent = parsed.intent.trim();
+    const str = (key: string): string | undefined => {
+      const value = parsed[key];
+      return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+    };
+    const bool = (key: string): boolean | undefined => {
+      const value = parsed[key];
+      return typeof value === "boolean" ? value : undefined;
+    };
+    const int = (key: string): number | undefined => {
+      const value = parsed[key];
+      if (typeof value === "number" && Number.isInteger(value)) return value;
+      if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value.trim());
+      return undefined;
+    };
+    switch (intent) {
+      case "help":
+        return { kind: "info", reply: HELP_MESSAGE };
+      case "show_settings":
+        return this.handleShowSettings(staff);
+      case "update_org":
+        return this.handleUpdateOrg(staff, accessToken, str("name"), str("slug"));
+      case "update_security":
+        return this.handleUpdateSecurity(staff, accessToken, {
+          invitationsEnabled: bool("invitationsEnabled"),
+          maxExpiryDays: int("maxExpiryDays"),
+          auditRetentionDays: int("auditRetentionDays"),
+        });
+      case "list_shops":
+        return this.handleListShops(staff);
+      case "create_shop": {
+        const name = str("name") ?? str("shopName");
+        if (name === undefined)
+          return { kind: "info", reply: "What should the new shop be called?" };
+        return this.handleCreateShop(staff, accessToken, name);
+      }
+      case "list_staff":
+        return this.handleListStaff(staff);
+      case "invite_staff": {
+        const email = str("email");
+        const role = str("role")?.toLowerCase();
+        if (email === undefined || role === undefined) {
+          return {
+            kind: "info",
+            reply: "Give the email and role: `invite person@example.com as operator`.",
+          };
+        }
+        return this.handleInviteStaff(staff, accessToken, email, role);
+      }
+      case "change_role": {
+        const member = str("member");
+        const role = str("role")?.toLowerCase();
+        if (member === undefined || role === undefined) {
+          return {
+            kind: "info",
+            reply: "Who should get which role? e.g. `change Rahim to operator`.",
+          };
+        }
+        return this.handleChangeRole(staff, accessToken, member, role);
+      }
+      case "remove_staff": {
+        const member = str("member");
+        if (member === undefined)
+          return { kind: "info", reply: "Which staff member should be removed?" };
+        return this.handleRemoveStaff(staff, accessToken, member);
+      }
+      case "create_workspace": {
+        const name = str("name");
+        const slug = str("slug");
+        const shopName = str("shopName");
+        if (name === undefined || slug === undefined || shopName === undefined) {
+          return {
+            kind: "info",
+            reply:
+              "Give workspace name, slug and first shop name, e.g. `create workspace Unique Store, slug unique-store, shop Main Branch`.",
+          };
+        }
+        return this.handleCreateWorkspace(staff, accessToken, name, slug, shopName);
+      }
+      case "connect_customer": {
+        const identifier = str("identifier");
+        if (identifier === undefined)
+          return { kind: "info", reply: "Which customer email or phone should I connect?" };
+        return this.handleConnectRequest(staff, memberId, accessToken, identifier);
+      }
+      case "apply": {
+        const instruction = str("instruction") ?? message;
+        return this.handleApplyCommand(staff, memberId, sessionIdInput, instruction);
+      }
+      case "status":
+        return this.handleJobStatus(staff, memberId, sessionIdInput, jobIdInput);
+      case "advance":
+        return this.handleJobAction(
+          staff,
+          accessToken,
+          memberId,
+          sessionIdInput,
+          jobIdInput,
+          "advance",
+        );
+      case "approve":
+        return this.handleJobAction(
+          staff,
+          accessToken,
+          memberId,
+          sessionIdInput,
+          jobIdInput,
+          "approve",
+        );
+      case "site_check": {
+        const query = str("query");
+        if (query === undefined)
+          return { kind: "info", reply: "Which site URL or domain should I check?" };
+        return this.handleSiteCheck(`site check ${query}`);
+      }
+      case "site_request": {
+        const query = str("query");
+        if (query === undefined)
+          return { kind: "info", reply: "Which site URL or domain should I request?" };
+        const reason = str("reason");
+        return this.handleSiteRequest(
+          accessToken,
+          `site request ${query}${reason === undefined ? "" : ` ${reason}`}`,
+        );
+      }
+      case "site_approve": {
+        const query = str("query");
+        if (query === undefined)
+          return { kind: "info", reply: "Which site URL or domain should I approve?" };
+        const reason = str("reason");
+        return this.handleSiteApprove(
+          accessToken,
+          `site approve ${query}${reason === undefined ? "" : ` ${reason}`}`,
+        );
+      }
+      case "unknown":
+      default: {
+        const reply = str("reply");
+        return { kind: "info", reply: reply ?? HELP_MESSAGE };
+      }
+    }
   }
 
   private async handleSiteCheck(message: string): Promise<ChatReply> {
@@ -1452,6 +2093,7 @@ export function loadStaffChatService(
     orchestrator?: AutomationOrchestratorService;
     documentRequests?: DocumentRequestService;
     authEmails?: AuthEmailWorkflowService;
+    aiProvider?: OpenRouterProvider;
   },
 ): StaffChatService | undefined {
   const url = env.SUPABASE_URL?.trim() ?? "";
@@ -1468,6 +2110,7 @@ export function loadStaffChatService(
     ...(deps.orchestrator === undefined ? {} : { orchestrator: deps.orchestrator }),
     ...(deps.documentRequests === undefined ? {} : { documentRequests: deps.documentRequests }),
     ...(deps.authEmails === undefined ? {} : { authEmails: deps.authEmails }),
+    ...(deps.aiProvider === undefined ? {} : { aiProvider: deps.aiProvider }),
     ...(appBaseUrl === undefined || appBaseUrl.length === 0 ? {} : { appBaseUrl }),
     codeSecret: env.OTP_HASH_SECRET?.trim() || serviceRoleKey,
   });

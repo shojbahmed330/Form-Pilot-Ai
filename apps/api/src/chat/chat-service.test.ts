@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.js";
+import type { OpenRouterProvider } from "../ai/openrouter-provider.js";
 import type { Principal, StaffPrincipal } from "../auth/principal.js";
 import type { DocumentRequestService } from "../document-requests/service.js";
 import type { EmailWorkflowService } from "../notifications/email-workflows.js";
@@ -82,10 +83,39 @@ function createFakeBackend(
       );
     }
     if (url.pathname === "/rest/v1/shops") {
-      return jsonResponse([{ id: shopId }]);
+      return jsonResponse([{ id: shopId, name: "Main Shop", status: "active" }]);
     }
     if (url.pathname === "/rest/v1/organizations") {
-      return jsonResponse([{ name: "Unique" }]);
+      return jsonResponse([{ name: "Unique", slug: "unique" }]);
+    }
+    if (url.pathname === "/rest/v1/organization_settings") {
+      return jsonResponse([
+        {
+          invitations_enabled: true,
+          invitation_max_expiry_days: 30,
+          audit_retention_days: 365,
+        },
+      ]);
+    }
+    if (url.pathname === "/rest/v1/organization_members") {
+      return jsonResponse([
+        {
+          id: memberId,
+          display_name: "Operator One",
+          role: "operator",
+          status: "active",
+          auth_user_id: authUserId,
+        },
+      ]);
+    }
+    if (
+      url.pathname === "/rest/v1/rpc/staff_update_organization" ||
+      url.pathname === "/rest/v1/rpc/staff_update_organization_settings" ||
+      url.pathname === "/rest/v1/rpc/staff_update_member_role" ||
+      url.pathname === "/rest/v1/rpc/staff_remove_member" ||
+      url.pathname === "/rest/v1/rpc/platform_create_organization_with_shop"
+    ) {
+      return jsonResponse({ ok: true });
     }
     if (url.pathname === "/rest/v1/rpc/chat_connect_challenge_register") {
       return jsonResponse({
@@ -313,6 +343,7 @@ function createService(
     sms?: ReturnType<typeof stubSms>;
     orchestrator?: ReturnType<typeof stubOrchestrator>;
     documentRequests?: ReturnType<typeof stubDocumentRequests>;
+    aiProvider?: OpenRouterProvider;
   } = {},
 ) {
   return new StaffChatService({
@@ -327,6 +358,7 @@ function createService(
     ...(options.documentRequests === undefined
       ? {}
       : { documentRequests: options.documentRequests.service }),
+    ...(options.aiProvider === undefined ? {} : { aiProvider: options.aiProvider }),
     codeSecret: "chat-test-secret-at-least-sixteen-chars",
     now,
     randomIntImpl: () => 123456,
@@ -562,6 +594,63 @@ describe("staff chat service", () => {
       message: "site check httpbingo.org",
     });
     expect(already.reply).toContain("Registry entry");
+  });
+
+  it("shows settings summary and uses OpenRouter AI to understand natural-language settings updates", async () => {
+    const fake = createFakeBackend();
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+    const invoke = vi.fn(async () => ({
+      provider: "openrouter" as const,
+      model: "test-model",
+      output: {
+        intent: "update_security",
+        invitationsEnabled: false,
+        maxExpiryDays: 14,
+        auditRetentionDays: 400,
+      },
+      durationMs: 5,
+      responseHash: "a".repeat(64),
+    }));
+    const aiProvider: OpenRouterProvider = {
+      config: {
+        enabled: true,
+        provider: "openrouter",
+        model: "test-model",
+        baseUrl: "https://openrouter.test/v1",
+        apiKey: "test-key",
+        timeoutMs: 10_000,
+        maxResponseBytes: 1_000_000,
+        promptVersion: "v1",
+      },
+      invoke,
+    };
+    const service = createService(fake, { email: stubEmail(true), aiProvider });
+
+    const summary = await service.handleMessage(owner, accessToken, { message: "settings" });
+    expect(summary.reply).toContain("Settings for Unique (unique)");
+    expect(summary.reply).toContain("Staff invitations: enabled");
+    expect(summary.reply).toContain("Shops (1): Main Shop [active]");
+
+    const reply = await service.handleMessage(owner, accessToken, {
+      message: "আজ থেকে ইনভাইট বন্ধ করে দাও, ম্যাক্স ১৪ দিন আর অডিট ৪০০ দিন রাখো",
+    });
+    expect(invoke).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "suggest_requirements",
+        prompt: expect.stringContaining("আজ থেকে ইনভাইট বন্ধ"),
+      }),
+    );
+    expect(reply.reply).toContain("Security settings updated");
+    expect(reply.reply).toContain("invitations disabled");
+    const settingsCall = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_update_organization_settings",
+    );
+    expect(settingsCall?.headers.authorization).toBe(`Bearer ${accessToken}`);
+    expect(settingsCall?.body).toEqual({
+      p_invitations_enabled: false,
+      p_invitation_max_expiry_days: 14,
+      p_audit_retention_days: 400,
+    });
   });
 
   it("lets an owner create a shop from chat and blocks operators from admin commands", async () => {
