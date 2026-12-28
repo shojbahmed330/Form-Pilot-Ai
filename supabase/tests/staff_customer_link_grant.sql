@@ -155,17 +155,54 @@ begin
 end
 $$;
 
--- Operator cannot link or revoke.
+-- Operator can link a customer; the linking operator is auto-assigned and
+-- sees the customer in staff_list_linked_customers. Revoke stays admin-only.
 select set_config(
   'request.jwt.claims',
   json_build_object('sub', 'e2000000-0000-4000-8000-000000000011', 'role', 'authenticated')::text,
   true
 );
 do $$
+declare
+  v_json jsonb;
 begin
+  v_json := public.staff_link_customer_by_email(
+    'customer-link@example.test',
+    'c2000000-0000-4000-8000-000000000001',
+    array['profile.read', 'applications.manage'],
+    'LINK-OP-001'
+  );
+
+  if v_json ->> 'customer_id' <> 'a2000000-0000-4000-8000-000000000001' then
+    raise exception 'operator link returned wrong customer';
+  end if;
+  if v_json ->> 'assignment_id' is null then
+    raise exception 'operator link must auto-create an assignment';
+  end if;
+
+  if not exists (
+    select 1 from public.customer_assignments
+    where id = (v_json ->> 'assignment_id')::uuid
+      and organization_id = 'b2000000-0000-4000-8000-000000000001'
+      and customer_id = 'a2000000-0000-4000-8000-000000000001'
+      and member_id = 'd2000000-0000-4000-8000-000000000002'
+      and assignment_role = 'operator'
+  ) then
+    raise exception 'operator auto-assignment does not match the linking member';
+  end if;
+
+  if not exists (
+    select 1 from public.staff_list_linked_customers()
+    where customer_id = 'a2000000-0000-4000-8000-000000000001'
+      and local_customer_number = 'LINK-OP-001'
+      and 'applications.manage' = any(grant_purposes)
+  ) then
+    raise exception 'operator cannot see the customer it just linked';
+  end if;
+
   begin
-    perform public.staff_link_customer_by_email('customer-link@example.test', 'c2000000-0000-4000-8000-000000000001', array['profile.read']);
-    raise exception 'operator must not link customers';
+    perform public.staff_revoke_customer_grant((v_json ->> 'grant_id')::uuid, 'operator attempt');
+    raise exception 'operator must not revoke grants';
   exception when others then
     if sqlerrm not like '%staff_admin_required%' then raise; end if;
   end;
@@ -207,7 +244,7 @@ begin
       and tenant_id = 'b2000000-0000-4000-8000-000000000001'
       and shop_id = 'c2000000-0000-4000-8000-000000000001'
       and status = 'active'
-      and local_customer_number = 'LINK-001'
+      and local_customer_number = 'LINK-OP-001'
   ) then
     raise exception 'customer link was not persisted correctly';
   end if;
@@ -220,20 +257,19 @@ begin
     raise exception 'expected both grants revoked after re-link and revoke';
   end if;
 
-  if exists (
-    select 1 from public.shop_access_grants
-    where customer_id = 'a2000000-0000-4000-8000-000000000001'
-      and tenant_id = 'b2000000-0000-4000-8000-000000000001'
-      and status = 'active'
-  ) then
-    raise exception 'expected no active grant after revoke';
+  if (select count(*) from public.shop_access_grants
+      where customer_id = 'a2000000-0000-4000-8000-000000000001'
+        and tenant_id = 'b2000000-0000-4000-8000-000000000001'
+        and status = 'active'
+        and 'applications.manage' = any(purposes)) <> 1 then
+    raise exception 'expected one active operator-linked grant';
   end if;
 
   if (select count(*) from public.organization_audit_events
       where organization_id = 'b2000000-0000-4000-8000-000000000001'
         and action = 'customer.access_granted'
-        and target_id = 'a2000000-0000-4000-8000-000000000001') <> 2 then
-    raise exception 'expected two customer.access_granted audit events';
+        and target_id = 'a2000000-0000-4000-8000-000000000001') <> 3 then
+    raise exception 'expected three customer.access_granted audit events';
   end if;
 
   if not exists (

@@ -1873,7 +1873,9 @@ export function StaffApp({ pathname }: { pathname: string }) {
                   ))}
                 </ul>
               )}
-              {workspace.role === "owner" || workspace.role === "admin" ? (
+              {workspace.role === "owner" ||
+              workspace.role === "admin" ||
+              workspace.role === "operator" ? (
                 <form
                   className="mt-5 space-y-4 border-t border-slate-200 pt-5"
                   onSubmit={(event) => {
@@ -1888,7 +1890,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     <p className="mt-1 text-xs leading-5 text-slate-600">
                       Enter the email the customer uses to sign in to the portal. Linking grants the
                       selected access purposes; the customer then grants AI and external-submission
-                      consents in the portal Access &amp; consent page.
+                      consents in the portal Access &amp; consent page. Operators who link a
+                      customer are automatically assigned to that customer.
                     </p>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">

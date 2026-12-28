@@ -553,6 +553,64 @@ describe("StaffApp", () => {
     expect(await screen.findByText("Customer access grant revoked.")).toBeInTheDocument();
   });
 
+  it("lets an operator link a customer by email and displays the linked customer", async () => {
+    const linkedCustomer = {
+      customerId: "e8429e1e-1b2f-4ff3-b493-2de229be02fd",
+      displayName: "Operator Linked Customer",
+      email: "operator.customer@example.test",
+      phone: null,
+      shopId: "shop-1",
+      shopName: "Main Shop",
+      localCustomerNumber: "OP-001",
+      linkedAt: "2026-12-29T10:00:00.000Z",
+      grantId: "grant-op-1",
+      grantPurposes: ["profile.read", "applications.manage"],
+    };
+    loadStaffWorkspace
+      .mockResolvedValueOnce({ ...workspace, role: "operator", customers: [] })
+      .mockResolvedValue({ ...workspace, role: "operator", customers: [linkedCustomer] });
+    linkStaffCustomerByEmail.mockResolvedValue({
+      customerId: linkedCustomer.customerId,
+      linkId: "link-op-1",
+      grantId: linkedCustomer.grantId,
+      shopId: "shop-1",
+      purposes: linkedCustomer.grantPurposes,
+      localCustomerNumber: "OP-001",
+      email: linkedCustomer.email,
+    });
+
+    renderApp("/app/customers");
+
+    await screen.findByRole("heading", { name: "Linked customers" });
+    expect(screen.queryByRole("button", { name: /revoke access/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Customer login email"), {
+      target: { value: "operator.customer@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText("Local customer number (optional)"), {
+      target: { value: "OP-001" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /link customer & grant access/i }));
+
+    await waitFor(() =>
+      expect(linkStaffCustomerByEmail).toHaveBeenCalledWith({
+        email: "operator.customer@example.test",
+        shopId: "shop-1",
+        purposes: [
+          "profile.read",
+          "profile.write",
+          "documents.read",
+          "documents.write",
+          "applications.manage",
+        ],
+        localCustomerNumber: "OP-001",
+      }),
+    );
+    expect(
+      await screen.findByText(/Customer linked \(operator\.customer@example\.test\)/),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Operator Linked Customer")).toBeInTheDocument();
+  });
+
   it("switches organization from the header workspace selector", async () => {
     const multiWorkspace = {
       ...workspace,
