@@ -21,11 +21,13 @@ import {
   advanceStaffAutomationJob,
   approveStaffAutomationJob,
   cancelStaffAutomationJob,
+  createOrganizationWithShop,
   createStaffApplication,
   createStaffAssignment,
   createStaffAutomationJob,
   createStaffDocumentUploadToken,
   createStaffInvitation,
+  createStaffShop,
   loadStaffAutomationJobs,
   loadStaffWorkspace,
   loadStaffIntegrationRegistry,
@@ -35,6 +37,7 @@ import {
   deleteStaffApplicationField,
   recordStaffApplicationReview,
   recordStaffAssistedApproval,
+  setStaffActiveOrganization,
   setStaffApplicationField,
   setStaffIntegrationEnablement,
   setStaffIntegrationKillSwitch,
@@ -442,6 +445,13 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [orgName, setOrgName] = useState("");
   const [orgSlug, setOrgSlug] = useState("");
   const [orgBusy, setOrgBusy] = useState(false);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
+  const [shopName, setShopName] = useState("");
+  const [shopBusy, setShopBusy] = useState(false);
+  const [newOrgName, setNewOrgName] = useState("");
+  const [newOrgSlug, setNewOrgSlug] = useState("");
+  const [newOrgShopName, setNewOrgShopName] = useState("");
+  const [newOrgBusy, setNewOrgBusy] = useState(false);
   const [securityInvitationsEnabled, setSecurityInvitationsEnabled] = useState(true);
   const [securityMaxExpiryDays, setSecurityMaxExpiryDays] = useState("30");
   const [securityRetentionDays, setSecurityRetentionDays] = useState("365");
@@ -593,6 +603,78 @@ export function StaffApp({ pathname }: { pathname: string }) {
       });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleSwitchWorkspace = async (organizationId: string) => {
+    if (workspace === null || organizationId === workspace.organization.id) return;
+    setSwitchingWorkspace(true);
+    setNotice(null);
+    try {
+      await setStaffActiveOrganization(organizationId);
+      await loadWorkspace();
+      navigate("/app");
+    } catch (switchError) {
+      setNotice({
+        variant: "error",
+        message:
+          switchError instanceof StaffDataError
+            ? switchError.message
+            : "Could not switch organization. Please try again.",
+      });
+    } finally {
+      setSwitchingWorkspace(false);
+    }
+  };
+
+  const handleCreateShop = async () => {
+    if (shopBusy) return;
+    setShopBusy(true);
+    setNotice(null);
+    try {
+      const created = await createStaffShop(shopName);
+      setShopName("");
+      setNotice({ variant: "success", message: `Shop created: ${created.name}.` });
+      await loadWorkspace();
+    } catch (shopError) {
+      setNotice({
+        variant: "error",
+        message: shopError instanceof StaffDataError ? shopError.message : "Shop creation failed.",
+      });
+    } finally {
+      setShopBusy(false);
+    }
+  };
+
+  const handleCreateOrganization = async () => {
+    if (newOrgBusy) return;
+    setNewOrgBusy(true);
+    setNotice(null);
+    try {
+      const created = await createOrganizationWithShop({
+        name: newOrgName,
+        slug: newOrgSlug,
+        shopName: newOrgShopName,
+      });
+      setNewOrgName("");
+      setNewOrgSlug("");
+      setNewOrgShopName("");
+      setNotice({
+        variant: "success",
+        message: `Organization created: ${created.name} with shop ${created.shopName}.`,
+      });
+      await loadWorkspace();
+      navigate("/app");
+    } catch (createError) {
+      setNotice({
+        variant: "error",
+        message:
+          createError instanceof StaffDataError
+            ? createError.message
+            : "Organization creation failed.",
+      });
+    } finally {
+      setNewOrgBusy(false);
     }
   };
 
@@ -1178,7 +1260,25 @@ export function StaffApp({ pathname }: { pathname: string }) {
               {ROLE_LABELS[workspace.role] ?? workspace.role} · {workspace.organization.status}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {workspace.workspaces.length > 1 ? (
+              <label className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="sr-only">Switch organization</span>
+                <select
+                  aria-label="Switch organization"
+                  value={workspace.organization.id}
+                  onChange={(event) => void handleSwitchWorkspace(event.target.value)}
+                  disabled={switchingWorkspace}
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                >
+                  {workspace.workspaces.map((entry) => (
+                    <option key={entry.organizationId} value={entry.organizationId}>
+                      {entry.organizationName} ({ROLE_LABELS[entry.role] ?? entry.role})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <Link
               href="/portal"
               className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -2679,6 +2779,94 @@ export function StaffApp({ pathname }: { pathname: string }) {
 
         {page === "settings" ? (
           <>
+            <PortalCard
+              title="Shops"
+              description="Branches inside this organization. Owners and Admins can add a shop."
+            >
+              {workspace.shops.length === 0 ? (
+                <EmptyState
+                  icon="profile"
+                  title="No shops yet"
+                  description="Create the first shop for this organization."
+                />
+              ) : (
+                <ul className="space-y-2" aria-label="Organization shops">
+                  {workspace.shops.map((shop) => (
+                    <li
+                      key={shop.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm"
+                    >
+                      <span className="font-medium text-slate-900">{shop.name}</span>
+                      <span className="text-xs text-slate-600">{shop.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {workspace.role === "owner" || workspace.role === "admin" ? (
+                <form
+                  className="mt-4 space-y-3 border-t border-slate-200 pt-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleCreateShop();
+                  }}
+                >
+                  <TextField
+                    label="New shop name"
+                    value={shopName}
+                    onChange={(event) => setShopName(event.target.value)}
+                    disabled={shopBusy}
+                    required
+                  />
+                  <Button type="submit" variant="portal" loading={shopBusy}>
+                    Create shop
+                  </Button>
+                </form>
+              ) : null}
+            </PortalCard>
+
+            {workspace.platformSuperAdmin ? (
+              <PortalCard
+                title="Create business workspace"
+                description="Platform Super Admin: create a new organization with its first shop. You become its Owner and the new organization becomes your active workspace."
+              >
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleCreateOrganization();
+                  }}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField
+                      label="New organization name"
+                      value={newOrgName}
+                      onChange={(event) => setNewOrgName(event.target.value)}
+                      disabled={newOrgBusy}
+                      required
+                    />
+                    <TextField
+                      label="New organization slug"
+                      value={newOrgSlug}
+                      onChange={(event) => setNewOrgSlug(event.target.value)}
+                      hint="Lowercase letters, numbers, and hyphens (2-63 characters)."
+                      disabled={newOrgBusy}
+                      required
+                    />
+                  </div>
+                  <TextField
+                    label="First shop name"
+                    value={newOrgShopName}
+                    onChange={(event) => setNewOrgShopName(event.target.value)}
+                    disabled={newOrgBusy}
+                    required
+                  />
+                  <Button type="submit" variant="portal" loading={newOrgBusy}>
+                    Create organization &amp; shop
+                  </Button>
+                </form>
+              </PortalCard>
+            ) : null}
+
             <PortalCard title="Organization" description="Read-only organization context.">
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div>

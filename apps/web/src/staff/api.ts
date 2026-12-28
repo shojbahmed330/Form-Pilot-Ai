@@ -10,9 +10,20 @@ export class StaffDataError extends Error {
   }
 }
 
+export type StaffWorkspaceMembership = {
+  memberId: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string | null;
+  role: "owner" | "admin" | "operator" | "reviewer";
+  isActive: boolean;
+};
+
 export type StaffWorkspace = {
   membershipId: string;
   role: "owner" | "admin" | "operator" | "reviewer";
+  platformSuperAdmin: boolean;
+  workspaces: StaffWorkspaceMembership[];
   organization: {
     id: string;
     name: string;
@@ -408,6 +419,83 @@ export async function removeStaffMember(memberId: string): Promise<void> {
   if (error !== null) {
     throw new StaffDataError(mapStaffRpcError(error.message));
   }
+}
+
+function mapStaffMemberships(data: unknown): StaffWorkspaceMembership[] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((raw) => {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const record = raw as Record<string, unknown>;
+    if (
+      typeof record.member_id !== "string" ||
+      typeof record.organization_id !== "string" ||
+      typeof record.organization_name !== "string" ||
+      typeof record.role !== "string"
+    ) {
+      return [];
+    }
+    return [
+      {
+        memberId: record.member_id,
+        organizationId: record.organization_id,
+        organizationName: record.organization_name,
+        organizationSlug:
+          typeof record.organization_slug === "string" ? record.organization_slug : null,
+        role: record.role as StaffWorkspaceMembership["role"],
+        isActive: record.is_active === true,
+      },
+    ];
+  });
+}
+
+export async function setStaffActiveOrganization(organizationId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_set_active_organization", {
+    p_organization_id: organizationId,
+  });
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
+export async function createStaffShop(name: string): Promise<{ shopId: string; name: string }> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("staff_create_shop", { p_name: name });
+  if (error !== null || data === null) {
+    throw new StaffDataError(mapStaffRpcError(error?.message ?? ""));
+  }
+  const record = data as Record<string, unknown>;
+  return { shopId: String(record.shop_id), name: String(record.name) };
+}
+
+export async function createOrganizationWithShop(input: {
+  name: string;
+  slug: string;
+  shopName: string;
+}): Promise<{
+  organizationId: string;
+  shopId: string;
+  name: string;
+  slug: string;
+  shopName: string;
+}> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("platform_create_organization_with_shop", {
+    p_name: input.name,
+    p_slug: input.slug,
+    p_shop_name: input.shopName,
+  });
+  if (error !== null || data === null) {
+    throw new StaffDataError(mapStaffRpcError(error?.message ?? ""));
+  }
+  const record = data as Record<string, unknown>;
+  return {
+    organizationId: String(record.organization_id),
+    shopId: String(record.shop_id),
+    name: String(record.name),
+    slug: String(record.slug),
+    shopName: String(record.shop_name),
+  };
 }
 
 export async function updateOrganization(name: string, slug: string): Promise<void> {
@@ -1133,7 +1221,31 @@ function mapStaffRpcError(message: string): string {
     return "This invitation belongs to a different email address.";
   }
   if (normalized.includes("staff_membership_exists")) {
-    return "This account already has an active or pending membership.";
+    return "This account already has an active or pending membership in this organization.";
+  }
+  if (normalized.includes("workspace_not_member")) {
+    return "Your account is not an active member of that organization.";
+  }
+  if (normalized.includes("platform_super_admin_required")) {
+    return "Only the platform Super Admin can create a new organization.";
+  }
+  if (normalized.includes("staff_admin_required")) {
+    return "Only organization Owners and Admins can perform this action.";
+  }
+  if (normalized.includes("organization_slug_taken")) {
+    return "That organization slug is already in use.";
+  }
+  if (normalized.includes("organization_slug_invalid")) {
+    return "Slug must use lowercase letters, numbers, and hyphens (2-63 characters).";
+  }
+  if (normalized.includes("organization_name_invalid")) {
+    return "Enter an organization name (1-120 characters).";
+  }
+  if (normalized.includes("shop_name_invalid")) {
+    return "Enter a shop name (1-120 characters).";
+  }
+  if (normalized.includes("organization_required")) {
+    return "Choose an organization first.";
   }
   if (normalized.includes("invalid_assignment_role")) {
     return "Assignment role must be operator or reviewer.";
@@ -1290,23 +1402,32 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
     throw new StaffDataError("Your session has expired. Please sign in again.");
   }
 
-  const membershipResult = await client
-    .from("organization_members")
-    .select("id,organization_id,role,display_name,status")
-    .eq("auth_user_id", userData.user.id)
-    .eq("status", "active")
-    .limit(1)
-    .maybeSingle();
+  const [workspacesResult, superAdminResult] = await Promise.all([
+    client.rpc("staff_list_my_workspaces"),
+    client.rpc("platform_current_super_admin"),
+  ]);
 
-  if (membershipResult.error !== null) {
+  if (workspacesResult.error !== null) {
     throw new StaffDataError("We could not verify your staff membership. Please try again.");
   }
 
-  const membership = membershipResult.data;
+  const workspaces = mapStaffMemberships(workspacesResult.data);
+  const activeWorkspace = workspaces.find((entry) => entry.isActive) ?? workspaces[0];
 
-  if (membership === null) {
+  if (activeWorkspace === undefined) {
     return null;
   }
+
+  const membership = {
+    id: activeWorkspace.memberId,
+    organization_id: activeWorkspace.organizationId,
+    role: activeWorkspace.role,
+  };
+  const platformSuperAdmin =
+    superAdminResult.error === null &&
+    superAdminResult.data !== null &&
+    typeof superAdminResult.data === "object" &&
+    (superAdminResult.data as Record<string, unknown>).is_super_admin === true;
 
   const organizationId = membership.organization_id;
   const canListCustomers =
@@ -1398,6 +1519,8 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
   return {
     membershipId: membership.id,
     role: membership.role as StaffWorkspace["role"],
+    platformSuperAdmin,
+    workspaces,
     organization: {
       id: orgResult.data.id,
       name: orgResult.data.name,

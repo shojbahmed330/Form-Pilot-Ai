@@ -30,6 +30,9 @@ const cancelStaffAutomationJob = vi.fn();
 const approveStaffAutomationJob = vi.fn();
 const advanceStaffAutomationJob = vi.fn();
 const createStaffDocumentUploadToken = vi.fn();
+const setStaffActiveOrganization = vi.fn();
+const createStaffShop = vi.fn();
+const createOrganizationWithShop = vi.fn();
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
@@ -45,6 +48,9 @@ vi.mock("./api", () => ({
   approveStaffAutomationJob: (...args: unknown[]) => approveStaffAutomationJob(...args),
   advanceStaffAutomationJob: (...args: unknown[]) => advanceStaffAutomationJob(...args),
   createStaffDocumentUploadToken: (...args: unknown[]) => createStaffDocumentUploadToken(...args),
+  setStaffActiveOrganization: (...args: unknown[]) => setStaffActiveOrganization(...args),
+  createStaffShop: (...args: unknown[]) => createStaffShop(...args),
+  createOrganizationWithShop: (...args: unknown[]) => createOrganizationWithShop(...args),
   updateStaffMemberRole: (...args: unknown[]) => updateStaffMemberRole(...args),
   removeStaffMember: (...args: unknown[]) => removeStaffMember(...args),
   updateOrganization: (...args: unknown[]) => updateOrganization(...args),
@@ -86,6 +92,17 @@ const baseAuth: AuthContextValue = {
 const workspace = {
   membershipId: "m-1",
   role: "owner" as const,
+  platformSuperAdmin: false,
+  workspaces: [
+    {
+      memberId: "m-1",
+      organizationId: "org-1",
+      organizationName: "Alpha Agency",
+      organizationSlug: "alpha",
+      role: "owner" as const,
+      isActive: true,
+    },
+  ],
   organization: { id: "org-1", name: "Alpha Agency", slug: "alpha", status: "active" },
   members: [
     {
@@ -344,6 +361,9 @@ beforeEach(() => {
   approveStaffAutomationJob.mockReset();
   advanceStaffAutomationJob.mockReset();
   createStaffDocumentUploadToken.mockReset();
+  setStaffActiveOrganization.mockReset();
+  createStaffShop.mockReset();
+  createOrganizationWithShop.mockReset();
 });
 
 describe("StaffApp", () => {
@@ -438,6 +458,80 @@ describe("StaffApp", () => {
     const select = await screen.findByLabelText("Choose a linked customer");
     fireEvent.change(select, { target: { value: linkedCustomer.customerId } });
     expect(screen.getByLabelText("Customer ID")).toHaveValue(linkedCustomer.customerId);
+  });
+
+  it("switches organization from the header workspace selector", async () => {
+    const multiWorkspace = {
+      ...workspace,
+      workspaces: [
+        workspace.workspaces[0]!,
+        {
+          memberId: "m-9",
+          organizationId: "org-2",
+          organizationName: "Beta Shop",
+          organizationSlug: "beta-shop",
+          role: "operator" as const,
+          isActive: false,
+        },
+      ],
+    };
+    loadStaffWorkspace.mockResolvedValue(multiWorkspace);
+    setStaffActiveOrganization.mockResolvedValue(undefined);
+
+    renderApp("/app");
+
+    const selector = await screen.findByLabelText("Switch organization");
+    fireEvent.change(selector, { target: { value: "org-2" } });
+
+    await waitFor(() => expect(setStaffActiveOrganization).toHaveBeenCalledWith("org-2"));
+    await waitFor(() => expect(loadStaffWorkspace).toHaveBeenCalledTimes(2));
+  });
+
+  it("creates a shop from settings and creates a platform organization workspace", async () => {
+    const superAdminWorkspace = {
+      ...workspace,
+      platformSuperAdmin: true,
+    };
+    loadStaffWorkspace.mockResolvedValue(superAdminWorkspace);
+    createStaffShop.mockResolvedValue({ shopId: "shop-2", name: "Second Branch" });
+    createOrganizationWithShop.mockResolvedValue({
+      organizationId: "org-new",
+      shopId: "shop-new",
+      name: "New Shop Org",
+      slug: "new-shop",
+      shopName: "New Main",
+    });
+
+    renderApp("/app/settings");
+
+    await screen.findByText("Shops");
+    fireEvent.change(screen.getByLabelText("New shop name"), {
+      target: { value: "Second Branch" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create shop" }));
+    await waitFor(() => expect(createStaffShop).toHaveBeenCalledWith("Second Branch"));
+    expect(await screen.findByText("Shop created: Second Branch.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("New organization name"), {
+      target: { value: "New Shop Org" },
+    });
+    fireEvent.change(screen.getByLabelText("New organization slug"), {
+      target: { value: "new-shop" },
+    });
+    fireEvent.change(screen.getByLabelText("First shop name"), {
+      target: { value: "New Main" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create organization & shop/i }));
+    await waitFor(() =>
+      expect(createOrganizationWithShop).toHaveBeenCalledWith({
+        name: "New Shop Org",
+        slug: "new-shop",
+        shopName: "New Main",
+      }),
+    );
+    expect(
+      await screen.findByText("Organization created: New Shop Org with shop New Main."),
+    ).toBeInTheDocument();
   });
 
   it("shows a clear no-membership state", async () => {
