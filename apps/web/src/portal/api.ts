@@ -385,6 +385,11 @@ export async function uploadVaultDocument(
     if (response.status === 413) {
       throw new PortalDataError("The document is larger than the allowed upload limit.");
     }
+    if (code === "conflict") {
+      throw new PortalDataError(
+        "This document can no longer be replaced because the application was submitted.",
+      );
+    }
     throw new PortalDataError("We could not upload your document. Please try again.");
   }
 
@@ -464,6 +469,19 @@ const CONSENT_PURPOSES: readonly ConsentPurpose[] = [
   "ai_form_filling",
   "external_submission",
 ];
+
+export async function loadCustomerVaultOrganizationId(): Promise<string> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("customer_vault_organization_id");
+
+  if (error !== null || typeof data !== "string" || !/^[0-9a-f-]{36}$/i.test(data)) {
+    throw new PortalDataError(
+      mapDataError(error ?? {}, "We could not load your vault consent settings. Please try again."),
+    );
+  }
+
+  return data;
+}
 
 export async function loadConsentPolicies(): Promise<ConsentPolicyRecord[]> {
   const client = requireClient();

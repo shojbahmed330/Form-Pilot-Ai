@@ -1019,6 +1019,29 @@ export function createLiveOrchestratorAdapters(
           verificationStatus: row.verification_status,
         }));
 
+        const documentRequirementKeys: Map<string, string> = new Map(
+          requirementSet.items
+            .filter((item) => item.kind === "document")
+            .map((item) => [String(item.requirementId), item.key] as const),
+        );
+        const seenDocumentVersions = new Set<string>();
+        const addDocumentEntry = (
+          requirementItemId: string | undefined,
+          documentVersionId: unknown,
+        ): void => {
+          if (typeof documentVersionId !== "string" || !isUuid(documentVersionId)) return;
+          if (seenDocumentVersions.has(documentVersionId)) return;
+          seenDocumentVersions.add(documentVersionId);
+          fieldEntries.push({
+            kind: "document",
+            requirementKey:
+              (requirementItemId === undefined
+                ? undefined
+                : documentRequirementKeys.get(requirementItemId)) ?? "document",
+            documentVersionId,
+          });
+        };
+
         let gapReports: Array<{ id: string }>;
         try {
           gapReports = await client.json(
@@ -1053,44 +1076,40 @@ export function createLiveOrchestratorAdapters(
             throw stageError("gap_report_unavailable", "Gap report items are unavailable.", true);
           }
 
-          const requirementIds = [
-            ...new Set(
-              gapItems
-                .map((item) => item.requirement_item_id)
-                .filter((value): value is string => typeof value === "string" && isUuid(value)),
-            ),
-          ];
-          let requirementKeys = new Map<string, string>();
-          if (requirementIds.length > 0) {
-            try {
-              const requirementRows = await client.json<Array<{ id: string; key: string }>>(
-                `/rest/v1/requirement_items?${query({
-                  requirement_set_id: `eq.${input.requirementSetId}`,
-                  id: `in.(${requirementIds.join(",")})`,
-                  select: "id,key",
-                  limit: "100",
-                })}`,
-              );
-              requirementKeys = new Map(requirementRows.map((row) => [row.id, row.key] as const));
-            } catch {
-              throw stageError(
-                "gap_report_unavailable",
-                "Requirement document metadata is unavailable.",
-                true,
-              );
-            }
+          for (const item of gapItems) {
+            addDocumentEntry(item.requirement_item_id, item.resolved_document_version_id);
+          }
+        }
+
+        // Documents uploaded to satisfy a document request are not reflected in
+        // the original gap report; include ready request items that resolved to
+        // an accepted clean document version.
+        const documentRequirementIds = [...documentRequirementKeys.keys()];
+        if (documentRequirementIds.length > 0) {
+          let resolvedRequestItems: Array<{
+            requirement_item_id: string;
+            resolved_document_version_id: string | null;
+          }>;
+          try {
+            resolvedRequestItems = await client.json(
+              `/rest/v1/document_request_items?${query({
+                requirement_item_id: `in.(${documentRequirementIds.join(",")})`,
+                status: "eq.ready",
+                resolved_document_version_id: "not.is.null",
+                select: "requirement_item_id,resolved_document_version_id",
+                limit: "100",
+              })}`,
+            );
+          } catch {
+            throw stageError(
+              "document_request_unavailable",
+              "Resolved document request items are unavailable.",
+              true,
+            );
           }
 
-          const seenDocumentVersions = new Set<string>();
-          for (const item of gapItems) {
-            if (!isUuid(item.resolved_document_version_id)) continue;
-            if (seenDocumentVersions.has(item.resolved_document_version_id)) continue;
-            seenDocumentVersions.add(item.resolved_document_version_id);
-            fieldEntries.push({
-              kind: "document",
-              requirementKey: requirementKeys.get(item.requirement_item_id) ?? "document",
-              documentVersionId: item.resolved_document_version_id,
-            });
+          for (const item of resolvedRequestItems) {
+            addDocumentEntry(item.requirement_item_id, item.resolved_document_version_id);
           }
         }
 
@@ -1176,6 +1195,7 @@ export function createLiveOrchestratorAdapters(
             integration_revision_id: string | null;
             snapshot_id: string | null;
             snapshot_hash: string | null;
+            approval_granted_by_member_id: string | null;
           }[]
         >(
           `/rest/v1/automation_jobs?${query({
@@ -1183,7 +1203,8 @@ export function createLiveOrchestratorAdapters(
             tenant_id: `eq.${input.tenantId}`,
             customer_id: `eq.${input.customerId}`,
             application_id: `eq.${input.applicationId}`,
-            select: "integration_revision_id,snapshot_id,snapshot_hash",
+            select:
+              "integration_revision_id,snapshot_id,snapshot_hash,approval_granted_by_member_id",
             limit: "1",
           })}`,
         );
@@ -1197,6 +1218,69 @@ export function createLiveOrchestratorAdapters(
           throw stageError(
             "snapshot_mismatch",
             "Submission request does not match the approved job snapshot.",
+          );
+        }
+
+        const approvalActorMemberId = job.approval_granted_by_member_id;
+        if (typeof approvalActorMemberId !== "string" || !isUuid(approvalActorMemberId)) {
+          throw stageError(
+            "approval_actor_missing",
+            "Operator approval actor is missing for this submission.",
+            false,
+          );
+        }
+
+        // The operator's Approve & Submit action is the human internal-review
+        // approval for the current snapshot. Record it once (after the snapshot
+        // was created) so the worker job token can carry both required v2
+        // approvals: internal_review (this row) and customer (attested row).
+        try {
+          const [recentReviews, snapshotRows] = await Promise.all([
+            client.json<{ id: string; created_at: string }[]>(
+              `/rest/v1/application_reviews?${query({
+                application_id: `eq.${input.applicationId}`,
+                customer_id: `eq.${input.customerId}`,
+                decision: "eq.approved",
+                select: "id,created_at",
+                order: "created_at.desc",
+                limit: "1",
+              })}`,
+            ),
+            client.json<{ created_at: string }[]>(
+              `/rest/v1/application_snapshots?${query({
+                id: `eq.${input.snapshotId}`,
+                application_id: `eq.${input.applicationId}`,
+                customer_id: `eq.${input.customerId}`,
+                select: "created_at",
+                limit: "1",
+              })}`,
+            ),
+          ]);
+          const snapshotCreatedAt = snapshotRows[0]?.created_at;
+          const latestReviewAt = recentReviews[0]?.created_at;
+          const hasReviewForSnapshot =
+            typeof snapshotCreatedAt === "string" &&
+            typeof latestReviewAt === "string" &&
+            Date.parse(latestReviewAt) >= Date.parse(snapshotCreatedAt);
+
+          if (!hasReviewForSnapshot) {
+            await client.request("/rest/v1/application_reviews", {
+              method: "POST",
+              headers: { Prefer: "return:minimal" },
+              body: JSON.stringify({
+                application_id: input.applicationId,
+                customer_id: input.customerId,
+                reviewer_member_id: approvalActorMemberId,
+                decision: "approved",
+                note: "Operator approved submission (autopilot internal review)",
+              }),
+            });
+          }
+        } catch {
+          throw stageError(
+            "internal_review_unavailable",
+            "Operator approval could not be recorded as internal review.",
+            true,
           );
         }
 

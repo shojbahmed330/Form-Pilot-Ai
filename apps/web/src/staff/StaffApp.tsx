@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { diffIntegrationSpecs } from "@formpilot/shared/integrations";
-import { parseOperatorInstruction } from "@formpilot/shared/orchestrator";
+import {
+  AUTOMATION_ACTIVE_STATUSES,
+  parseOperatorInstruction,
+} from "@formpilot/shared/orchestrator";
 import { useAuth } from "../auth/context";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
@@ -14,10 +17,13 @@ import { PortalCard } from "../portal/components/PortalCard";
 import { formatPortalDate } from "../portal/validation";
 import {
   acceptStaffInvitation,
+  advanceStaffAutomationJob,
+  approveStaffAutomationJob,
   cancelStaffAutomationJob,
   createStaffApplication,
   createStaffAssignment,
   createStaffAutomationJob,
+  createStaffDocumentUploadToken,
   createStaffInvitation,
   loadStaffAutomationJobs,
   loadStaffWorkspace,
@@ -27,6 +33,7 @@ import {
   retryStaffAutomationJob,
   deleteStaffApplicationField,
   recordStaffApplicationReview,
+  recordStaffAssistedApproval,
   setStaffApplicationField,
   setStaffIntegrationEnablement,
   setStaffIntegrationKillSwitch,
@@ -41,6 +48,7 @@ import {
   updateOrganizationSettings,
   updateStaffMemberRole,
   type StaffAutomationJob,
+  type StaffDocumentUploadLink,
   type StaffIntegrationEntry,
   type StaffIntegrationRegistry,
   type StaffWorkspace,
@@ -131,6 +139,17 @@ function buildApplicationTasks(
     }
 
     if (role !== "owner" && role !== "admin" && role !== "operator") continue;
+
+    if (application.status === "awaiting_customer_approval") {
+      tasks.push({
+        id: `${application.id}-assisted-approval`,
+        label: "Customer approval",
+        title: "Record customer approval (assisted)",
+        detail: `Show "${application.title}" to the customer, then record their approval to enable submit.`,
+      });
+      continue;
+    }
+
     if (!["draft", "in_preparation", "changes_requested"].includes(application.status)) continue;
 
     if (applicationFields.length === 0) {
@@ -409,6 +428,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
   > | null>(null);
   const [automationInstructionError, setAutomationInstructionError] = useState<string | null>(null);
   const [automationActionReason, setAutomationActionReason] = useState<Record<string, string>>({});
+  const [documentUploadLinks, setDocumentUploadLinks] = useState<
+    Record<string, StaffDocumentUploadLink>
+  >({});
+  const [documentLinkBusyId, setDocumentLinkBusyId] = useState<string | null>(null);
   const [inviteAcceptToken, setInviteAcceptToken] = useState("");
   const [inviteAcceptBusy, setInviteAcceptBusy] = useState(false);
   const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
@@ -426,6 +449,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [appDestination, setAppDestination] = useState("");
   const [appBusy, setAppBusy] = useState(false);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [assistedApprovalNotes, setAssistedApprovalNotes] = useState<Record<string, string>>({});
   const page = resolvePage(pathname);
 
   const loadWorkspace = useCallback(async () => {
@@ -884,7 +908,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
 
   const handleAutomationAction = async (
     job: StaffAutomationJob,
-    action: "pause" | "resume" | "retry" | "cancel",
+    action: "pause" | "resume" | "retry" | "cancel" | "approve" | "advance",
   ) => {
     if (automationBusyId !== null) return;
     const reason = (automationActionReason[job.id] ?? "").trim();
@@ -904,6 +928,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
         await resumeStaffAutomationJob(job.id);
       } else if (action === "retry") {
         await retryStaffAutomationJob(job.id);
+      } else if (action === "approve") {
+        await approveStaffAutomationJob(job.id);
+      } else if (action === "advance") {
+        await advanceStaffAutomationJob(job.id);
       } else {
         await cancelStaffAutomationJob(job.id, reason.length > 0 ? reason : undefined);
       }
@@ -911,13 +939,36 @@ export function StaffApp({ pathname }: { pathname: string }) {
       setAutomationActionReason((current) => ({ ...current, [job.id]: "" }));
       setNotice({
         variant: "success",
-        message: `Autopilot job ${action === "retry" ? "retry requested" : `${action}d`}.`,
+        message:
+          action === "approve"
+            ? "Autopilot job approved and queued for submission."
+            : action === "advance"
+              ? "Autopilot job advanced."
+              : `Autopilot job ${action === "retry" ? "retry requested" : `${action}d`}.`,
       });
       await loadAutomationJobs();
     } catch (actionError) {
       setNotice({ variant: "error", message: staffError(actionError) });
     } finally {
       setAutomationBusyId(null);
+    }
+  };
+
+  const handleCreateUploadLink = async (requestId: string) => {
+    if (documentLinkBusyId !== null) return;
+    setDocumentLinkBusyId(requestId);
+    setNotice(null);
+    try {
+      const issued = await createStaffDocumentUploadToken(requestId);
+      setDocumentUploadLinks((current) => ({ ...current, [requestId]: issued }));
+      setNotice({
+        variant: "success",
+        message: "Document upload link created. Share it with the customer.",
+      });
+    } catch (linkError) {
+      setNotice({ variant: "error", message: staffError(linkError) });
+    } finally {
+      setDocumentLinkBusyId(null);
     }
   };
 
@@ -1641,6 +1692,45 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           </Button>
                         </div>
                       ) : null}
+                      {workspace.role !== "reviewer" &&
+                      application.status === "awaiting_customer_approval" ? (
+                        <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                          <p className="text-xs leading-5 text-slate-600">
+                            Show the final application to the customer. When the customer approves,
+                            record their assisted approval here to enable submission.
+                          </p>
+                          <TextField
+                            label={`Assisted approval note for ${application.title}`}
+                            value={assistedApprovalNotes[application.id] ?? ""}
+                            onChange={(event) =>
+                              setAssistedApprovalNotes((current) => ({
+                                ...current,
+                                [application.id]: event.target.value,
+                              }))
+                            }
+                            disabled={busyId !== null}
+                          />
+                          <Button
+                            type="button"
+                            variant="portal"
+                            loading={busyId === application.id}
+                            disabled={busyId !== null}
+                            onClick={() =>
+                              void runApplicationAction(
+                                application.id,
+                                () =>
+                                  recordStaffAssistedApproval(
+                                    application.id,
+                                    assistedApprovalNotes[application.id] ?? "",
+                                  ),
+                                "Customer approval recorded (operator-attested).",
+                              )
+                            }
+                          >
+                            Customer approved (assisted)
+                          </Button>
+                        </div>
+                      ) : null}
                       {workspace.role === "reviewer" &&
                       application.status === "awaiting_internal_review" ? (
                         <div className="mt-3 space-y-2">
@@ -1670,7 +1760,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                                       "approved",
                                       reviewNotes[application.id] ?? "",
                                     ),
-                                  "Internal review approved. Customer approval is still required.",
+                                  "Internal review approved. Operator can now record assisted customer approval.",
                                 )
                               }
                             >
@@ -1893,6 +1983,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
                       job.status === "paused" || job.status === "awaiting_human_handoff";
                     const canRetry = job.status === "failed" || job.status === "needs_review";
                     const canCancel = !["submitted", "cancelled"].includes(job.status);
+                    const canApprove = job.status === "awaiting_approval";
+                    const canAdvance = (AUTOMATION_ACTIVE_STATUSES as readonly string[]).includes(
+                      job.status,
+                    );
 
                     return (
                       <li
@@ -2010,6 +2104,46 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           </div>
                         </div>
 
+                        {job.documentRequestId !== null && job.status === "awaiting_documents" ? (
+                          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-semibold text-slate-900">
+                                Customer document request
+                              </p>
+                              <Button
+                                type="button"
+                                variant="portal"
+                                loading={documentLinkBusyId === job.documentRequestId}
+                                disabled={documentLinkBusyId !== null}
+                                onClick={() => void handleCreateUploadLink(job.documentRequestId!)}
+                              >
+                                Create upload link
+                              </Button>
+                            </div>
+                            <p className="mt-1">
+                              Share this 30-minute link with the customer. They must sign in to the
+                              portal to upload the requested documents.
+                            </p>
+                            {documentUploadLinks[job.documentRequestId] === undefined ? null : (
+                              <div className="mt-2 space-y-1">
+                                <input
+                                  readOnly
+                                  aria-label={`Document upload link for ${job.id}`}
+                                  value={documentUploadLinks[job.documentRequestId]!.url}
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-800"
+                                  onFocus={(event) => event.currentTarget.select()}
+                                />
+                                <p>
+                                  Expires{" "}
+                                  {new Date(
+                                    documentUploadLinks[job.documentRequestId]!.expiresAt,
+                                  ).toLocaleString()}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+
                         <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
                           <TextField
                             label={`Action reason for ${job.id}`}
@@ -2024,6 +2158,28 @@ export function StaffApp({ pathname }: { pathname: string }) {
                             disabled={automationBusyId !== null}
                           />
                           <div className="flex flex-wrap gap-2">
+                            {canApprove ? (
+                              <Button
+                                type="button"
+                                variant="portal"
+                                loading={automationBusyId === job.id}
+                                disabled={automationBusyId !== null}
+                                onClick={() => void handleAutomationAction(job, "approve")}
+                              >
+                                Approve &amp; Submit
+                              </Button>
+                            ) : null}
+                            {canAdvance ? (
+                              <Button
+                                type="button"
+                                variant="portal"
+                                loading={automationBusyId === job.id}
+                                disabled={automationBusyId !== null}
+                                onClick={() => void handleAutomationAction(job, "advance")}
+                              >
+                                Advance job
+                              </Button>
+                            ) : null}
                             {canPause ? (
                               <Button
                                 type="button"

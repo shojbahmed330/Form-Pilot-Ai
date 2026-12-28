@@ -141,11 +141,21 @@ export type AutomationJobRepository = {
     tenantId: string,
     filters?: { applicationId?: string; customerId?: string },
   ): Promise<AutomationJob[]>;
+  listReadyDocumentResumeCandidates?(): Promise<DocumentResumeCandidate[]>;
   saveJob(job: AutomationJob): Promise<void>;
   appendStage(stage: AutomationStageRecord): Promise<void>;
   appendEvent(event: AutomationEventRecord): Promise<void>;
   listStages(tenantId: string, jobId: string): Promise<AutomationStageRecord[]>;
   listEvents(tenantId: string, jobId: string): Promise<AutomationEventRecord[]>;
+};
+
+export type DocumentResumeCandidate = {
+  jobId: string;
+  tenantId: string;
+  customerId: string;
+  applicationId: string;
+  requestId: string;
+  status: "awaiting_documents" | "documents_ready";
 };
 
 export type CustomerMatch = {

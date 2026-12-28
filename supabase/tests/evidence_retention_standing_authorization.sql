@@ -646,8 +646,8 @@ begin
     select evidence_retention_until
     from public.submission_attempts
     where id = v_attempt2
-  ) < now() + interval '170 days' then
-    raise exception 'default evidence retention must be about 180 days';
+  ) < now() + interval '29 days' then
+    raise exception 'default evidence retention must be about 30 days';
   end if;
 
   v_result := public.submission_evidence_purge_due(100, now());
@@ -655,9 +655,9 @@ begin
     raise exception 'retention purge before deadline must not purge: %', v_result;
   end if;
 
-  v_result := public.submission_evidence_purge_due(100, now() + interval '181 days');
+  v_result := public.submission_evidence_purge_due(100, now() + interval '31 days');
   if (v_result ->> 'purged')::integer < 1 then
-    raise exception 'retention purge after 180 days did not purge: %', v_result;
+    raise exception 'retention purge after 30 days did not purge: %', v_result;
   end if;
 
   if not exists (
@@ -679,7 +679,7 @@ begin
     raise exception 'retention purge audit event missing';
   end if;
 
-  v_result := public.submission_evidence_purge_due(100, now() + interval '181 days');
+  v_result := public.submission_evidence_purge_due(100, now() + interval '31 days');
   if (v_result ->> 'purged')::integer <> 0 then
     raise exception 'retention purge must be idempotent: %', v_result;
   end if;

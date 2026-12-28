@@ -241,20 +241,41 @@ export function createSupabaseSessionResolver(
       { method: "GET" },
     );
 
-    if (!Array.isArray(shops) || shops.length === 0) {
+    if (!Array.isArray(shops)) {
       return null;
     }
 
-    const shop = shops[0] as ShopCustomerLinkRow;
+    if (shops.length > 0) {
+      const shop = shops[0] as ShopCustomerLinkRow;
 
-    if (!isRecord(shop) || !isUuid(shop.tenant_id)) {
+      if (!isRecord(shop) || !isUuid(shop.tenant_id)) {
+        return null;
+      }
+
+      return {
+        type: "customer",
+        userId: authUserId,
+        tenantId: shop.tenant_id,
+        customerId,
+      };
+    }
+
+    // Global customers without a shop relationship still own their personal
+    // vault; use the platform personal-vault organization as tenant context.
+    const vaultOrganizationId = await fetchJson("/rest/v1/rpc/customer_vault_organization_id", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+
+    if (!isUuid(vaultOrganizationId)) {
       return null;
     }
 
     return {
       type: "customer",
       userId: authUserId,
-      tenantId: shop.tenant_id,
+      tenantId: vaultOrganizationId,
       customerId,
     };
   };

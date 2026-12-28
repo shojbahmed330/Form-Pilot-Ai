@@ -59,6 +59,7 @@ export type SaveUploadTokenInput = {
   tokenHash: string;
   requestId: string;
   customerId: string;
+  createdAt: string;
   expiresAt: string;
   maxUses: number;
 };
@@ -438,13 +439,18 @@ export class DocumentRequestService {
     }
 
     const token = randomBytes(32).toString("base64url");
-    const expiresAt = new Date(this.now().getTime() + input.ttlSeconds * 1_000);
+    const issuedAt = this.now();
+    const expiresAt = new Date(issuedAt.getTime() + input.ttlSeconds * 1_000);
 
     await this.repository.saveUploadToken({
       tokenId: randomUUID(),
       tokenHash: hashUploadToken(token),
       requestId: request.requestId,
       customerId: request.customerId,
+      // Persist the same issue timestamp used to compute expiry so the DB TTL
+      // constraint (expires_at <= created_at + max TTL) is not violated by
+      // small clock/network skew at the maximum 30-minute TTL.
+      createdAt: issuedAt.toISOString(),
       expiresAt: expiresAt.toISOString(),
       maxUses: input.maxUses,
     });

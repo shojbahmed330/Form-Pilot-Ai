@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
 import { isUuid } from "@formpilot/shared/ids";
 import type {
@@ -6,7 +7,7 @@ import type {
   Lease,
   WorkerIdentity,
 } from "@formpilot/shared/jobs";
-import type { JobTokenClaims } from "@formpilot/shared/job-token";
+import type { JobApproval, JobTokenClaims } from "@formpilot/shared/job-token";
 import { encodeStoragePath } from "../documents/supabase-rest.js";
 import type { JobTokenIssuer } from "./job-token-issuer.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
@@ -98,7 +99,9 @@ export type WorkerDocumentContent = {
 
 type SnapshotFieldRecord = {
   fieldKey?: unknown;
+  field_key?: unknown;
   value?: unknown;
+  field_value?: unknown;
   kind?: unknown;
   documentVersionId?: unknown;
   requirementKey?: unknown;
@@ -110,6 +113,23 @@ const DEFAULT_LEASE_MS = 120_000;
 
 function query(values: Record<string, string>): string {
   return new URLSearchParams(values).toString();
+}
+
+/**
+ * The job-token v2 contract pairs each approvalId with an approvalRequestId.
+ * The current approval tables record approvals directly (no separate
+ * approval_requests table), so derive a stable RFC 4122-shaped request UUID
+ * from the immutable approval row id. Claim and context derive the same value.
+ */
+function derivedApprovalRequestId(approvalId: string): string {
+  const bytes = createHash("sha256")
+    .update(`formpilot:approval-request:${approvalId}`, "utf8")
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x80;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -292,6 +312,21 @@ export class WorkerApiService {
       return null;
     }
 
+    let approvals: JobApproval[];
+    try {
+      approvals = await this.loadSubmitApprovals({
+        applicationId: row.application_id,
+        customerId: row.customer_id,
+        snapshotId: row.snapshot_id,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "conflict") {
+        await this.releaseLease(row.id, row.lease_id, "failed", "approval_missing");
+        return null;
+      }
+      throw error;
+    }
+
     const issued = this.issuer.sign({
       jobId: row.id,
       tenantId: row.tenant_id,
@@ -308,6 +343,7 @@ export class WorkerApiService {
       snapshotId: row.snapshot_id,
       snapshotHash: row.snapshot_hash,
       integrationId: row.integration_id,
+      approvals,
     });
 
     const claim: JobClaim = {
@@ -327,9 +363,79 @@ export class WorkerApiService {
       snapshotId: row.snapshot_id,
       snapshotHash: row.snapshot_hash,
       integrationId: row.integration_id,
+      approvals,
     };
 
     return { claim, jobToken: issued.token };
+  }
+
+  private async loadSubmitApprovals(input: {
+    applicationId: string;
+    customerId: string;
+    snapshotId: string;
+  }): Promise<JobApproval[]> {
+    let internalRows: Array<{ id?: unknown }>;
+    let customerRows: Array<{ id?: unknown }>;
+    try {
+      [internalRows, customerRows] = await Promise.all([
+        this.client.json<Array<{ id?: unknown }>>(
+          `/rest/v1/application_reviews?${query({
+            application_id: `eq.${input.applicationId}`,
+            customer_id: `eq.${input.customerId}`,
+            decision: "eq.approved",
+            select: "id",
+            order: "created_at.desc",
+            limit: "1",
+          })}`,
+        ),
+        this.client.json<Array<{ id?: unknown }>>(
+          `/rest/v1/application_customer_approvals?${query({
+            application_id: `eq.${input.applicationId}`,
+            customer_id: `eq.${input.customerId}`,
+            snapshot_id: `eq.${input.snapshotId}`,
+            decision: "eq.approved",
+            select: "id",
+            order: "created_at.desc",
+            limit: "1",
+          })}`,
+        ),
+      ]);
+    } catch {
+      throw new ApiError("dependency_unavailable", "Worker job approvals are unavailable.");
+    }
+
+    const internalApprovalId = internalRows[0]?.id;
+    const customerApprovalId = customerRows[0]?.id;
+
+    if (
+      typeof internalApprovalId !== "string" ||
+      !isUuid(internalApprovalId) ||
+      typeof customerApprovalId !== "string" ||
+      !isUuid(customerApprovalId) ||
+      internalApprovalId === customerApprovalId
+    ) {
+      throw new ApiError("conflict", "Worker job approvals are missing or invalid.");
+    }
+
+    const internalRequestId = derivedApprovalRequestId(internalApprovalId);
+    const customerRequestId = derivedApprovalRequestId(customerApprovalId);
+
+    if (internalRequestId === customerRequestId) {
+      throw new ApiError("conflict", "Worker job approvals are missing or invalid.");
+    }
+
+    return [
+      {
+        approvalId: internalApprovalId,
+        approvalRequestId: internalRequestId,
+        role: "internal_review",
+      },
+      {
+        approvalId: customerApprovalId,
+        approvalRequestId: customerRequestId,
+        role: "customer",
+      },
+    ];
   }
 
   async loadContext(input: {
@@ -384,6 +490,12 @@ export class WorkerApiService {
       throw new ApiError("forbidden", "Worker job authorization was revoked.");
     }
 
+    const approvals = await this.loadSubmitApprovals({
+      applicationId: row.application_id,
+      customerId: row.customer_id,
+      snapshotId: row.snapshot_id,
+    });
+
     return {
       jobId: row.id,
       tenantId: row.tenant_id,
@@ -399,6 +511,7 @@ export class WorkerApiService {
       snapshotId: row.snapshot_id,
       snapshotHash: row.snapshot_hash,
       integrationId: row.integration_id,
+      approvals,
     };
   }
 
@@ -731,8 +844,20 @@ export class WorkerApiService {
         continue;
       }
 
-      const semanticKey = typeof entry.fieldKey === "string" ? entry.fieldKey : undefined;
-      const value = typeof entry.value === "string" ? entry.value : undefined;
+      // Orchestrator snapshots use camelCase entries; staff manual-review
+      // snapshots use snake_case (field_key/field_value). Accept both shapes.
+      const semanticKey =
+        typeof entry.fieldKey === "string"
+          ? entry.fieldKey
+          : typeof entry.field_key === "string"
+            ? entry.field_key
+            : undefined;
+      const value =
+        typeof entry.value === "string"
+          ? entry.value
+          : typeof entry.field_value === "string"
+            ? entry.field_value
+            : undefined;
       if (semanticKey === undefined || value === undefined || value.trim().length === 0) {
         continue;
       }

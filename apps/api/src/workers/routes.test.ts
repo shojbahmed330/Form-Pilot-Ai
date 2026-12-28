@@ -19,6 +19,7 @@ const revisionId = "99999999-9999-4999-8999-999999999999";
 const approvalId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const documentVersionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const handoffId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const internalReviewId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 const integrationSpec = {
   canonicalDomain: "apply.example.edu",
@@ -33,6 +34,14 @@ const integrationSpec = {
       source: "profile",
       required: true,
       selector: "#full_name",
+    },
+    {
+      externalKey: "email",
+      label: "Email",
+      semanticKey: "email",
+      source: "profile",
+      required: false,
+      selector: "#email",
     },
   ],
   requirementRefs: ["document|passport|passport_copy|Passport copy"],
@@ -76,7 +85,12 @@ function jobRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function setup() {
+function setup(
+  approvalMocks: {
+    applicationReviews?: unknown[];
+    customerApprovals?: unknown[];
+  } = {},
+) {
   const { privateKey } = generateKeyPairSync("ed25519");
   const privatePem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
   const issuer = createJobTokenIssuer({
@@ -153,6 +167,7 @@ function setup() {
           id: snapshotId,
           fields: [
             { kind: "field", fieldKey: "full_name", value: "Synthetic Student" },
+            { field_key: "email", field_value: "student@example.edu" },
             {
               kind: "document",
               requirementKey: "passport_copy",
@@ -166,7 +181,10 @@ function setup() {
       return jsonResponse([{ id: revisionId, status: "approved", spec_json: integrationSpec }]);
     }
     if (url.includes("/rest/v1/application_customer_approvals?")) {
-      return jsonResponse([{ id: approvalId }]);
+      return jsonResponse(approvalMocks.customerApprovals ?? [{ id: approvalId }]);
+    }
+    if (url.includes("/rest/v1/application_reviews?")) {
+      return jsonResponse(approvalMocks.applicationReviews ?? [{ id: internalReviewId }]);
     }
     if (url.includes("/rest/v1/application_submit_authorizations?")) return jsonResponse([]);
     if (url.includes("/rest/v1/customer_document_versions?")) {
@@ -302,6 +320,22 @@ describe("worker API mediation routes", () => {
       snapshot_hash: snapshotHash,
       integration_id: integrationId,
     });
+    const approvals = tokenPayload.approvals as Array<Record<string, unknown>>;
+    expect(approvals).toHaveLength(2);
+    expect(approvals).toEqual([
+      {
+        approvalId: internalReviewId,
+        approvalRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        role: "internal_review",
+      },
+      {
+        approvalId,
+        approvalRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        role: "customer",
+      },
+    ]);
+    expect(approvals[0]?.approvalRequestId).not.toBe(approvals[1]?.approvalRequestId);
+    expect(claimBody.job.claim).toMatchObject({ approvals });
 
     const aiClaim = await app.inject({
       method: "POST",
@@ -345,6 +379,7 @@ describe("worker API mediation routes", () => {
         snapshotId,
         snapshotHash,
         integrationId,
+        approvals,
       },
     });
 
@@ -368,6 +403,30 @@ describe("worker API mediation routes", () => {
       lease: { leaseId, jobId, expiresAt: "2026-12-20T10:07:00.000Z" },
     });
     expect(calls.some((call) => call.url.endsWith("/rpc/worker_job_heartbeat"))).toBe(true);
+    await app.close();
+  });
+
+  it("fails closed when a submit claim has incomplete internal or customer approvals", async () => {
+    const { app, calls } = setup({ customerApprovals: [] });
+    const response = await app.inject({
+      method: "POST",
+      url: "/internal/v1/workers/claim",
+      headers: { authorization: `Bearer ${workerToken}` },
+      payload: {
+        workerId: "browser-worker-1",
+        pool: "browser",
+        instanceId: "instance-browser-1",
+        version: "0.1.0",
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ job: null });
+    const release = calls.find((call) => call.url.endsWith("/rpc/automation_job_complete_attempt"));
+    expect(release?.body).toMatchObject({
+      p_job_id: jobId,
+      p_outcome: "failed",
+      p_error_code: "approval_missing",
+    });
     await app.close();
   });
 
@@ -475,7 +534,10 @@ describe("worker API mediation routes", () => {
         integrationRevisionId: revisionId,
         integrationSpec,
         idempotencyKey: `${jobId}:${snapshotId}`,
-        fields: [{ fieldKey: "full_name", value: "Synthetic Student" }],
+        fields: [
+          { fieldKey: "full_name", value: "Synthetic Student" },
+          { fieldKey: "email", value: "student@example.edu" },
+        ],
         documents: [
           {
             documentVersionId,

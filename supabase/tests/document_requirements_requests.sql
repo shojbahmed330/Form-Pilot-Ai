@@ -269,7 +269,7 @@ update public.document_upload_tokens
 set revoked_at = now()
 where id = '22223333-1111-4111-8111-111111111111';
 
--- Token TTL is capped at 900 seconds.
+-- Token TTL is capped at 1800 seconds (30 minutes).
 do $$
 begin
   begin
@@ -280,7 +280,7 @@ begin
       repeat('9', 64),
       '11111111-aaaa-4111-8111-111111111111',
       'aaaa1111-1111-4111-8111-111111111111',
-      now(), now() + interval '16 minutes'
+      now(), now() + interval '31 minutes'
     );
     raise exception 'oversized token TTL must fail';
   exception

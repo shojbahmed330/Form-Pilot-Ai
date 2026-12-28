@@ -1,6 +1,6 @@
 # FormPilot AI — Document Requirements Discovery, Gap Analysis & QR Upload
 
-**Status:** Architecture specification for the owner-approved AI Application Autopilot direction (2026-12-15). Not implemented yet.
+**Status:** Core flow implemented and verified end-to-end on 2026-12-28 (missing-passport request → hashed 30-minute unlimited upload token → API-mediated upload → ClamAV clean scan → automatic resume → AI extraction/mapping → snapshot → browser upload + submission). See [`document-required-autopilot-e2e.md`](document-required-autopilot-e2e.md).
 
 **Related:** [`ai-application-autopilot.md`](ai-application-autopilot.md), [`site-automation-and-human-handoff.md`](site-automation-and-human-handoff.md)
 
@@ -77,7 +77,7 @@ While waiting, the automation job stays in `awaiting_documents` and resumes auto
 ### Security rules
 
 - QR contains **only** a short-lived opaque upload token URL (e.g. `/portal/document-requests/<token>`); it must not contain PII, document names, customer ID, application details, or storage paths in plaintext.
-- The token is random, single-use/multi-use-bounded, expiry-bound, rate-limited, and stored only as a hash server-side.
+- The token is random, expiry-bound (active up to 30 minutes), unlimited-use while active (Owner decision 2026-12-27), rate-limited, and stored only as a hash server-side.
 - Token binds customer + document_request/application + allowed items; it cannot be reused for another customer/application.
 - Opening the link requires customer authentication (login/step-up); the token alone never grants vault access.
 - Show only safe request details after authentication.
@@ -107,7 +107,7 @@ Keep separate concepts (D-09):
 - **Review/verification:** not reviewed / under review / approved / changes requested / rejected / verified
 - **Expiry:** valid_until derived; expired
 - **Retention:** active / archived / deletion requested / deleted / purged
-- **Supersession:** immutable versions; replacement creates a new version; no silent overwrite
+- **Supersession:** before application submission, Customer replacement replaces the document and keeps only the final copy (Owner decision 2026-12-27); after snapshot/submission the submitted version is immutable until evidence retention ends
 
 Upload completion does not equal verification/approval; scan clean only means safe to process.
 

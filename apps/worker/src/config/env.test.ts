@@ -136,6 +136,32 @@ describe("parseWorkerEnv", () => {
     }
   });
 
+  it("allows documented OpenRouter provider settings only for the AI worker", () => {
+    const env: Record<string, string> = {
+      WORKER_ID: "ai-worker-1",
+      AI_PROVIDER_ENABLED: "true",
+      AI_PROVIDER_BASE_URL: "https://openrouter.ai/api/v1",
+      AI_PROVIDER_MODEL: "deepseek/deepseek-v4.1-flash-1214",
+      OPENROUTER_API_KEY: "synthetic-provider-key",
+      AI_PROVIDER_TIMEOUT_MS: "30000",
+      AI_PROVIDER_PROMPT_VERSION: "v1",
+      AI_PROVIDER_SITE_URL: "http://localhost:5173",
+      AI_PROVIDER_APP_NAME: "FormPilot AI",
+    };
+
+    expect(parseWorkerEnv(env, "ai").workerId).toBe("ai-worker-1");
+
+    for (const name of Object.keys(env).filter((key) => key !== "WORKER_ID")) {
+      expect(() =>
+        parseWorkerEnv({ WORKER_ID: "browser-1", [name]: env[name] }, "browser"),
+      ).toThrow(new RegExp(name));
+    }
+
+    expect(() =>
+      parseWorkerEnv({ WORKER_ID: "ai-worker-1", AI_PROVIDER_CUSTOM_SECRET: "x" }, "ai"),
+    ).toThrow(/AI_PROVIDER_CUSTOM_SECRET/);
+  });
+
   it("does not include secret values in credential errors", () => {
     const error = captureError(() =>
       parseWorkerEnv({ WORKER_ID: "worker-1", OPENAI_API_KEY: "super-secret-value" }, "ai"),
@@ -192,6 +218,7 @@ describe("parseWorkerEnv", () => {
           LC_ALL: "C",
           CI: "true",
           GITHUB_ACTIONS: "true",
+          PLAYWRIGHT_BROWSERS_PATH: "C:\\FormPilotTools\\ms-playwright",
         },
         "ai",
       ).workerId,

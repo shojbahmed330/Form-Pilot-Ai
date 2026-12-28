@@ -7,6 +7,7 @@ const loadCustomerAccessGrants = vi.fn();
 const revokeCustomerAccessGrant = vi.fn();
 const loadConsentPolicies = vi.fn();
 const loadCustomerConsents = vi.fn();
+const loadCustomerVaultOrganizationId = vi.fn();
 const grantCustomerConsent = vi.fn();
 const revokeCustomerConsent = vi.fn();
 
@@ -15,6 +16,7 @@ vi.mock("../api", () => ({
   revokeCustomerAccessGrant: (...args: unknown[]) => revokeCustomerAccessGrant(...args),
   loadConsentPolicies: (...args: unknown[]) => loadConsentPolicies(...args),
   loadCustomerConsents: (...args: unknown[]) => loadCustomerConsents(...args),
+  loadCustomerVaultOrganizationId: (...args: unknown[]) => loadCustomerVaultOrganizationId(...args),
   grantCustomerConsent: (...args: unknown[]) => grantCustomerConsent(...args),
   revokeCustomerConsent: (...args: unknown[]) => revokeCustomerConsent(...args),
   PortalDataError: class PortalDataError extends Error {},
@@ -51,10 +53,12 @@ beforeEach(() => {
   revokeCustomerAccessGrant.mockReset();
   loadConsentPolicies.mockReset();
   loadCustomerConsents.mockReset();
+  loadCustomerVaultOrganizationId.mockReset();
   grantCustomerConsent.mockReset();
   revokeCustomerConsent.mockReset();
   loadConsentPolicies.mockResolvedValue([]);
   loadCustomerConsents.mockResolvedValue([]);
+  loadCustomerVaultOrganizationId.mockResolvedValue("00000000-0000-4000-8000-000000000001");
 });
 
 describe("AccessPage", () => {
@@ -137,6 +141,116 @@ describe("AccessPage", () => {
     expect(screen.getByText("Access grants are not connected")).toBeInTheDocument();
     expect(screen.queryByText("Shop access grant")).not.toBeInTheDocument();
     expect(loadCustomerAccessGrants).not.toHaveBeenCalled();
+  });
+
+  it("shows document storage consent without any shop access grant", async () => {
+    const vaultOrgId = "00000000-0000-4000-8000-000000000001";
+    loadCustomerAccessGrants.mockResolvedValue([]);
+    loadConsentPolicies.mockResolvedValue([
+      {
+        id: "policy-storage-1",
+        purpose: "document_storage",
+        version: "2026-12-20-document-storage-v1",
+        locale: "en",
+        title: "Document storage consent",
+        textMd: "Documents are stored in your personal vault and malware-scanned.",
+        textHash: "b".repeat(64),
+        effectiveFrom: "2026-12-19T00:00:00.000Z",
+        retiredAt: null,
+      },
+      {
+        id: "policy-ai-1",
+        purpose: "ai_extraction",
+        version: "2026-12-20-external-ai-v1",
+        locale: "en",
+        title: "AI document extraction consent",
+        textMd: "AI consent requires a business context.",
+        textHash: "a".repeat(64),
+        effectiveFrom: "2026-12-19T00:00:00.000Z",
+        retiredAt: null,
+      },
+    ]);
+    grantCustomerConsent.mockResolvedValue({
+      consentId: "consent-storage-1",
+      purpose: "document_storage",
+    });
+    loadCustomerConsents.mockResolvedValueOnce([]).mockResolvedValue([
+      {
+        id: "consent-storage-1",
+        tenantId: vaultOrgId,
+        purpose: "document_storage",
+        status: "granted",
+        policyVersionId: "policy-storage-1",
+        grantedAt: "2026-12-20T10:05:00.000Z",
+        expiresAt: null,
+        revokedAt: null,
+      },
+    ]);
+
+    renderPage();
+
+    expect(await screen.findByText("Document storage and scanning")).toBeInTheDocument();
+    expect(screen.queryByText("AI document extraction")).not.toBeInTheDocument();
+    expect(screen.getByText("Not granted")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Grant consent" }));
+
+    await waitFor(() => {
+      expect(grantCustomerConsent).toHaveBeenCalledWith(vaultOrgId, "policy-storage-1");
+    });
+    expect(await screen.findByRole("button", { name: "Revoke consent" })).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+  });
+
+  it("shows Bengali consent notice by default and switches to English", async () => {
+    const vaultOrgId = "00000000-0000-4000-8000-000000000001";
+    loadCustomerAccessGrants.mockResolvedValue([]);
+    loadConsentPolicies.mockResolvedValue([
+      {
+        id: "policy-storage-bn",
+        purpose: "document_storage",
+        version: "2026-12-20-document-storage-v1",
+        locale: "bn",
+        title: "ডকুমেন্ট সংরক্ষণের অনুমতি",
+        textMd: "বাংলা নোটিশের লেখা",
+        textHash: "c".repeat(64),
+        effectiveFrom: "2026-12-19T00:00:00.000Z",
+        retiredAt: null,
+      },
+      {
+        id: "policy-storage-en",
+        purpose: "document_storage",
+        version: "2026-12-20-document-storage-v1",
+        locale: "en",
+        title: "Document storage authorization",
+        textMd: "English notice text",
+        textHash: "b".repeat(64),
+        effectiveFrom: "2026-12-19T00:00:00.000Z",
+        retiredAt: null,
+      },
+    ]);
+    loadCustomerConsents.mockResolvedValue([]);
+    grantCustomerConsent.mockResolvedValue({
+      consentId: "consent-storage-en",
+      purpose: "document_storage",
+    });
+
+    renderPage();
+
+    expect(await screen.findByText(/বাংলা নোটিশের লেখা/)).toBeInTheDocument();
+    expect(screen.queryByText(/English notice text/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "বাংলা" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+
+    expect(await screen.findByText(/English notice text/)).toBeInTheDocument();
+    expect(screen.queryByText(/বাংলা নোটিশের লেখা/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Grant consent" }));
+    await waitFor(() => {
+      expect(grantCustomerConsent).toHaveBeenCalledWith(vaultOrgId, "policy-storage-en");
+    });
   });
 
   it("shows external-AI consent notices and lets the customer grant and revoke consent", async () => {

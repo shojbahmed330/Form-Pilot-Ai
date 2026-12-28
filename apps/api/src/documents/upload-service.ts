@@ -191,6 +191,33 @@ export class DocumentUploadService {
 
     const tenantId = await this.requireDocumentStorageConsent(customer.customerId, applicationId);
 
+    if (existingDocumentId !== null) {
+      let replaceable: unknown;
+      try {
+        replaceable = await this.client.json<unknown>(
+          "/rest/v1/rpc/service_customer_document_replaceable",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              p_customer_id: customer.customerId,
+              p_document_id: existingDocumentId,
+            }),
+          },
+        );
+      } catch {
+        throw new ApiError("dependency_unavailable", "Document replacement check is unavailable.");
+      }
+      if (typeof replaceable !== "boolean") {
+        throw new ApiError("dependency_unavailable", "Document replacement check is unavailable.");
+      }
+      if (!replaceable) {
+        throw new ApiError(
+          "conflict",
+          "This document cannot be replaced after the application was submitted.",
+        );
+      }
+    }
+
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const objectPath = `${customer.customerId}/${randomUUID()}.${extensionForMime(detectedMime)}`;
 
@@ -208,7 +235,9 @@ export class DocumentUploadService {
     let registered: unknown;
     try {
       registered = await this.client.json<unknown>(
-        "/rest/v1/rpc/service_customer_register_document_version",
+        existingDocumentId === null
+          ? "/rest/v1/rpc/service_customer_register_document_version"
+          : "/rest/v1/rpc/service_customer_replace_document_version",
         {
           method: "POST",
           body: JSON.stringify({
@@ -255,6 +284,20 @@ export class DocumentUploadService {
       throw new ApiError("dependency_unavailable", "Document registration response was invalid.");
     }
 
+    if (existingDocumentId !== null && Array.isArray(registered.removed_objects)) {
+      for (const removed of registered.removed_objects) {
+        if (
+          isRecord(removed) &&
+          typeof removed.bucket === "string" &&
+          typeof removed.path === "string"
+        ) {
+          await this.storage
+            .remove({ bucket: removed.bucket, path: removed.path })
+            .catch(() => undefined);
+        }
+      }
+    }
+
     return {
       documentId: registered.document_id,
       documentVersionId: registered.document_version_id,
@@ -270,7 +313,7 @@ export class DocumentUploadService {
     customerId: string,
     applicationId: string | null,
   ): Promise<string> {
-    let tenants: string[] = [];
+    const tenants: string[] = [];
 
     if (applicationId !== null) {
       const applications = await this.client.json<
@@ -287,28 +330,31 @@ export class DocumentUploadService {
       if (application === undefined) {
         throw new ApiError("not_found", "Application was not found.");
       }
-      if (typeof application.tenant_id !== "string" || !isUuid(application.tenant_id)) {
-        throw new ApiError(
-          "consent_required",
-          "Active document_storage consent is required before uploading documents.",
-        );
+      if (typeof application.tenant_id === "string" && isUuid(application.tenant_id)) {
+        tenants.push(application.tenant_id);
       }
-      tenants = [application.tenant_id];
-    } else {
-      const rows = await this.client.json<Array<{ tenant_id: string }>>(
-        `/rest/v1/consents?${query({
-          customer_id: `eq.${customerId}`,
-          purpose: "eq.document_storage",
-          status: "eq.granted",
-          revoked_at: "is.null",
-          select: "tenant_id",
-          limit: "20",
-        })}`,
-      );
-      tenants = [...new Set(rows.map((row) => row.tenant_id).filter(isUuid))];
     }
 
-    for (const tenantId of tenants) {
+    // Customer-owned vault consent can live on the platform personal-vault
+    // organization (no shop/application link required). Include every active
+    // document_storage consent so vault uploads work from any valid context.
+    const rows = await this.client.json<Array<{ tenant_id: string }>>(
+      `/rest/v1/consents?${query({
+        customer_id: `eq.${customerId}`,
+        purpose: "eq.document_storage",
+        status: "eq.granted",
+        revoked_at: "is.null",
+        select: "tenant_id",
+        limit: "20",
+      })}`,
+    );
+    for (const row of rows) {
+      if (isUuid(row.tenant_id)) {
+        tenants.push(row.tenant_id);
+      }
+    }
+
+    for (const tenantId of [...new Set(tenants)]) {
       let response: Record<string, unknown>;
       try {
         response = await this.client.json<Record<string, unknown>>("/rest/v1/rpc/consent_check", {

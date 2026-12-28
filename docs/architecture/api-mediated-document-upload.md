@@ -11,18 +11,22 @@
    - category/scope/reusable validation; temporary documents cannot be reusable;
    - PDF max 50 MB, images max 30 MB; declared MIME must match detected magic bytes;
    - customer not deleted and no pending deletion;
-   - active `document_storage` consent checked via `consent_check` for the application tenant or an active tenant consent;
+   - active `document_storage` consent checked via `consent_check` for the application tenant or any active customer `document_storage` consent; fresh customers without a shop/application context grant this consent against the platform personal-vault organization (`20261215590000_personal_vault_document_storage_consent.sql`, `customer_vault_organization_id()`) — the vault organization permits only `document_storage`, never AI/submission purposes;
    - SHA-256 computed server-side; quarantine path generated as `{customerId}/{uuid}.{ext}`.
 4. Storage provider abstraction (`apps/api/src/documents/storage-runtime.ts`) selects `DOCUMENT_STORAGE_PROVIDER=supabase` (local default) or `azure` private Azure Blob containers. Uploads write only to private quarantine bucket/container `customer-document-quarantine`.
 5. Trusted service-role RPC `service_customer_register_document_version` re-verifies customer auth identity mapping, active customer status/deletion, and `document_storage` consent, then invokes `customer_register_document_version` to create immutable version metadata (version number, SHA-256, MIME, size, quarantine path, uploader auth ID) and return `scan_status: 'pending'`. On registration failure the API removes the quarantined object and maps errors safely.
 6. Inserting the pending version triggers `document_scan_jobs` enqueue. The isolated vault worker (`apps/worker/src/vault/`) downloads, runs ClamAV fail-closed, promotes only clean objects to the clean vault (`customer-document-clean` / Azure clean container) and marks metadata clean; suspicious/malicious/error remain blocked.
 7. Clean objects are referenced by signed read URLs issued through the same storage abstraction (`StorageSignedUrlIssuer`) and can be processed by the background AI worker. `customer_document_objects` continues to drive deletion and durable cleanup/outbox handling.
 
+8. **Replacement before submission (Owner decision 2026-12-27):** `POST /v1/documents/upload` with `x-document-id` calls `service_customer_replace_document_version`; old versions and their storage objects are removed so only the final copy remains. Open document-request items referencing old versions are re-pointed to the new version and refreshed. After the application is submitted (`applications.status='submitted'` or a submitted attempt), replacement is rejected with conflict (`document_locked_after_submission`). The portal Documents page exposes a “Replace file” action per active document.
+
 ## Tests
 
-- `apps/api/src/documents/upload-service.test.ts` (route + validation/consent/cleanup/storage failure cases).
+- `apps/api/src/documents/upload-service.test.ts` (route + validation/consent/cleanup/storage failure/replacement cases).
 - `apps/web/src/portal/vault-api.test.ts` (API-mediated client, no Storage call).
 - `supabase/tests/api_document_upload_service.sql` (service RPC auth/consent/cross-customer checks).
+- `supabase/tests/personal_vault_consent.sql` (personal-vault organization seed/RPC privilege, fresh customer grant without shop link, non-storage purpose denial, service registration, revocation).
+- `supabase/tests/document_replace_before_submit.sql` (pre-submit replace deletes old clean object index/versions, re-points request item, queues new scan, and blocks after application submission).
 - Background E2E `apps/worker/src/ai/pipeline-e2e.test.ts` exercises upload → quarantine → clean scan promotion → background AI.
 
 ## Remaining actions

@@ -10,10 +10,12 @@ import { loadHandoffDependencies } from "./handoffs/runtime.js";
 import { loadBrowserRelayService } from "./handoffs/relay-service.js";
 import { loadEmailRuntimeDependencies } from "./notifications/runtime.js";
 import { createLoggerOptions } from "./observability/logger.js";
+import { resolveCorsAllowedOrigins } from "./http/cors.js";
 import { loadOrchestratorRuntime } from "./orchestrator/runtime.js";
 import { loadWorkerApiDependencies } from "./workers/runtime.js";
 
 const env = loadApiEnv();
+const corsAllowedOrigins = resolveCorsAllowedOrigins(process.env);
 const sessionResolver = loadSupabaseSessionResolver(process.env);
 const documentAccess = loadDocumentAccessDependencies(process.env);
 const documentUpload = loadDocumentUploadService(process.env);
@@ -29,7 +31,9 @@ const documentRequests = loadDocumentRequestDependencies(process.env, {
     ? {}
     : {
         resumeSink: {
-          enqueueApplicationResume: (input) => orchestrator.enqueueApplicationResume(input),
+          enqueueApplicationResume: async (input) => {
+            await orchestrator.enqueueApplicationResume(input);
+          },
         },
       }),
 });
@@ -44,6 +48,7 @@ if (workerApi !== undefined && orchestrator !== undefined) {
 }
 const app = buildApp({
   logger: createLoggerOptions(env.logLevel),
+  corsAllowedOrigins,
   ...(sessionResolver === undefined ? {} : { sessionResolver }),
   ...(documentAccess === undefined ? {} : { documentAccess }),
   ...(documentUpload === undefined ? {} : { documentUpload }),
@@ -57,8 +62,32 @@ const app = buildApp({
   ...(workerApi === undefined ? {} : { workerApi }),
 });
 
+let documentResumeTimer: ReturnType<typeof setInterval> | undefined;
+let documentResumeRunning = false;
+
+function runDocumentResumeTick(): void {
+  if (orchestrator === undefined || documentResumeRunning) return;
+  documentResumeRunning = true;
+  void orchestrator
+    .resumeReadyDocumentRequests()
+    .catch((error: unknown) => {
+      app.log.error(
+        { errorName: error instanceof Error ? error.name : "UnknownError" },
+        "Document resume reconciliation failed",
+      );
+    })
+    .finally(() => {
+      documentResumeRunning = false;
+    });
+}
+
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
   app.log.info({ signal }, "Shutting down API");
+
+  if (documentResumeTimer !== undefined) {
+    clearInterval(documentResumeTimer);
+    documentResumeTimer = undefined;
+  }
 
   try {
     await app.close();
@@ -82,6 +111,14 @@ process.on("SIGTERM", () => {
 
 try {
   await app.listen({ host: env.host, port: env.port });
+
+  // PostgreSQL remains authoritative: periodically resume automation jobs whose
+  // document request became ready after a clean vault scan.
+  if (orchestrator !== undefined) {
+    documentResumeTimer = setInterval(runDocumentResumeTick, 5_000);
+    documentResumeTimer.unref?.();
+    setImmediate(runDocumentResumeTick);
+  }
 } catch (error) {
   app.log.error(
     { errorName: error instanceof Error ? error.name : "UnknownError" },

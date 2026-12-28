@@ -450,9 +450,12 @@ function validateClaims(payload: Record<string, unknown>): JobTokenClaims {
   };
 
   if (payload.document_version_ids !== undefined) {
+    // ai_extract may legitimately run without documents (profile-only mapping),
+    // so an explicitly empty array is allowed for that job type.
     claims.document_version_ids = requireUuidArray(
       payload.document_version_ids,
       "document_version_ids",
+      { allowEmpty: true },
     );
   }
 
@@ -639,6 +642,7 @@ function validateAiContext(claims: JobTokenClaims, context: JobTokenVerification
     const documentVersionIds = requireContextArray(
       context.documentVersionIds,
       "documentVersionIds",
+      { allowEmpty: true },
     );
     assertContextUuidArray(documentVersionIds, "documentVersionIds");
 
@@ -683,7 +687,9 @@ function validateJobTypeClaims(claims: JobTokenClaims): void {
   }
 
   if (claims.job_type === "ai_extract") {
-    requirePresent(claims.document_version_ids, "document_version_ids");
+    if (claims.document_version_ids === undefined) {
+      throw new JobTokenError("invalid_claims", "Job token is missing document_version_ids.");
+    }
 
     if (claims.form_template_version_id !== undefined) {
       throw new JobTokenError("invalid_claims", "ai_extract token contains an ai_map claim.");
@@ -695,6 +701,12 @@ function validateJobTypeClaims(claims: JobTokenClaims): void {
 
   if (claims.job_type === "ai_map") {
     requirePresent(claims.form_template_version_id, "form_template_version_id");
+    if (claims.document_version_ids !== undefined && claims.document_version_ids.length === 0) {
+      throw new JobTokenError(
+        "invalid_claims",
+        "Job token document_version_ids must be a non-empty array.",
+      );
+    }
     rejectSubmissionClaims(claims);
     return;
   }
@@ -758,18 +770,18 @@ function requireContextValue<T>(value: T | undefined, field: string): T {
 function requireContextArray(
   value: string[] | undefined,
   field: string,
-  exactLength?: number,
+  options: { exactLength?: number; allowEmpty?: boolean } = {},
 ): string[] {
   const array = requireContextValue(value, field);
 
-  if (!Array.isArray(array) || array.length === 0) {
+  if (!Array.isArray(array) || (!options.allowEmpty && array.length === 0)) {
     throw new JobTokenError("invalid_context", `Job context ${field} must be a non-empty array.`);
   }
 
-  if (exactLength !== undefined && array.length !== exactLength) {
+  if (options.exactLength !== undefined && array.length !== options.exactLength) {
     throw new JobTokenError(
       "invalid_context",
-      `Job context ${field} must contain exactly ${exactLength} entries.`,
+      `Job context ${field} must contain exactly ${options.exactLength} entries.`,
     );
   }
 
@@ -916,8 +928,12 @@ function requireUuid(value: unknown, field: string): string {
   return stringValue;
 }
 
-function requireUuidArray(value: unknown, field: string): string[] {
-  if (!Array.isArray(value) || value.length === 0) {
+function requireUuidArray(
+  value: unknown,
+  field: string,
+  options: { allowEmpty?: boolean } = {},
+): string[] {
+  if (!Array.isArray(value) || (!options.allowEmpty && value.length === 0)) {
     throw new JobTokenError("invalid_claims", `Job token ${field} must be a non-empty array.`);
   }
 

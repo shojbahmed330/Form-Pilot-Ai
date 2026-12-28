@@ -31,7 +31,9 @@ export type WebsiteRegistryRequestStatus = (typeof WEBSITE_REGISTRY_REQUEST_STAT
 
 export const WEBSITE_REGISTRY_DEFAULT_CATEGORIES = [
   { key: "government", name: "Government Websites" },
+  { key: "passport_services", name: "Passport and E-Passport Services" },
   { key: "government_jobs", name: "Government Job Portals" },
+  { key: "bank_jobs", name: "Bank Job Circulars" },
   { key: "private_jobs", name: "Private Job Portals" },
   { key: "universities", name: "Public and Private Universities" },
   { key: "schools_colleges", name: "Schools and Colleges" },

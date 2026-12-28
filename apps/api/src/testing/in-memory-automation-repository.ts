@@ -6,6 +6,7 @@ import {
   type AutomationJobRepository,
   type AutomationStageRecord,
   type CreateAutomationJobRecord,
+  type DocumentResumeCandidate,
 } from "../orchestrator/types.js";
 
 export type InMemoryAutomationRepositoryOptions = {
@@ -22,6 +23,7 @@ export class InMemoryAutomationRepository implements AutomationJobRepository {
   private readonly jobs = new Map<string, AutomationJob>();
   private readonly stages = new Map<string, AutomationStageRecord[]>();
   private readonly events = new Map<string, AutomationEventRecord[]>();
+  private readonly readyDocumentRequests = new Set<string>();
 
   constructor(options: InMemoryAutomationRepositoryOptions = {}) {
     this.now = options.now ?? (() => new Date());
@@ -157,6 +159,28 @@ export class InMemoryAutomationRepository implements AutomationJobRepository {
       )
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
       .map((job) => structuredClone(job));
+  }
+
+  markDocumentRequestReady(requestId: string): void {
+    this.readyDocumentRequests.add(requestId);
+  }
+
+  async listReadyDocumentResumeCandidates(): Promise<DocumentResumeCandidate[]> {
+    return [...this.jobs.values()]
+      .filter(
+        (job) =>
+          (job.status === "awaiting_documents" || job.status === "documents_ready") &&
+          job.documentRequestId !== null &&
+          this.readyDocumentRequests.has(job.documentRequestId),
+      )
+      .map((job) => ({
+        jobId: job.id,
+        tenantId: job.tenantId,
+        customerId: job.customerId,
+        applicationId: job.applicationId,
+        requestId: job.documentRequestId!,
+        status: job.status as "awaiting_documents" | "documents_ready",
+      }));
   }
 
   async saveJob(job: AutomationJob): Promise<void> {

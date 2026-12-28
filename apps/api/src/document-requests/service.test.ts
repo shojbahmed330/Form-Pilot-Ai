@@ -464,6 +464,8 @@ describe("DocumentRequestService requests and tokens", () => {
         tokenHash: createHash("sha256").update(result.token).digest("hex"),
         requestId,
         customerId,
+        createdAt: "2026-12-15T10:00:00.000Z",
+        expiresAt: "2026-12-15T10:10:00.000Z",
         maxUses: 2,
       }),
     );
@@ -471,11 +473,11 @@ describe("DocumentRequestService requests and tokens", () => {
 
   it("rejects oversized TTL/uses and inactive requests", async () => {
     await expectApiError(
-      service().issueUploadToken(owner, requestId, { ttlSeconds: 901, maxUses: 1 }),
+      service().issueUploadToken(owner, requestId, { ttlSeconds: 1801, maxUses: 1 }),
       "validation_error",
     );
     await expectApiError(
-      service().issueUploadToken(owner, requestId, { ttlSeconds: 600, maxUses: 6 }),
+      service().issueUploadToken(owner, requestId, { ttlSeconds: 1800, maxUses: 2_147_483_648 }),
       "validation_error",
     );
     await expectApiError(

@@ -335,6 +335,57 @@ describe("AutomationOrchestratorService end-to-end mock flow", () => {
     );
   });
 
+  it("reconciles ready document requests and auto-resumes the job through submission", async () => {
+    const { service, repository, fixture } = setup({ hasMissingDocuments: true });
+    const created = await createFullJob(service, "idem-key-doc-ready-0001");
+    const waiting = await service.advanceJob(principal, created.job.id);
+
+    expect(waiting.status).toBe("awaiting_documents");
+    expect(waiting.documentRequestId).not.toBeNull();
+    expect(await service.resumeReadyDocumentRequests()).toBe(0);
+
+    repository.markDocumentRequestReady(waiting.documentRequestId!);
+    expect(await service.resumeReadyDocumentRequests()).toBe(1);
+
+    const completed = (await service.getJob(principal, created.job.id)).job;
+    expect(completed.status).toBe("submitted");
+    expect(fixture.calls.aiFill).toHaveLength(1);
+    expect(fixture.calls.snapshot).toHaveLength(1);
+    expect(fixture.calls.submission).toHaveLength(1);
+  });
+
+  it("continues a job already moved to documents_ready by the ready-request trigger", async () => {
+    const { service, repository, fixture } = setup({ hasMissingDocuments: true });
+    const created = await createFullJob(service, "idem-key-doc-ready-0002");
+    const waiting = await service.advanceJob(principal, created.job.id);
+    expect(waiting.status).toBe("awaiting_documents");
+
+    // Simulate the DB trigger moving the job when the request became ready.
+    await repository.saveJob({
+      ...waiting,
+      status: "documents_ready",
+      nextRunAt: "2026-12-16T10:00:00.000Z",
+    });
+    repository.markDocumentRequestReady(waiting.documentRequestId!);
+
+    expect(await service.resumeReadyDocumentRequests()).toBe(1);
+    expect((await service.getJob(principal, created.job.id)).job.status).toBe("submitted");
+    expect(fixture.calls.aiFill).toHaveLength(1);
+  });
+
+  it("does not consume the execution attempt budget on first-try successful stages", async () => {
+    const { service } = setup({ requiresApproval: true, hasMissingDocuments: false });
+    const created = await createFullJob(service, "idem-key-budget-0001");
+
+    const awaiting = await service.advanceJob(principal, created.job.id);
+
+    expect(awaiting.status).toBe("awaiting_approval");
+    // One attempt covers the first-try stages; later stages must not keep
+    // incrementing the budget before the browser worker claims submission.
+    expect(awaiting.attempt).toBe(1);
+    expect(awaiting.attempt).toBeLessThan(awaiting.maxAttempts);
+  });
+
   it("honors the optional approval gate and drives submission only after approval", async () => {
     const { service, fixture } = setup({ requiresApproval: true, hasMissingDocuments: false });
     const created = await createFullJob(service);

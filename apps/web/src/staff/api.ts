@@ -174,6 +174,18 @@ export async function recordStaffApplicationReview(
   if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
 }
 
+export async function recordStaffAssistedApproval(
+  applicationId: string,
+  note: string,
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_record_assisted_customer_approval", {
+    p_application_id: applicationId,
+    p_note: note,
+  });
+  if (error !== null) throw new StaffDataError(mapStaffRpcError(error.message));
+}
+
 function requireClient(): SupabaseClient {
   if (supabase === null) {
     throw new StaffDataError("Supabase is not configured for this environment.");
@@ -882,6 +894,175 @@ export async function cancelStaffAutomationJob(jobId: string, reason?: string): 
   }
 }
 
+async function postStaffAutomationAction(
+  jobId: string,
+  action: "approve" | "advance",
+): Promise<void> {
+  const apiBaseRaw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (apiBaseRaw.length === 0) {
+    throw new StaffDataError("The automation API is not configured for this environment.");
+  }
+  let apiBase: URL;
+  try {
+    apiBase = new URL(apiBaseRaw);
+  } catch {
+    throw new StaffDataError("The automation API URL is invalid.");
+  }
+  if (
+    apiBase.protocol !== "https:" &&
+    !(apiBase.protocol === "http:" && ["localhost", "127.0.0.1"].includes(apiBase.hostname))
+  ) {
+    throw new StaffDataError("The automation API must use HTTPS.");
+  }
+
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${apiBase.toString().replace(/\/+$/, "")}/v1/automation/jobs/${encodeURIComponent(jobId)}/${action}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+          Accept: "application/json",
+        },
+      },
+    );
+  } catch {
+    throw new StaffDataError("We could not reach the automation API. Please try again.");
+  }
+
+  if (!response.ok) {
+    let message = "";
+    try {
+      const body = (await response.json()) as { error?: { message?: unknown } };
+      if (typeof body.error?.message === "string") message = body.error.message;
+    } catch {
+      message = "";
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new StaffDataError("Your staff role is not authorized to perform this job action.");
+    }
+    throw new StaffDataError(
+      message.length > 0
+        ? mapStaffRpcError(message)
+        : action === "approve"
+          ? "The automation job could not be approved."
+          : "The automation job could not be advanced.",
+    );
+  }
+}
+
+export async function approveStaffAutomationJob(jobId: string): Promise<void> {
+  await postStaffAutomationAction(jobId, "approve");
+}
+
+export async function advanceStaffAutomationJob(jobId: string): Promise<void> {
+  await postStaffAutomationAction(jobId, "advance");
+}
+
+export type StaffDocumentUploadLink = {
+  requestId: string;
+  token: string;
+  url: string;
+  expiresAt: string;
+};
+
+export async function createStaffDocumentUploadToken(
+  requestId: string,
+): Promise<StaffDocumentUploadLink> {
+  const apiBaseRaw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (apiBaseRaw.length === 0) {
+    throw new StaffDataError("The document request API is not configured for this environment.");
+  }
+  let apiBase: URL;
+  try {
+    apiBase = new URL(apiBaseRaw);
+  } catch {
+    throw new StaffDataError("The document request API URL is invalid.");
+  }
+  if (
+    apiBase.protocol !== "https:" &&
+    !(apiBase.protocol === "http:" && ["localhost", "127.0.0.1"].includes(apiBase.hostname))
+  ) {
+    throw new StaffDataError("The document request API must use HTTPS.");
+  }
+
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${apiBase.toString().replace(/\/+$/, "")}/v1/document-requests/${encodeURIComponent(requestId)}/upload-token`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({}),
+      },
+    );
+  } catch {
+    throw new StaffDataError("We could not reach the document request API. Please try again.");
+  }
+
+  if (!response.ok) {
+    let message = "";
+    try {
+      const body = (await response.json()) as { error?: { message?: unknown } };
+      if (typeof body.error?.message === "string") message = body.error.message;
+    } catch {
+      message = "";
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new StaffDataError("Your staff role is not authorized to issue upload links.");
+    }
+    throw new StaffDataError(
+      message.length > 0
+        ? mapStaffRpcError(message)
+        : "The document upload link could not be created.",
+    );
+  }
+
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    throw new StaffDataError("The document upload link response was invalid.");
+  }
+  const record = body as Record<string, unknown>;
+  if (
+    typeof record.token !== "string" ||
+    typeof record.url !== "string" ||
+    typeof record.expiresAt !== "string" ||
+    typeof record.requestId !== "string" ||
+    record.token.length === 0 ||
+    record.url.length === 0
+  ) {
+    throw new StaffDataError("The document upload link response was invalid.");
+  }
+  return {
+    requestId: record.requestId,
+    token: record.token,
+    url: record.url,
+    expiresAt: record.expiresAt,
+  };
+}
+
 function mapStaffRpcError(message: string): string {
   const normalized = message.toLowerCase();
 
@@ -977,6 +1158,12 @@ function mapStaffRpcError(message: string): string {
   }
   if (normalized.includes("application_not_awaiting_review")) {
     return "This application is not awaiting internal review.";
+  }
+  if (normalized.includes("application_not_awaiting_customer_approval")) {
+    return "This application is not awaiting assisted customer approval.";
+  }
+  if (normalized.includes("application_snapshot_required")) {
+    return "A final snapshot is required before recording customer approval.";
   }
   if (normalized.includes("application_not_found")) {
     return "Application was not found.";

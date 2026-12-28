@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOptionalAuth } from "../../auth/context";
-import {
-  loadApplicationStatusHistory,
-  loadCustomerApplications,
-  PortalDataError,
-  respondToApplicationApproval,
-} from "../api";
+import { loadApplicationStatusHistory, loadCustomerApplications, PortalDataError } from "../api";
 import { Alert } from "../components/Alert";
 import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -13,7 +8,6 @@ import { EmptyState } from "../components/EmptyState";
 import { LoadingSkeletonCard } from "../components/LoadingSkeleton";
 import { PortalCard } from "../components/PortalCard";
 import { PortalPageContainer } from "../components/PortalPageContainer";
-import { TextField } from "../components/TextField";
 import type { ApplicationStatusHistoryRecord, CustomerApplicationRecord } from "../types";
 import { formatPortalDate } from "../validation";
 
@@ -22,7 +16,7 @@ const STATUS_LABELS: Record<string, string> = {
   in_preparation: "In preparation",
   awaiting_internal_review: "Awaiting internal review",
   changes_requested: "Changes requested",
-  awaiting_customer_approval: "Awaiting your approval",
+  awaiting_customer_approval: "Awaiting operator confirmation",
   approved: "Approved",
   submitted: "Submitted",
   rejected: "Rejected",
@@ -59,11 +53,6 @@ export function ApplicationsPage() {
   const [history, setHistory] = useState<ApplicationStatusHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  const [approvalNotes, setApprovalNotes] = useState<Record<string, string>>({});
-  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
 
   const loadApplications = useCallback(async () => {
     if (!canLoad) {
@@ -86,38 +75,6 @@ export function ApplicationsPage() {
   useEffect(() => {
     void loadApplications();
   }, [loadApplications]);
-
-  const handleApproval = async (
-    applicationId: string,
-    decision: "approved" | "changes_requested",
-  ) => {
-    setApprovalBusyId(applicationId);
-    setNotice(null);
-
-    try {
-      await respondToApplicationApproval(
-        applicationId,
-        decision,
-        approvalNotes[applicationId] ?? "",
-      );
-      setSelectedId(null);
-      setNotice({
-        variant: "success",
-        message:
-          decision === "approved"
-            ? "Application approved."
-            : "Changes requested. Your service provider will review your note.",
-      });
-      await loadApplications();
-    } catch (approvalError) {
-      setNotice({
-        variant: "error",
-        message: applicationError(approvalError),
-      });
-    } finally {
-      setApprovalBusyId(null);
-    }
-  };
 
   const viewDetails = async (applicationId: string) => {
     if (selectedId === applicationId) {
@@ -163,12 +120,6 @@ export function ApplicationsPage() {
           applications are simulated in this preview.
         </Alert>
       ) : null}
-
-      {notice === null ? null : (
-        <Alert variant={notice.variant} title="Application approval">
-          {notice.message}
-        </Alert>
-      )}
 
       {error !== null ? (
         <div className="space-y-4">
@@ -236,42 +187,12 @@ export function ApplicationsPage() {
                   </div>
 
                   {application.status === "awaiting_customer_approval" ? (
-                    <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+                    <div className="mt-4 border-t border-slate-200 pt-4">
                       <p className="text-xs leading-5 text-slate-600">
-                        Internal review is complete. Approve this application or request changes.
-                        Approval does not submit it to an external destination by itself.
+                        Internal review is complete. Your service provider will show the final
+                        application to you and record your approval before submission. No action is
+                        needed in the portal.
                       </p>
-                      <TextField
-                        label={`Approval note for ${application.title}`}
-                        value={approvalNotes[application.id] ?? ""}
-                        onChange={(event) =>
-                          setApprovalNotes((current) => ({
-                            ...current,
-                            [application.id]: event.target.value,
-                          }))
-                        }
-                        disabled={approvalBusyId !== null}
-                      />
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="portal"
-                          loading={approvalBusyId === application.id}
-                          disabled={approvalBusyId !== null}
-                          onClick={() => void handleApproval(application.id, "approved")}
-                        >
-                          Approve application
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          loading={approvalBusyId === application.id}
-                          disabled={approvalBusyId !== null}
-                          onClick={() => void handleApproval(application.id, "changes_requested")}
-                        >
-                          Request changes
-                        </Button>
-                      </div>
                     </div>
                   ) : null}
 

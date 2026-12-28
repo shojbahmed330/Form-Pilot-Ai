@@ -399,6 +399,8 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
       throw new Error("Requirement set application context is invalid.");
     }
 
+    // PostgREST does not perform nested writes, so insert the parent and its
+    // requirement items separately; remove the parent if the item insert fails.
     await this.client.request("/rest/v1/requirement_sets", {
       method: "POST",
       headers: { Prefer: "return=minimal" },
@@ -414,29 +416,49 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
         created_by: set.createdBy,
         created_at: set.createdAt,
         supersedes_requirement_set_id: set.supersedesRequirementSetId ?? null,
-        requirement_items: set.items.map((item) => ({
-          id: item.requirementId,
-          kind: item.kind,
-          key: item.key,
-          label: item.label,
-          mandatory: item.mandatory,
-          source_url: item.sourceUrl,
-          source_locator: item.sourceLocator,
-          source_hash: item.sourceHash,
-          confidence: item.confidence,
-          origin: item.origin,
-          discovered_at: item.discoveredAt,
-          document_category: item.documentCategory ?? null,
-          accepted_mime_types: item.acceptedMimeTypes ?? null,
-          max_size_bytes: item.maxSizeBytes ?? null,
-          format_hint: item.formatHint ?? null,
-          allow_expired: item.allowExpired ?? false,
-          condition: item.condition ?? null,
-          metadata: item.metadata ?? {},
-          created_at: set.createdAt,
-        })),
       }),
     });
+
+    if (set.items.length === 0) return;
+
+    try {
+      await this.client.request("/rest/v1/requirement_items", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(
+          set.items.map((item) => ({
+            id: item.requirementId,
+            requirement_set_id: set.requirementSetId,
+            kind: item.kind,
+            key: item.key,
+            label: item.label,
+            mandatory: item.mandatory,
+            source_url: item.sourceUrl,
+            source_locator: item.sourceLocator,
+            source_hash: item.sourceHash,
+            confidence: item.confidence,
+            origin: item.origin,
+            discovered_at: item.discoveredAt,
+            document_category: item.documentCategory ?? null,
+            accepted_mime_types: item.acceptedMimeTypes ?? null,
+            max_size_bytes: item.maxSizeBytes ?? null,
+            format_hint: item.formatHint ?? null,
+            allow_expired: item.allowExpired ?? false,
+            condition: item.condition ?? null,
+            metadata: item.metadata ?? {},
+            created_at: set.createdAt,
+          })),
+        ),
+      });
+    } catch (error) {
+      await this.client
+        .request(`/rest/v1/requirement_sets?id=eq.${set.requirementSetId}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
   }
 
   async findGapReport(gapReportId: string): Promise<GapReport | undefined> {
@@ -526,17 +548,37 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
         status: report.status,
         summary: report.summary,
         created_at: report.createdAt,
-        gap_report_items: report.items.map((item) => ({
-          requirement_item_id: item.requirementItemId,
-          status: item.status,
-          reason: item.reason ?? null,
-          resolved_document_id: item.resolvedDocumentId ?? null,
-          resolved_document_version_id: item.resolvedDocumentVersionId ?? null,
-          resolved_profile_field: item.resolvedProfileField ?? null,
-          created_at: report.createdAt,
-        })),
       }),
     });
+
+    if (report.items.length === 0) return;
+
+    try {
+      await this.client.request("/rest/v1/gap_report_items", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(
+          report.items.map((item) => ({
+            gap_report_id: report.gapReportId,
+            requirement_item_id: item.requirementItemId,
+            status: item.status,
+            reason: item.reason ?? null,
+            resolved_document_id: item.resolvedDocumentId ?? null,
+            resolved_document_version_id: item.resolvedDocumentVersionId ?? null,
+            resolved_profile_field: item.resolvedProfileField ?? null,
+            created_at: report.createdAt,
+          })),
+        ),
+      });
+    } catch (error) {
+      await this.client
+        .request(`/rest/v1/gap_reports?id=eq.${report.gapReportId}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
   }
 
   async createDocumentRequest(input: CreateDocumentRequestRecord): Promise<StoredDocumentRequest> {
@@ -560,18 +602,38 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
         status: "open",
         expires_at: input.expiresAt,
         created_at: createdAt,
-        document_request_items: items.map((item) => ({
-          id: item.id,
-          requirement_item_id: item.requirementItemId,
-          status: item.status,
-          document_category: item.documentCategory ?? null,
-          accepted_mime_types: item.acceptedMimeTypes ?? null,
-          max_size_bytes: item.maxSizeBytes ?? null,
-          format_hint: item.formatHint ?? null,
-          created_at: createdAt,
-        })),
       }),
     });
+
+    if (items.length > 0) {
+      try {
+        await this.client.request("/rest/v1/document_request_items", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify(
+            items.map((item) => ({
+              id: item.id,
+              request_id: requestId,
+              requirement_item_id: item.requirementItemId,
+              status: item.status,
+              document_category: item.documentCategory ?? null,
+              accepted_mime_types: item.acceptedMimeTypes ?? null,
+              max_size_bytes: item.maxSizeBytes ?? null,
+              format_hint: item.formatHint ?? null,
+              created_at: createdAt,
+            })),
+          ),
+        });
+      } catch (error) {
+        await this.client
+          .request(`/rest/v1/document_requests?id=eq.${requestId}`, {
+            method: "DELETE",
+            headers: { Prefer: "return=minimal" },
+          })
+          .catch(() => undefined);
+        throw error;
+      }
+    }
 
     return {
       requestId,
@@ -701,6 +763,7 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
         token_hash: input.tokenHash,
         request_id: input.requestId,
         customer_id: input.customerId,
+        created_at: input.createdAt,
         expires_at: input.expiresAt,
         max_uses: input.maxUses,
       }),

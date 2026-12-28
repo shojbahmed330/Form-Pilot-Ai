@@ -113,6 +113,10 @@ describe("document request routes", () => {
 
     expect(response.statusCode).toBe(200);
     expect(service.issueUploadToken).toHaveBeenCalledTimes(1);
+    expect(service.issueUploadToken).toHaveBeenCalledWith(operator, requestId, {
+      ttlSeconds: 1800,
+      maxUses: 2_147_483_647,
+    });
     await app.close();
   });
 

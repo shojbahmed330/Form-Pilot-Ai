@@ -10,6 +10,7 @@ import {
   type SignedUrlIssuer,
 } from "./documents/access.js";
 import { ApiError, toErrorResponse } from "./http/errors.js";
+import { registerCors } from "./http/cors.js";
 import { registerDocumentRequestRoutes } from "./document-requests/routes.js";
 import type { DocumentRequestService } from "./document-requests/service.js";
 import { registerRelayRoutes } from "./handoffs/relay-routes.js";
@@ -50,6 +51,7 @@ export type AppDependencies = {
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
   workerApi?: WorkerRouteDeps;
+  corsAllowedOrigins?: readonly string[];
 };
 
 const defaultReadinessChecks = async (): Promise<ReadinessChecks> => ({ process: "ok" });
@@ -64,6 +66,10 @@ export function buildApp(deps: AppDependencies = {}) {
   app.decorate("services", {
     sessionResolver: deps.sessionResolver ?? noSessionResolver,
   });
+
+  if (deps.corsAllowedOrigins !== undefined) {
+    registerCors(app, deps.corsAllowedOrigins);
+  }
 
   app.addContentTypeParser(
     ["application/pdf", "image/jpeg", "image/png"],

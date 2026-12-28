@@ -27,5 +27,6 @@ SQL coverage (`supabase/tests/background_ai_jobs.sql`) validates privileges, ide
 
 ## Remaining blocked/owner actions
 
-- Hosted apply of `20261215560000` requires exact approval.
+- Hosted migrations through `20261215660000` are applied; no pending hosted migration.
+- The `ai` worker pool is the only worker pool allowed to receive documented `AI_PROVIDER_*` / `OPENROUTER_API_KEY` variables (browser workers still reject them). Locally the AI worker runs via `C:\Users\rajsh\FormPilotLocal\ai-worker-launcher.cjs` (`127.0.0.1:3003`); `ai_extract` jobs for profile-only mapping carry an explicit empty `documentVersionIds` array.
 - Production worker deployment, provider credentials/DPA/ZDR verification and Azure Service Bus resource creation remain owner/deployment actions; local defaults stay disabled/no-cloud-resource.

@@ -329,11 +329,29 @@ describe("upload token safety", () => {
     ).toEqual({ ok: false, reason: "revoked" });
   });
 
-  it("rejects TTLs above the 900 second baseline and invalid hashes", () => {
+  it("accepts a full 30-minute TTL and an effectively unlimited use cap", () => {
+    const unlimited = validateDocumentUploadToken({
+      ...token,
+      expiresAt: "2026-12-15T10:30:00.000Z",
+      maxUses: 2_147_483_647,
+      usedCount: 500,
+    });
+
+    expect(unlimited.maxUses).toBe(2_147_483_647);
+    expect(canUseDocumentUploadToken(unlimited, new Date("2026-12-15T10:29:59.000Z"))).toEqual({
+      ok: true,
+    });
+    expect(canUseDocumentUploadToken(unlimited, new Date("2026-12-15T10:30:00.000Z"))).toEqual({
+      ok: false,
+      reason: "expired",
+    });
+  });
+
+  it("rejects TTLs above the 1800 second baseline and invalid hashes", () => {
     expect(() =>
       validateDocumentUploadToken({
         ...token,
-        expiresAt: "2026-12-15T10:20:00.000Z",
+        expiresAt: "2026-12-15T10:31:00.000Z",
       }),
     ).toThrow(/TTL/i);
     expect(() => validateDocumentUploadToken({ ...token, tokenHash: "plaintext-token" })).toThrow(

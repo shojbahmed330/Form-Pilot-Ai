@@ -11,6 +11,8 @@ const tenantId = "33333333-3333-4333-8333-333333333333";
 const authUserId = "44444444-4444-4444-8444-444444444444";
 const documentId = "55555555-5555-4555-8555-555555555555";
 const documentVersionId = "66666666-6666-4666-8666-666666666666";
+const applicationId = "77777777-7777-4777-8777-777777777777";
+const vaultTenantId = "88888888-8888-4888-8888-888888888888";
 
 const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
 const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -32,10 +34,15 @@ const staff: Principal = {
 type FetchState = {
   consentAllowed?: boolean;
   consentTenants?: string[];
+  allowedConsentTenants?: string[];
+  applicationFound?: boolean;
+  applicationTenantId?: string | null;
   registrationStatus?: number;
   deletedStatus?: string;
   deletionPending?: boolean;
   storageUploadFails?: boolean;
+  replaceable?: boolean;
+  removedObjects?: Array<{ bucket: string; path: string }>;
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -58,16 +65,40 @@ function createFetch(state: FetchState = {}) {
     if (url.includes("/rest/v1/customer_deletion_requests")) {
       return jsonResponse(state.deletionPending === true ? [{ id: "deletion-1" }] : []);
     }
+    if (url.includes("/rest/v1/applications?")) {
+      if (state.applicationFound === false) {
+        return jsonResponse([]);
+      }
+      return jsonResponse([
+        {
+          id: applicationId,
+          customer_id: customerId,
+          tenant_id: state.applicationTenantId === undefined ? tenantId : state.applicationTenantId,
+        },
+      ]);
+    }
     if (url.includes("/rest/v1/consents")) {
       return jsonResponse((state.consentTenants ?? [tenantId]).map((id) => ({ tenant_id: id })));
     }
     if (url.endsWith("/rest/v1/rpc/consent_check")) {
+      const body = JSON.parse(String(init.body ?? "{}")) as { p_tenant_id?: unknown };
+      const allowed =
+        state.allowedConsentTenants === undefined
+          ? (state.consentAllowed ?? true)
+          : typeof body.p_tenant_id === "string" &&
+            state.allowedConsentTenants.includes(body.p_tenant_id);
       return jsonResponse({
-        allowed: state.consentAllowed ?? true,
-        reason: state.consentAllowed === false ? "missing" : "active",
+        allowed,
+        reason: allowed ? "active" : "missing",
       });
     }
-    if (url.endsWith("/rest/v1/rpc/service_customer_register_document_version")) {
+    if (url.endsWith("/rest/v1/rpc/service_customer_document_replaceable")) {
+      return jsonResponse(state.replaceable ?? true);
+    }
+    if (
+      url.endsWith("/rest/v1/rpc/service_customer_register_document_version") ||
+      url.endsWith("/rest/v1/rpc/service_customer_replace_document_version")
+    ) {
       if (state.registrationStatus !== undefined && state.registrationStatus >= 400) {
         return jsonResponse({ message: "rejected" }, state.registrationStatus);
       }
@@ -77,6 +108,9 @@ function createFetch(state: FetchState = {}) {
         version: 1,
         scan_status: "pending",
         storage_bucket: "customer-document-quarantine",
+        ...(url.endsWith("/service_customer_replace_document_version")
+          ? { removed_objects: state.removedObjects ?? [] }
+          : {}),
       });
     }
     throw new Error(`Unexpected request: ${url}`);
@@ -287,6 +321,72 @@ describe("DocumentUploadService", () => {
     );
   });
 
+  it("accepts a personal-vault consent when uploading in an application context", async () => {
+    const { service, calls } = createService({
+      applicationFound: true,
+      applicationTenantId: tenantId,
+      consentTenants: [vaultTenantId],
+      allowedConsentTenants: [vaultTenantId],
+    });
+
+    const result = await service.upload({
+      principal: customer,
+      category: "passport",
+      mimeType: "application/pdf",
+      bytes: pdfBytes,
+      applicationId,
+    });
+
+    expect(result.documentId).toBe(documentId);
+    const consentChecks = calls
+      .filter((call) => call.url.endsWith("/rest/v1/rpc/consent_check"))
+      .map((call) => JSON.parse(String(call.init.body)).p_tenant_id);
+    expect(consentChecks).toEqual([tenantId, vaultTenantId]);
+
+    const registerCall = calls.find((call) =>
+      call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
+    );
+    expect(JSON.parse(String(registerCall!.init.body))).toMatchObject({
+      p_tenant_id: vaultTenantId,
+    });
+  });
+
+  it("rejects an application upload when the application is missing or no consent is active", async () => {
+    const missing = createService({ applicationFound: false });
+    await expectApiError(
+      () =>
+        missing.service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+          applicationId,
+        }),
+      "not_found",
+    );
+    expect(missing.storage.upload).not.toHaveBeenCalled();
+
+    const unconsented = createService({
+      applicationFound: true,
+      applicationTenantId: tenantId,
+      consentTenants: [vaultTenantId],
+      allowedConsentTenants: [],
+    });
+    await expectApiError(
+      () =>
+        unconsented.service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+          applicationId,
+        }),
+      "consent_required",
+      422,
+    );
+    expect(unconsented.storage.upload).not.toHaveBeenCalled();
+  });
+
   it("rejects uploads when customer deletion is pending or the customer is inactive", async () => {
     const pending = createService({ deletionPending: true });
     await expectApiError(
@@ -311,6 +411,42 @@ describe("DocumentUploadService", () => {
         }),
       "forbidden",
     );
+  });
+
+  it("replaces a vault document before submit, deleting old storage objects, and blocks after submit", async () => {
+    const removed = { bucket: "customer-document-clean", path: `${customerId}/old.pdf` };
+    const replaced = createService({ replaceable: true, removedObjects: [removed] });
+
+    const result = await replaced.service.upload({
+      principal: customer,
+      category: "passport",
+      mimeType: "application/pdf",
+      bytes: pdfBytes,
+      existingDocumentId: documentId,
+    });
+
+    expect(result.documentId).toBe(documentId);
+    expect(
+      replaced.calls.some((call) =>
+        call.url.endsWith("/rest/v1/rpc/service_customer_replace_document_version"),
+      ),
+    ).toBe(true);
+    expect(replaced.storage.remove).toHaveBeenCalledWith(removed);
+
+    const locked = createService({ replaceable: false });
+    await expectApiError(
+      () =>
+        locked.service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+          existingDocumentId: documentId,
+        }),
+      "conflict",
+      409,
+    );
+    expect(locked.storage.upload).not.toHaveBeenCalled();
   });
 
   it("never registers another customer's document id for an owning customer", async () => {

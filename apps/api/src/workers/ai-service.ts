@@ -345,6 +345,9 @@ export class AiWorkerService {
     const scope = jobType === "ai_extract" ? "ai.extract" : "ai.map";
     const pool: WorkerPool = "ai";
     const { documentVersionIds, formTemplateVersionId } = extractAiInputFields(row.input_refs);
+    // ai_extract always carries documentVersionIds (possibly empty for a
+    // profile-only mapping job); ai_map keeps it optional/non-empty.
+    const includeDocumentVersionIds = jobType === "ai_extract" || documentVersionIds.length > 0;
     const issued = this.issuer.sign({
       jobId: row.id,
       tenantId: row.tenant_id,
@@ -358,7 +361,7 @@ export class AiWorkerService {
       workerId: worker.workerId,
       instanceId: worker.instanceId,
       leaseId: row.lease_id,
-      ...(documentVersionIds.length === 0 ? {} : { documentVersionIds }),
+      ...(includeDocumentVersionIds ? { documentVersionIds } : {}),
       ...(formTemplateVersionId === undefined ? {} : { formTemplateVersionId }),
     });
     const claim: JobClaim = {
@@ -375,7 +378,7 @@ export class AiWorkerService {
       leaseId: row.lease_id,
       idempotencyKey: row.idempotency_key,
       expiresAt: row.lease_expires_at,
-      ...(documentVersionIds.length === 0 ? {} : { documentVersionIds }),
+      ...(includeDocumentVersionIds ? { documentVersionIds } : {}),
       ...(formTemplateVersionId === undefined ? {} : { formTemplateVersionId }),
     };
     return { claim, jobToken: issued.token };
@@ -423,6 +426,7 @@ export class AiWorkerService {
     }
     const jobType = row.job_type as AiJobType;
     const { documentVersionIds, formTemplateVersionId } = extractAiInputFields(row.input_refs);
+    const includeDocumentVersionIds = jobType === "ai_extract" || documentVersionIds.length > 0;
     return {
       jobId: row.id,
       tenantId: row.tenant_id,
@@ -435,7 +439,7 @@ export class AiWorkerService {
       workerId: input.workerId,
       instanceId: input.instanceId,
       leaseId: input.leaseId,
-      ...(documentVersionIds.length === 0 ? {} : { documentVersionIds }),
+      ...(includeDocumentVersionIds ? { documentVersionIds } : {}),
       ...(formTemplateVersionId === undefined ? {} : { formTemplateVersionId }),
     };
   }

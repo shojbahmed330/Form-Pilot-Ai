@@ -25,8 +25,11 @@
 - Non-Super-Admin staff are routed to `BusinessWebsiteAccessPanel`: business approvals only for globally eligible sites, pending-global list, website support requests (requires delegated `website.request` for admin/operator), and Owner-only permission delegation.
 - Portal `/portal/support` allows customers to request website review without granting automation.
 
-## Remaining owner actions
+## Initial launch categories and builder-only additions
+- Initial category scope (Owner decision 2026-12-27): universities, bank job circulars (`bank_jobs`), BDJobs (`private_jobs`), and passport/e-passport services (`passport_services`).
+- Only the builder's platform Super Admin account adds/approves global website entries, hostnames, and categories; business Owners/Admins cannot add global sites.
 
+## Remaining owner actions
 - Bootstrap the real platform Super Admin auth user via service-role `platform_super_admin_grant` when deploying; never grant it via UI.
 - Complete human/legal ownership, HTTPS, ToS and hostname review for each site before any live automation.
 - Hosted migration apply requires separate explicit approval of the exact migration filenames and project.

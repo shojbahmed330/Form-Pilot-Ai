@@ -8,6 +8,7 @@ const authUserId = "11111111-1111-4111-8111-111111111111";
 const memberId = "22222222-2222-4222-8222-222222222222";
 const tenantId = "33333333-3333-4333-8333-333333333333";
 const customerId = "44444444-4444-4444-8444-444444444444";
+const vaultOrganizationId = "00000000-0000-4000-8000-000000000001";
 const serviceKey = "synthetic-service-role-key-not-real-123456";
 const userToken = "synthetic-user-access-token";
 
@@ -101,6 +102,44 @@ describe("SupabaseSessionResolver", () => {
     });
   });
 
+  it("resolves an active customer without a shop link into the personal-vault tenant", async () => {
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+
+      if (url.endsWith("/auth/v1/user")) {
+        return jsonResponse({ id: authUserId });
+      }
+      if (url.includes("/rest/v1/organization_members?")) {
+        return jsonResponse([]);
+      }
+      if (url.includes("/rest/v1/customer_auth_identities?")) {
+        return jsonResponse([{ customer_id: customerId }]);
+      }
+      if (url.includes("/rest/v1/customer_identities?")) {
+        return jsonResponse([{ id: customerId, status: "active" }]);
+      }
+      if (url.includes("/rest/v1/shop_customer_links?")) {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/rest/v1/rpc/customer_vault_organization_id")) {
+        return jsonResponse(vaultOrganizationId);
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    const resolver = createSupabaseSessionResolver({
+      url: "https://project.supabase.test",
+      serviceRoleKey: serviceKey,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(resolver(request())).resolves.toEqual({
+      type: "customer",
+      userId: authUserId,
+      tenantId: vaultOrganizationId,
+      customerId,
+    });
+  });
+
   it("rejects missing/malformed tokens without calling Supabase", async () => {
     const fetchImpl = vi.fn();
     const resolver = createSupabaseSessionResolver({
@@ -168,6 +207,9 @@ describe("SupabaseSessionResolver", () => {
           return jsonResponse([{ id: customerId, status: "active" }]);
         }
         if (url.includes("/rest/v1/shop_customer_links?")) return jsonResponse([]);
+        if (url.endsWith("/rest/v1/rpc/customer_vault_organization_id")) {
+          return jsonResponse(null);
+        }
         throw new Error(`Unexpected URL ${url}`);
       }) as typeof fetch,
     });

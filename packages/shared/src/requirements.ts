@@ -556,8 +556,11 @@ export const DOCUMENT_REQUEST_ITEM_STATUSES = [
 ] as const;
 export type DocumentRequestItemStatus = (typeof DOCUMENT_REQUEST_ITEM_STATUSES)[number];
 
-export const UPLOAD_TOKEN_MAX_TTL_SECONDS = 900;
-export const UPLOAD_TOKEN_MAX_USES = 5;
+export const UPLOAD_TOKEN_MAX_TTL_SECONDS = 1800;
+// Owner decision 2026-12-27: the same QR/code stays usable for its 30-minute
+// lifetime with unlimited uploads. Keep the PostgreSQL integer maximum as the
+// stored cap so existing explicit small maxUses limits still work.
+export const UPLOAD_TOKEN_MAX_USES = 2_147_483_647;
 
 export type DocumentUploadToken = {
   tokenId: UploadTokenId;

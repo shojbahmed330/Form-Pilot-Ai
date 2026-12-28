@@ -98,7 +98,7 @@
 | U-20 | MFA mandatory vs optional for staff | Account takeover risk | Mandatory staff; optional customer | Phase 3 | Security |
 | U-21 | Audit retention/access | Accountability vs privacy | 1/3/7 years; role-based read | Phase 5 | Legal + security |
 | U-22 | AI cost caps/quotas | Cost control | Per tenant/job/day | Phase 8 | Product + finance |
-| U-23 | Submission evidence retention | Dispute/audit vs PII | **Engineering decision 2026-12-18:** hash/reference-only evidence retained 180 days by default, then service-role purge clears hashes/receipt while preserving immutable status/audit metadata. | Phase 10 | Legal + security |
+| U-23 | Submission evidence retention | Dispute/audit vs PII | **Owner decision 2026-12-27:** hash/reference-only evidence retained **30 days** by default, then service-role purge clears hashes/receipt while preserving immutable status/audit metadata. | Phase 10 | Legal + security |
 | U-24 | Organization deletion grace period | Recovery vs deletion rights | 7/30/90 days | Phase 4/6 | Product + legal |
 | U-25 | Data residency region | Compliance/latency | Local, EU, US | Phase 2/12 | Legal + engineering |
 | U-27 | Email provider | Deliverability/DPA | Resend/Postmark/SES | Phase 3/11 | Engineering |
@@ -119,7 +119,7 @@ These decisions are needed to implement the approved A-28 AI Application Autopil
 | OD-04 | CAPTCHA/OTP/MFA/payment/identity handoff UX | No bypass allowed; automation must pause/resume safely | **Engineering decision 2026-12-18:** assisted kiosk default; opt-in remote handoff with opaque hash-only token max 900s; human-only payment/identity; timeout/cancel expires; no password/OTP storage. | Browser worker phase | Product + security |
 | OD-05 | QR document-request token policy | Secure missing-document collection | Token expiry, auth/step-up, notification channel, quotas/formats | Vault/QR phase | Security + product |
 | OD-06 | AI provider/model/region/retention (U-02) | PII transfer, cost, quality | **Engineering decision 2026-12-18:** global provider-neutral OpenAI-compatible adapter configurable per provider/model/region; default disabled; server-side secrets only; legal/DPA signature still required for real data. | AI phase | Security + legal + product |
-| OD-07 | Site ToS/legal and submission evidence retention (U-23) | Legal enablement and evidence PII risk | **Engineering decision 2026-12-18:** per-site ToS approval required; hash/reference-only evidence retained 180 days default with trusted purge; no raw screenshots/HTML/secrets. | Automation launch | Legal + security |
+| OD-07 | Site ToS/legal and submission evidence retention (U-23) | Legal enablement and evidence PII risk | **Owner decision 2026-12-27:** per-site ToS approval required; hash/reference-only evidence retained **30 days** default with trusted purge; no raw screenshots/HTML/secrets; initial allowed categories listed in `owner-decisions-2026-12-27.md`. | Automation launch | Legal + security |
 | OD-08 | High-risk site approval policy (U-30) | Government/visa/financial/identity risk | **Engineering decision 2026-12-18:** high-risk tiers always require exact-snapshot approval + assigned reviewer; standing/full autopilot never allowed. | Autopilot launch | Product + risk |
 
 ### 4.1 Decisions approved 2026-12-14 (vault)

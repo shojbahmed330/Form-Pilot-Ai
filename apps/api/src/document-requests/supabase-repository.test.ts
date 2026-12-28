@@ -373,7 +373,7 @@ describe("SupabaseDocumentRequestRepository", () => {
     );
   });
 
-  it("saves a requirement set with a nested atomic insert and tenant context", async () => {
+  it("saves a requirement set and its items as separate PostgREST inserts", async () => {
     const { repository, calls } = createRepository((call) => {
       if (call.url.pathname === "/rest/v1/applications") {
         return {
@@ -392,12 +392,17 @@ describe("SupabaseDocumentRequestRepository", () => {
         return { status: 201 };
       }
 
+      if (call.url.pathname === "/rest/v1/requirement_items") {
+        expect(call.method).toBe("POST");
+        return { status: 201 };
+      }
+
       throw new Error(`Unexpected call ${call.url.pathname}`);
     });
 
     const set = validatedRequirementSet();
     await repository.saveRequirementSet(set);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(calls[1]?.headers.get("Prefer")).toBe("return=minimal");
     expect(calls[1]?.body).toMatchObject({
       id: ids.requirementSet,
@@ -407,16 +412,45 @@ describe("SupabaseDocumentRequestRepository", () => {
       shop_id: "dddd2222-2222-4222-8222-222222222222",
       version: 1,
       status: "validated",
-      requirement_items: [
-        {
-          id: ids.requirementDoc,
-          kind: "document",
-          key: "passport",
-          document_category: "passport",
-          max_size_bytes: 52_428_800,
-        },
-      ],
     });
+    expect(calls[1]?.body).not.toHaveProperty("requirement_items");
+    expect(calls[2]?.headers.get("Prefer")).toBe("return=minimal");
+    expect(calls[2]?.body).toEqual([
+      expect.objectContaining({
+        id: ids.requirementDoc,
+        requirement_set_id: ids.requirementSet,
+        kind: "document",
+        key: "passport",
+        document_category: "passport",
+        max_size_bytes: 52_428_800,
+      }),
+    ]);
+  });
+
+  it("removes the requirement set parent if the item insert fails", async () => {
+    const { repository, calls } = createRepository((call) => {
+      if (call.url.pathname === "/rest/v1/applications") {
+        return {
+          body: [{ customer_id: ids.customer, tenant_id: ids.tenant, shop_id: null }],
+        };
+      }
+      if (call.url.pathname === "/rest/v1/requirement_sets" && call.method === "POST") {
+        return { status: 201 };
+      }
+      if (call.url.pathname === "/rest/v1/requirement_items") {
+        throw new Error("child insert failed");
+      }
+      if (call.url.pathname === "/rest/v1/requirement_sets" && call.method === "DELETE") {
+        return { status: 204 };
+      }
+      throw new Error(`Unexpected call ${call.method} ${call.url.pathname}`);
+    });
+
+    await expect(repository.saveRequirementSet(validatedRequirementSet())).rejects.toThrow(
+      /child insert failed/,
+    );
+    expect(calls.at(-1)?.method).toBe("DELETE");
+    expect(calls.at(-1)?.url.pathname).toBe("/rest/v1/requirement_sets");
   });
 
   it("refuses to save a requirement set when the application customer mismatches", async () => {
@@ -430,9 +464,12 @@ describe("SupabaseDocumentRequestRepository", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("saves a gap report with its nested items", async () => {
+  it("saves a gap report and its items as separate PostgREST inserts", async () => {
     const { repository, calls } = createRepository((call) => {
       if (call.url.pathname === "/rest/v1/gap_reports") {
+        return { status: 201 };
+      }
+      if (call.url.pathname === "/rest/v1/gap_report_items") {
         return { status: 201 };
       }
       throw new Error(`Unexpected call ${call.url.pathname}`);
@@ -449,7 +486,7 @@ describe("SupabaseDocumentRequestRepository", () => {
     );
 
     await repository.saveGapReport(report);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0]?.body).toMatchObject({
       id: report.gapReportId,
       requirement_set_id: ids.requirementSet,
@@ -457,18 +494,23 @@ describe("SupabaseDocumentRequestRepository", () => {
       customer_id: ids.customer,
       status: "requires_customer_action",
       summary: { total: 1, actionRequired: 1 },
-      gap_report_items: [
-        {
-          requirement_item_id: ids.requirementDoc,
-          status: "missing_document",
-        },
-      ],
     });
+    expect(calls[0]?.body).not.toHaveProperty("gap_report_items");
+    expect(calls[1]?.body).toEqual([
+      expect.objectContaining({
+        gap_report_id: report.gapReportId,
+        requirement_item_id: ids.requirementDoc,
+        status: "missing_document",
+      }),
+    ]);
   });
 
-  it("creates a document request and its items in one nested insert", async () => {
+  it("creates a document request and its items as separate PostgREST inserts", async () => {
     const { repository, calls } = createRepository((call) => {
       if (call.url.pathname === "/rest/v1/document_requests") {
+        return { status: 201 };
+      }
+      if (call.url.pathname === "/rest/v1/document_request_items") {
         return { status: 201 };
       }
       throw new Error(`Unexpected call ${call.url.pathname}`);
@@ -498,6 +540,7 @@ describe("SupabaseDocumentRequestRepository", () => {
 
     expect(request.requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(request.items[0]?.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(calls).toHaveLength(2);
     expect(calls[0]?.headers.get("Prefer")).toBe("return=minimal");
     expect(calls[0]?.body).toMatchObject({
       id: request.requestId,
@@ -507,15 +550,18 @@ describe("SupabaseDocumentRequestRepository", () => {
       gap_report_id: ids.gapReport,
       status: "open",
       expires_at: "2026-12-22T10:00:00.000Z",
-      document_request_items: [
-        {
-          id: request.items[0]?.id,
-          requirement_item_id: ids.requirementDoc,
-          status: "pending",
-          document_category: "passport",
-        },
-      ],
     });
+    expect(calls[0]?.body).not.toHaveProperty("document_request_items");
+    expect(calls[1]?.headers.get("Prefer")).toBe("return=minimal");
+    expect(calls[1]?.body).toEqual([
+      expect.objectContaining({
+        id: request.items[0]?.id,
+        request_id: request.requestId,
+        requirement_item_id: ids.requirementDoc,
+        status: "pending",
+        document_category: "passport",
+      }),
+    ]);
   });
 
   it("loads a document request with requirement details sorted deterministically", async () => {
@@ -618,6 +664,7 @@ describe("SupabaseDocumentRequestRepository", () => {
       tokenHash: "a".repeat(64),
       requestId: ids.request,
       customerId: ids.customer,
+      createdAt: "2026-12-15T10:00:00.000Z",
       expiresAt: "2026-12-15T10:10:00.000Z",
       maxUses: 2,
     });
@@ -627,6 +674,7 @@ describe("SupabaseDocumentRequestRepository", () => {
       token_hash: "a".repeat(64),
       request_id: ids.request,
       customer_id: ids.customer,
+      created_at: "2026-12-15T10:00:00.000Z",
       expires_at: "2026-12-15T10:10:00.000Z",
       max_uses: 2,
     });

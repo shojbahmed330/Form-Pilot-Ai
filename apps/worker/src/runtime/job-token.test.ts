@@ -307,6 +307,17 @@ describe("job token verification", () => {
     expect(claims.authorization_version).toBe(1);
   });
 
+  it("accepts a profile-only ai_extract token with an empty document reference list", async () => {
+    const profileOnlyContext = await authenticateContext({ documentVersionIds: [] });
+    const claims = await verifier.verify(
+      await tokenFor({ document_version_ids: [] }),
+      profileOnlyContext,
+    );
+
+    expect(claims.job_type).toBe("ai_extract");
+    expect(claims.document_version_ids).toEqual([]);
+  });
+
   it("accepts a valid ai_map token", async () => {
     const token = await tokenFor({
       job_type: "ai_map",

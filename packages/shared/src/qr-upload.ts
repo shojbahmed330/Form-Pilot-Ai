@@ -25,7 +25,7 @@ export const QR_UPLOAD_SESSION_STATUSES = ["pending", "consumed", "expired", "ca
 export type QrUploadSessionStatus = (typeof QR_UPLOAD_SESSION_STATUSES)[number];
 
 /** Security default; callers may shorten the TTL but not exceed it. */
-export const QR_UPLOAD_MAX_TTL_SECONDS = 900;
+export const QR_UPLOAD_MAX_TTL_SECONDS = 1800;
 
 export type QrUploadSession = {
   sessionId: QrUploadSessionId;

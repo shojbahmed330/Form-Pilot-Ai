@@ -13,6 +13,7 @@ import {
   type AutomationPlan,
   type AutomationStageRecord,
   type CreateAutomationJobRecord,
+  type DocumentResumeCandidate,
 } from "./types.js";
 
 type AutomationJobRow = {
@@ -398,6 +399,71 @@ export class SupabaseAutomationJobRepository implements AutomationJobRepository 
       })}`,
     );
     return Array.isArray(rows) ? rows.map(mapJobRow) : [];
+  }
+
+  async listReadyDocumentResumeCandidates(): Promise<DocumentResumeCandidate[]> {
+    const rows = await this.client.json<
+      {
+        id: string;
+        status: string;
+        tenant_id: string;
+        customer_id: string;
+        application_id: string;
+        document_request_id: string | null;
+      }[]
+    >(
+      `/rest/v1/automation_jobs?${query({
+        // The DB trigger moves awaiting_documents -> documents_ready when a
+        // request becomes ready; both states need reconciliation to continue.
+        status: "in.(awaiting_documents,documents_ready)",
+        document_request_id: "not.is.null",
+        select: "id,status,tenant_id,customer_id,application_id,document_request_id",
+        limit: "100",
+      })}`,
+    );
+    const candidates = (Array.isArray(rows) ? rows : []).filter(
+      (
+        row,
+      ): row is {
+        id: string;
+        status: "awaiting_documents" | "documents_ready";
+        tenant_id: string;
+        customer_id: string;
+        application_id: string;
+        document_request_id: string;
+      } =>
+        (row.status === "awaiting_documents" || row.status === "documents_ready") &&
+        typeof row.document_request_id === "string" &&
+        isUuid(row.document_request_id) &&
+        isUuid(row.id),
+    );
+    if (candidates.length === 0) return [];
+
+    const requestIds = [...new Set(candidates.map((row) => row.document_request_id))];
+    const readyRows = await this.client.json<{ id: string }[]>(
+      `/rest/v1/document_requests?${query({
+        id: `in.(${requestIds.join(",")})`,
+        status: "eq.ready",
+        select: "id",
+        limit: "100",
+      })}`,
+    );
+    const readyIds = new Set(
+      (Array.isArray(readyRows) ? readyRows : [])
+        .map((row) => row.id)
+        .filter((id): id is string => typeof id === "string"),
+    );
+
+    return candidates
+      .filter((row) => readyIds.has(row.document_request_id))
+      .map((row) => ({
+        jobId: row.id,
+        tenantId: row.tenant_id,
+        customerId: row.customer_id,
+        applicationId: row.application_id,
+        requestId: row.document_request_id,
+        status: row.status,
+      }));
   }
 
   async saveJob(job: AutomationJob): Promise<void> {

@@ -15,6 +15,7 @@ const removeStaffAssignment = vi.fn();
 const createStaffApplication = vi.fn();
 const submitStaffApplicationForReview = vi.fn();
 const recordStaffApplicationReview = vi.fn();
+const recordStaffAssistedApproval = vi.fn();
 const updateOrganizationSettings = vi.fn();
 const acceptStaffInvitation = vi.fn();
 const loadStaffIntegrationRegistry = vi.fn();
@@ -26,6 +27,9 @@ const pauseStaffAutomationJob = vi.fn();
 const resumeStaffAutomationJob = vi.fn();
 const retryStaffAutomationJob = vi.fn();
 const cancelStaffAutomationJob = vi.fn();
+const approveStaffAutomationJob = vi.fn();
+const advanceStaffAutomationJob = vi.fn();
+const createStaffDocumentUploadToken = vi.fn();
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
@@ -38,6 +42,9 @@ vi.mock("./api", () => ({
   resumeStaffAutomationJob: (...args: unknown[]) => resumeStaffAutomationJob(...args),
   retryStaffAutomationJob: (...args: unknown[]) => retryStaffAutomationJob(...args),
   cancelStaffAutomationJob: (...args: unknown[]) => cancelStaffAutomationJob(...args),
+  approveStaffAutomationJob: (...args: unknown[]) => approveStaffAutomationJob(...args),
+  advanceStaffAutomationJob: (...args: unknown[]) => advanceStaffAutomationJob(...args),
+  createStaffDocumentUploadToken: (...args: unknown[]) => createStaffDocumentUploadToken(...args),
   updateStaffMemberRole: (...args: unknown[]) => updateStaffMemberRole(...args),
   removeStaffMember: (...args: unknown[]) => removeStaffMember(...args),
   updateOrganization: (...args: unknown[]) => updateOrganization(...args),
@@ -49,6 +56,7 @@ vi.mock("./api", () => ({
   createStaffApplication: (...args: unknown[]) => createStaffApplication(...args),
   submitStaffApplicationForReview: (...args: unknown[]) => submitStaffApplicationForReview(...args),
   recordStaffApplicationReview: (...args: unknown[]) => recordStaffApplicationReview(...args),
+  recordStaffAssistedApproval: (...args: unknown[]) => recordStaffAssistedApproval(...args),
   updateOrganizationSettings: (...args: unknown[]) => updateOrganizationSettings(...args),
   acceptStaffInvitation: (...args: unknown[]) => acceptStaffInvitation(...args),
   setStaffApplicationField: vi.fn(),
@@ -320,6 +328,7 @@ beforeEach(() => {
   createStaffApplication.mockReset();
   submitStaffApplicationForReview.mockReset();
   recordStaffApplicationReview.mockReset();
+  recordStaffAssistedApproval.mockReset();
   updateOrganizationSettings.mockReset();
   acceptStaffInvitation.mockReset();
   loadStaffIntegrationRegistry.mockReset();
@@ -331,6 +340,9 @@ beforeEach(() => {
   resumeStaffAutomationJob.mockReset();
   retryStaffAutomationJob.mockReset();
   cancelStaffAutomationJob.mockReset();
+  approveStaffAutomationJob.mockReset();
+  advanceStaffAutomationJob.mockReset();
+  createStaffDocumentUploadToken.mockReset();
 });
 
 describe("StaffApp", () => {
@@ -613,6 +625,43 @@ describe("StaffApp", () => {
         "Looks correct",
       );
     });
+  });
+
+  it("operator records assisted customer approval without customer portal login", async () => {
+    loadStaffWorkspace.mockResolvedValue({
+      ...workspace,
+      role: "operator",
+      applications: [
+        {
+          id: "app-assisted",
+          customerId: "11111111-1111-4111-8111-111111111111",
+          title: "Assisted approval app",
+          destinationName: "Example University",
+          status: "awaiting_customer_approval",
+          updatedAt: "2026-12-27T10:00:00.000Z",
+        },
+      ],
+      invitations: [],
+    });
+    recordStaffAssistedApproval.mockResolvedValue(undefined);
+
+    renderApp("/app/applications");
+
+    fireEvent.change(
+      await screen.findByLabelText("Assisted approval note for Assisted approval app"),
+      { target: { value: "Customer reviewed and approved in shop" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Customer approved (assisted)" }));
+
+    await waitFor(() => {
+      expect(recordStaffAssistedApproval).toHaveBeenCalledWith(
+        "app-assisted",
+        "Customer reviewed and approved in shop",
+      );
+    });
+    expect(
+      await screen.findByText("Customer approval recorded (operator-attested)."),
+    ).toBeInTheDocument();
   });
 
   it("saves security settings and shows audit events", async () => {
@@ -906,6 +955,68 @@ describe("StaffApp", () => {
       ),
     );
     await waitFor(() => expect(loadStaffAutomationJobs).toHaveBeenCalledTimes(2));
+  });
+
+  it("approves and advances autopilot jobs from the operator console", async () => {
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    loadStaffAutomationJobs.mockResolvedValue([
+      automationJobFixture({
+        id: "auto-approve",
+        status: "awaiting_approval",
+        approvalRequired: true,
+        snapshotId: "snapshot-1",
+        snapshotHash: "a".repeat(64),
+      }),
+      automationJobFixture({
+        id: "auto-active",
+        status: "planning",
+      }),
+    ]);
+    approveStaffAutomationJob.mockResolvedValue(undefined);
+    advanceStaffAutomationJob.mockResolvedValue(undefined);
+
+    renderApp("/app/autopilot");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve & Submit" }));
+    await waitFor(() => expect(approveStaffAutomationJob).toHaveBeenCalledWith("auto-approve"));
+    expect(
+      await screen.findByText("Autopilot job approved and queued for submission."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Advance job" }));
+    await waitFor(() => expect(advanceStaffAutomationJob).toHaveBeenCalledWith("auto-active"));
+    expect(await screen.findByText("Autopilot job advanced.")).toBeInTheDocument();
+  });
+
+  it("creates and displays a customer document upload link for a waiting job", async () => {
+    const requestId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const uploadUrl = "http://127.0.0.1:5173/portal/document-requests/synthetic-upload-token";
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    loadStaffAutomationJobs.mockResolvedValue([
+      automationJobFixture({
+        id: "auto-doc",
+        status: "awaiting_documents",
+        documentRequestId: requestId,
+      }),
+    ]);
+    createStaffDocumentUploadToken.mockResolvedValue({
+      requestId,
+      token: "synthetic-upload-token",
+      url: uploadUrl,
+      expiresAt: "2026-12-28T12:30:00.000Z",
+    });
+
+    renderApp("/app/autopilot");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Create upload link" }));
+    await waitFor(() => expect(createStaffDocumentUploadToken).toHaveBeenCalledWith(requestId));
+    expect(
+      await screen.findByRole("textbox", { name: "Document upload link for auto-doc" }),
+    ).toHaveValue(uploadUrl);
+    expect(await screen.findByText(/Expires .*2026/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Document upload link created. Share it with the customer."),
+    ).toBeInTheDocument();
   });
 
   it("supports pause and cancel autopilot job actions", async () => {

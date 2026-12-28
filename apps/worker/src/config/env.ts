@@ -25,6 +25,22 @@ const WORKER_CONFIG_ENV = [
   "NODE_ENV",
 ].map((name) => name.toUpperCase());
 
+// AI worker only: provider configuration consumed by the local OpenRouter
+// adapter (ZDR-routed). Browser workers still reject all of these variables.
+const AI_WORKER_PROVIDER_ENV = [
+  "AI_PROVIDER_ENABLED",
+  "AI_PROVIDER_BASE_URL",
+  "AI_PROVIDER_MODEL",
+  "AI_PROVIDER_API_KEY",
+  "OPENROUTER_API_KEY",
+  "AI_PROVIDER_TIMEOUT_MS",
+  "AI_PROVIDER_PROMPT_VERSION",
+  "AI_PROVIDER_SITE_URL",
+  "AI_PROVIDER_APP_NAME",
+  "AI_PROVIDER_MAX_RESPONSE_BYTES",
+  "AI_PROVIDER_ALLOWED_PROVIDERS",
+].map((name) => name.toUpperCase());
+
 const RUNTIME_ENV = [
   "PATH",
   "HOME",
@@ -99,6 +115,7 @@ const RUNTIME_ENV = [
   "RUNNER_NAME",
   "RUNNER_WORKSPACE",
   "PNPM_HOME",
+  "PLAYWRIGHT_BROWSERS_PATH",
 ].map((name) => name.toUpperCase());
 
 const FORBIDDEN_DB_ENV = [
@@ -191,11 +208,18 @@ function isForbiddenVariable(name: string): boolean {
   );
 }
 
-export function findEnvironmentViolations(env: Record<string, string | undefined>): string[] {
+export function findEnvironmentViolations(
+  env: Record<string, string | undefined>,
+  pool?: WorkerPool,
+): string[] {
   const violations = new Set<string>();
 
   for (const [name, value] of Object.entries(env)) {
     if ((value ?? "").trim().length === 0) {
+      continue;
+    }
+
+    if (pool === "ai" && AI_WORKER_PROVIDER_ENV.includes(name.toUpperCase())) {
       continue;
     }
 
@@ -211,7 +235,7 @@ function rejectEnvironmentViolations(
   env: Record<string, string | undefined>,
   pool: WorkerPool,
 ): void {
-  const violations = findEnvironmentViolations(env);
+  const violations = findEnvironmentViolations(env, pool);
 
   if (violations.length > 0) {
     throw new Error(`${pool} worker rejected environment variables: ${violations.join(", ")}.`);
@@ -327,7 +351,7 @@ export function prepareWorkerEnv(
   env: Record<string, string | undefined>,
   expectedPool: WorkerPool,
 ): WorkerEnvironment {
-  const violations = findEnvironmentViolations(env);
+  const violations = findEnvironmentViolations(env, expectedPool);
 
   for (const name of violations) {
     delete env[name];

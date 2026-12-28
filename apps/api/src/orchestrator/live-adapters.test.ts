@@ -13,6 +13,7 @@ const revisionId = "66666666-6666-4666-8666-666666666666";
 const requirementSetId = "77777777-7777-4777-8777-777777777777";
 const documentVersionId = "99999999-9999-4999-8999-999999999999";
 const approvalId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const approvalActorId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const attemptId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const snapshotId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const snapshotHash = "d".repeat(64);
@@ -648,6 +649,115 @@ describe("createLiveOrchestratorAdapters", () => {
     });
   });
 
+  it("includes documents uploaded against a ready document request in the snapshot", async () => {
+    const documentRequirementId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const requirementSet = {
+      requirementSetId,
+      applicationId,
+      customerId,
+      version: 1,
+      status: "validated",
+      integrationRevision: revisionId,
+      createdBy: "system:orchestrator",
+      createdAt: "2026-12-20T10:00:00.000Z",
+      items: [
+        {
+          requirementId: documentRequirementId,
+          kind: "document",
+          key: "passport_copy",
+          label: "Passport copy",
+          mandatory: true,
+          documentCategory: "passport",
+          sourceUrl: spec.canonicalUrl,
+          sourceLocator: "integration-spec",
+          sourceHash: "a".repeat(64),
+          confidence: 1,
+          origin: "explicit",
+          discoveredAt: "2026-12-20T10:00:00.000Z",
+        },
+      ],
+    };
+    const repository = createRepository({
+      async findRequirementSet() {
+        return requirementSet as never;
+      },
+    });
+    const { fetchImpl, calls } = createFetch((call) => {
+      if (call.url.includes("/rest/v1/applications?")) {
+        return jsonResponse([
+          {
+            id: applicationId,
+            customer_id: customerId,
+            tenant_id: tenantId,
+            title: "Application",
+            destination_name: "Example University",
+            status: "in_preparation",
+          },
+        ]);
+      }
+      if (call.url.includes("/rest/v1/site_integration_revisions?")) {
+        return jsonResponse([revisionRow()]);
+      }
+      if (call.url.includes("/rest/v1/application_fields?")) {
+        return jsonResponse([]);
+      }
+      if (call.url.includes("/rest/v1/application_snapshots?") && call.method === "GET") {
+        return jsonResponse([{ snapshot_number: 1 }]);
+      }
+      if (call.url.includes("/rest/v1/gap_reports?")) {
+        return jsonResponse([]);
+      }
+      if (call.url.includes("/rest/v1/document_request_items?")) {
+        return jsonResponse([
+          {
+            requirement_item_id: documentRequirementId,
+            resolved_document_version_id: documentVersionId,
+          },
+        ]);
+      }
+      if (call.url.endsWith("/rest/v1/application_snapshots") && call.method === "POST") {
+        return new Response(null, { status: 201 });
+      }
+      if (call.url.endsWith("/rpc/application_snapshot_canonical_hash")) {
+        return jsonResponse(snapshotHash);
+      }
+      if (call.url.includes("/rest/v1/applications?id=eq.") && call.method === "PATCH") {
+        return new Response(null, { status: 204 });
+      }
+      if (call.url.endsWith("/rest/v1/application_status_history")) {
+        return new Response(null, { status: 201 });
+      }
+      return undefined;
+    });
+    const adapters = createLiveOrchestratorAdapters({
+      supabase: { url: "https://project.supabase.test", serviceRoleKey: serviceKey, fetchImpl },
+      documentRequestsRepository: repository,
+      now: () => new Date("2026-12-20T10:00:00.000Z"),
+    });
+
+    await adapters.snapshot.createSnapshot({
+      tenantId,
+      customerId,
+      applicationId,
+      integrationId,
+      integrationRevisionId: revisionId,
+      requirementSetId,
+    });
+
+    const snapshotCall = calls.find(
+      (call) => call.url.endsWith("/rest/v1/application_snapshots") && call.method === "POST",
+    );
+    expect(snapshotCall?.body).toMatchObject({
+      fields: [
+        {
+          kind: "document",
+          requirementKey: "passport_copy",
+          documentVersionId,
+        },
+      ],
+    });
+  });
+
   it("authorizes submission attempts with exact-snapshot approval and returns a queued handoff", async () => {
     const { fetchImpl, calls } = createFetch((call) => {
       if (call.url.includes("/rest/v1/automation_jobs?")) {
@@ -656,8 +766,15 @@ describe("createLiveOrchestratorAdapters", () => {
             integration_revision_id: revisionId,
             snapshot_id: snapshotId,
             snapshot_hash: snapshotHash,
+            approval_granted_by_member_id: approvalActorId,
           },
         ]);
+      }
+      if (call.url.includes("/rest/v1/application_reviews?")) {
+        return jsonResponse([{ id: approvalActorId, created_at: "2026-12-20T09:59:00.000Z" }]);
+      }
+      if (call.url.includes("/rest/v1/application_snapshots?")) {
+        return jsonResponse([{ created_at: "2026-12-20T09:58:00.000Z" }]);
       }
       if (call.url.includes("/rest/v1/application_customer_approvals?")) {
         return jsonResponse([{ id: approvalId }]);
@@ -712,8 +829,15 @@ describe("createLiveOrchestratorAdapters", () => {
             integration_revision_id: revisionId,
             snapshot_id: snapshotId,
             snapshot_hash: snapshotHash,
+            approval_granted_by_member_id: approvalActorId,
           },
         ]);
+      }
+      if (call.url.includes("/rest/v1/application_reviews?")) {
+        return jsonResponse([{ id: approvalActorId, created_at: "2026-12-20T09:59:00.000Z" }]);
+      }
+      if (call.url.includes("/rest/v1/application_snapshots?")) {
+        return jsonResponse([{ created_at: "2026-12-20T09:58:00.000Z" }]);
       }
       if (call.url.includes("/rest/v1/application_customer_approvals?")) {
         return jsonResponse([]);
@@ -757,5 +881,107 @@ describe("createLiveOrchestratorAdapters", () => {
         integrationId,
       }),
     ).rejects.toMatchObject({ code: "customer_approval_required" });
+  });
+
+  it("records operator approval as internal review before authorizing a snapshot with none", async () => {
+    const { fetchImpl, calls } = createFetch((call) => {
+      if (call.url.includes("/rest/v1/automation_jobs?")) {
+        return jsonResponse([
+          {
+            integration_revision_id: revisionId,
+            snapshot_id: snapshotId,
+            snapshot_hash: snapshotHash,
+            approval_granted_by_member_id: approvalActorId,
+          },
+        ]);
+      }
+      if (call.url.includes("/rest/v1/application_reviews?") && call.method === "GET") {
+        return jsonResponse([]);
+      }
+      if (call.url.includes("/rest/v1/application_snapshots?")) {
+        return jsonResponse([{ created_at: "2026-12-20T09:58:00.000Z" }]);
+      }
+      if (call.url.endsWith("/rest/v1/application_reviews") && call.method === "POST") {
+        return jsonResponse({}, 201);
+      }
+      if (call.url.includes("/rest/v1/application_customer_approvals?")) {
+        return jsonResponse([{ id: approvalId }]);
+      }
+      if (call.url.includes("/rest/v1/application_submit_authorizations?")) {
+        return jsonResponse([]);
+      }
+      if (call.url.endsWith("/rpc/submission_attempt_authorize_with_policy")) {
+        return jsonResponse({
+          allowed: true,
+          reason: "allowed",
+          resume: false,
+          attempt_id: attemptId,
+          status: "authorized",
+        });
+      }
+      return undefined;
+    });
+    const adapters = createLiveOrchestratorAdapters({
+      supabase: { url: "https://project.supabase.test", serviceRoleKey: serviceKey, fetchImpl },
+      documentRequestsRepository: createRepository(),
+      now: () => new Date("2026-12-20T10:00:00.000Z"),
+    });
+
+    await expect(
+      adapters.submission.enqueueSubmission({
+        tenantId,
+        customerId,
+        applicationId,
+        jobId,
+        snapshotId,
+        snapshotHash,
+        integrationId,
+      }),
+    ).resolves.toEqual({ status: "queued", attemptId });
+
+    const reviewPost = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/rest/v1/application_reviews"),
+    );
+    expect(reviewPost?.body).toMatchObject({
+      application_id: applicationId,
+      customer_id: customerId,
+      reviewer_member_id: approvalActorId,
+      decision: "approved",
+    });
+    expect(calls.indexOf(reviewPost!)).toBeLessThan(
+      calls.findIndex((call) => call.url.endsWith("/rpc/submission_attempt_authorize_with_policy")),
+    );
+  });
+
+  it("fails closed when the operator approval actor is missing", async () => {
+    const { fetchImpl } = createFetch((call) => {
+      if (call.url.includes("/rest/v1/automation_jobs?")) {
+        return jsonResponse([
+          {
+            integration_revision_id: revisionId,
+            snapshot_id: snapshotId,
+            snapshot_hash: snapshotHash,
+            approval_granted_by_member_id: null,
+          },
+        ]);
+      }
+      return undefined;
+    });
+    const adapters = createLiveOrchestratorAdapters({
+      supabase: { url: "https://project.supabase.test", serviceRoleKey: serviceKey, fetchImpl },
+      documentRequestsRepository: createRepository(),
+    });
+
+    await expect(
+      adapters.submission.enqueueSubmission({
+        tenantId,
+        customerId,
+        applicationId,
+        jobId,
+        snapshotId,
+        snapshotHash,
+        integrationId,
+      }),
+    ).rejects.toMatchObject({ code: "approval_actor_missing" });
   });
 });

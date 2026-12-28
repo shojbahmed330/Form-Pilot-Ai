@@ -5,12 +5,10 @@ import { ApplicationsPage } from "./ApplicationsPage";
 
 const loadCustomerApplications = vi.fn();
 const loadApplicationStatusHistory = vi.fn();
-const respondToApplicationApproval = vi.fn();
 
 vi.mock("../api", () => ({
   loadCustomerApplications: (...args: unknown[]) => loadCustomerApplications(...args),
   loadApplicationStatusHistory: (...args: unknown[]) => loadApplicationStatusHistory(...args),
-  respondToApplicationApproval: (...args: unknown[]) => respondToApplicationApproval(...args),
   PortalDataError: class PortalDataError extends Error {},
 }));
 
@@ -43,7 +41,6 @@ function renderPage(overrides: Partial<AuthContextValue> = {}) {
 beforeEach(() => {
   loadCustomerApplications.mockReset();
   loadApplicationStatusHistory.mockReset();
-  respondToApplicationApproval.mockReset();
 });
 
 describe("ApplicationsPage", () => {
@@ -101,7 +98,7 @@ describe("ApplicationsPage", () => {
     expect(await screen.findByText("No applications yet")).toBeInTheDocument();
   });
 
-  it("approves an application awaiting customer approval", async () => {
+  it("shows awaiting operator confirmation without customer portal approval actions", async () => {
     loadCustomerApplications.mockResolvedValue([
       {
         id: "app-1",
@@ -113,19 +110,15 @@ describe("ApplicationsPage", () => {
         submittedAt: null,
       },
     ]);
-    respondToApplicationApproval.mockResolvedValue(undefined);
 
     renderPage();
 
-    fireEvent.change(await screen.findByLabelText("Approval note for University application"), {
-      target: { value: "Looks good" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Approve application" }));
-
-    await waitFor(() => {
-      expect(respondToApplicationApproval).toHaveBeenCalledWith("app-1", "approved", "Looks good");
-    });
-    expect(await screen.findByText("Application approved.")).toBeInTheDocument();
+    expect(await screen.findByText("Awaiting operator confirmation")).toBeInTheDocument();
+    expect(
+      screen.getByText(/your service provider will show the final application to you/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve application" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Request changes" })).not.toBeInTheDocument();
   });
 
   it("does not simulate applications in preview mode", () => {

@@ -424,7 +424,7 @@ export class AutomationOrchestratorService {
     applicationId: string;
     requestId: string;
     reason: "document_request_ready";
-  }): Promise<void> {
+  }): Promise<AutomationJob> {
     const job = await this.repository.findJobByDocumentRequest(input.tenantId, input.requestId, {
       customerId: input.customerId,
       applicationId: input.applicationId,
@@ -439,7 +439,7 @@ export class AutomationOrchestratorService {
 
     const nowIso = this.now().toISOString();
 
-    await this.transitionJob(job, "documents_ready", {
+    return this.transitionJob(job, "documents_ready", {
       stage: "documents",
       inputRefs: { documentRequestId: input.requestId },
       outputRefs: { documentRequestId: input.requestId },
@@ -452,6 +452,48 @@ export class AutomationOrchestratorService {
         },
       },
     });
+  }
+
+  /**
+   * Reconciliation loop called by the API server: when a document request has
+   * become ready (clean scan) and its automation job is still waiting, resume
+   * the job and continue the normal pipeline (documents_ready -> filling -> AI).
+   */
+  async resumeReadyDocumentRequests(): Promise<number> {
+    if (this.repository.listReadyDocumentResumeCandidates === undefined) return 0;
+
+    let candidates;
+    try {
+      candidates = await this.repository.listReadyDocumentResumeCandidates();
+    } catch {
+      return 0;
+    }
+
+    let resumed = 0;
+    for (const candidate of candidates) {
+      try {
+        if (candidate.status === "documents_ready") {
+          // The DB trigger already moved the job to documents_ready when the
+          // request became ready; continue the pipeline from here.
+          const job = await this.repository.findJob(candidate.tenantId, candidate.jobId);
+          if (job === undefined || job.status !== "documents_ready") continue;
+          await this.runAdvance(job);
+        } else {
+          const ready = await this.enqueueApplicationResume({
+            tenantId: candidate.tenantId,
+            customerId: candidate.customerId,
+            applicationId: candidate.applicationId,
+            requestId: candidate.requestId,
+            reason: "document_request_ready",
+          });
+          await this.runAdvance(ready);
+        }
+        resumed += 1;
+      } catch {
+        // Best effort reconciliation; the next tick retries while still awaiting.
+      }
+    }
+    return resumed;
   }
 
   private requireAutomationStaff(principal: Principal | null): StaffPrincipal {
@@ -605,10 +647,16 @@ export class AutomationOrchestratorService {
     action: () => Promise<T>,
   ): Promise<{ ok: true; job: AutomationJob; value: T } | { ok: false; job: AutomationJob }> {
     let current = job;
+    let stageAttempt = 0;
 
     for (;;) {
+      // `attempt` is the job's execution/retry budget, shared with worker
+      // lease claims. A first-try successful stage must not consume it for
+      // later stages, otherwise a job with the default budget fails at
+      // submission before the worker can ever claim it.
+      stageAttempt += 1;
       const startedIso = this.now().toISOString();
-      const attempt = current.attempt + 1;
+      const attempt = Math.max(current.attempt, stageAttempt);
       const attempted: AutomationJob = {
         ...current,
         attempt,

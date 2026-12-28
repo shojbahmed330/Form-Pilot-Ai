@@ -5,6 +5,7 @@ import {
   loadConsentPolicies,
   loadCustomerAccessGrants,
   loadCustomerConsents,
+  loadCustomerVaultOrganizationId,
   PortalDataError,
   revokeCustomerAccessGrant,
   revokeCustomerConsent,
@@ -41,16 +42,24 @@ const CONSENT_PURPOSE_LABELS: Record<ConsentPurpose, string> = {
   marketing: "Marketing",
 };
 
+type ConsentLocale = "bn" | "en";
+
 function activePolicyForPurpose(
   policies: readonly ConsentPolicyRecord[],
   purpose: ConsentPurpose,
+  locale: ConsentLocale,
 ): ConsentPolicyRecord | undefined {
   const now = Date.now();
-  return policies.find(
+  const active = policies.filter(
     (policy) =>
       policy.purpose === purpose &&
       policy.retiredAt === null &&
       Date.parse(policy.effectiveFrom) <= now,
+  );
+  return (
+    active.find((policy) => policy.locale === locale) ??
+    active.find((policy) => policy.locale === "en") ??
+    active[0]
   );
 }
 
@@ -95,6 +104,8 @@ export function AccessPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [policies, setPolicies] = useState<ConsentPolicyRecord[]>([]);
   const [consents, setConsents] = useState<CustomerConsentRecord[]>([]);
+  const [vaultOrganizationId, setVaultOrganizationId] = useState<string | null>(null);
+  const [consentLocale, setConsentLocale] = useState<ConsentLocale>("bn");
   const [consentError, setConsentError] = useState<string | null>(null);
   const [consentNotice, setConsentNotice] = useState<{
     variant: "success" | "error";
@@ -124,12 +135,14 @@ export function AccessPage() {
     if (!canLoad) return;
     setConsentError(null);
     try {
-      const [nextPolicies, nextConsents] = await Promise.all([
+      const [nextPolicies, nextConsents, nextVaultOrganizationId] = await Promise.all([
         loadConsentPolicies(),
         loadCustomerConsents(),
+        loadCustomerVaultOrganizationId(),
       ]);
       setPolicies(nextPolicies);
       setConsents(nextConsents);
+      setVaultOrganizationId(nextVaultOrganizationId);
     } catch (loadError) {
       setConsentError(accessError(loadError));
     }
@@ -338,15 +351,39 @@ export function AccessPage() {
         </ul>
       ) : null}
 
-      {!previewMode && primaryTenantId !== null ? (
-        <section className="space-y-4" aria-label="AI and submission consents">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">AI &amp; submission consents</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              These consents are separate from shop access. AI document processing sends only the
-              needed documents to an external AI provider (OpenRouter) and may involve cross-border
-              transfer. Review each notice before granting, and revoke at any time.
-            </p>
+      {!previewMode ? (
+        <section className="space-y-4" aria-label="Document storage and AI consents">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Document storage &amp; AI consents
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Document storage consent covers malware scanning and storage in your personal
+                document vault. AI consents are separate and require a business access grant; AI
+                document processing sends only the needed documents to an external AI provider
+                (OpenRouter) and may involve cross-border transfer. Notices are available in Bengali
+                and English. Review each notice before granting, and revoke at any time.
+              </p>
+            </div>
+            <div role="group" aria-label="Consent notice language" className="flex shrink-0 gap-2">
+              <Button
+                type="button"
+                variant={consentLocale === "bn" ? "portal" : "secondary"}
+                aria-pressed={consentLocale === "bn"}
+                onClick={() => setConsentLocale("bn")}
+              >
+                বাংলা
+              </Button>
+              <Button
+                type="button"
+                variant={consentLocale === "en" ? "portal" : "secondary"}
+                aria-pressed={consentLocale === "en"}
+                onClick={() => setConsentLocale("en")}
+              >
+                English
+              </Button>
+            </div>
           </div>
 
           {consentError !== null ? (
@@ -362,22 +399,33 @@ export function AccessPage() {
 
           <ul className="space-y-4" aria-label="Consent policies">
             {AI_CONSENT_PURPOSES.map((purpose) => {
-              const policy = activePolicyForPurpose(policies, purpose);
+              const policy = activePolicyForPurpose(policies, purpose, consentLocale);
               if (policy === undefined) return null;
+              const tenantId =
+                purpose === "document_storage" ? vaultOrganizationId : primaryTenantId;
+              if (tenantId === null) return null;
+              const matchingPolicyIds = new Set(
+                policies
+                  .filter(
+                    (candidate) =>
+                      candidate.purpose === purpose && candidate.version === policy.version,
+                  )
+                  .map((candidate) => candidate.id),
+              );
               const activeConsent = consents.find(
                 (consent) =>
-                  consent.tenantId === primaryTenantId &&
+                  consent.tenantId === tenantId &&
                   consent.purpose === purpose &&
                   consent.status === "granted" &&
                   consent.revokedAt === null &&
-                  consent.policyVersionId === policy.id,
+                  matchingPolicyIds.has(consent.policyVersionId),
               );
               const busy = consentBusy !== null;
               return (
                 <li key={purpose}>
                   <PortalCard
                     title={CONSENT_PURPOSE_LABELS[purpose]}
-                    description={`Policy ${policy.version} · ${policy.locale}`}
+                    description={`Policy ${policy.version} \u00b7 ${policy.locale}`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={activeConsent === undefined ? "neutral" : "success"}>
@@ -405,7 +453,7 @@ export function AccessPage() {
                           loading={consentBusy === purpose}
                           disabled={busy}
                           onClick={() => {
-                            void handleGrantConsent(primaryTenantId, policy.id, purpose);
+                            void handleGrantConsent(tenantId, policy.id, purpose);
                           }}
                           className="w-full sm:w-auto"
                         >

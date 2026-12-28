@@ -69,6 +69,9 @@ export function DocumentsPage() {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [replaceBusyId, setReplaceBusyId] = useState<string | null>(null);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [replaceNotice, setReplaceNotice] = useState<string | null>(null);
 
   const loadDocuments = useCallback(async () => {
     if (!canLoad) {
@@ -91,6 +94,32 @@ export function DocumentsPage() {
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  const handleReplace = async (document: VaultDocumentRecord, file: File) => {
+    const fileError = validateVaultUploadFile(file);
+    setReplaceNotice(null);
+    setReplaceError(null);
+
+    if (fileError !== null) {
+      setReplaceError(fileError);
+      return;
+    }
+
+    setReplaceBusyId(document.id);
+    try {
+      await uploadVaultDocument(file, document.category, document.id);
+      setReplaceNotice("Document replaced and queued for security scan.");
+      await loadDocuments();
+    } catch (replaceFailure) {
+      setReplaceError(
+        replaceFailure instanceof PortalDataError
+          ? replaceFailure.message
+          : "We couldn't replace your document. Please try again.",
+      );
+    } finally {
+      setReplaceBusyId(null);
+    }
+  };
 
   const handleUpload = async (file: File, category: VaultDocumentCategory) => {
     const fileError = validateVaultUploadFile(file);
@@ -193,6 +222,17 @@ export function DocumentsPage() {
           document records are simulated in this preview.
         </Alert>
       ) : null}
+
+      {replaceNotice === null ? null : (
+        <Alert variant="success" title="Document replaced">
+          {replaceNotice}
+        </Alert>
+      )}
+      {replaceError === null ? null : (
+        <Alert variant="error" title="Document replace">
+          {replaceError}
+        </Alert>
+      )}
 
       <section className="portal-card-enter relative overflow-hidden rounded-2xl bg-navy-900 p-5 text-white shadow-[0_24px_60px_-32px_rgba(15,23,42,0.75)] sm:p-6">
         <div
@@ -312,6 +352,23 @@ export function DocumentsPage() {
                       The private Storage path is never displayed. Scan status does not imply
                       business approval or verification.
                     </p>
+                    {document.status === "active" ? (
+                      <label className="mt-3 inline-flex min-h-9 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-blue-100">
+                        {replaceBusyId === document.id ? "Replacing…" : "Replace file"}
+                        <input
+                          type="file"
+                          accept="application/pdf,image/jpeg,image/png"
+                          aria-label={`Replace ${CATEGORY_LABELS[document.category]} file`}
+                          disabled={replaceBusyId !== null}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = "";
+                            if (file !== undefined) void handleReplace(document, file);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                    ) : null}
                   </div>
                 </li>
               ))}

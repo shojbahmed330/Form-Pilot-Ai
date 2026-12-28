@@ -298,6 +298,36 @@ describe("DocumentsPage", () => {
     expect(screen.queryByText("Staff management")).not.toBeInTheDocument();
   });
 
+  it("replaces an existing vault document before submission and reloads the list", async () => {
+    apiMocks.loadCustomerVaultDocuments
+      .mockResolvedValueOnce(sampleDocuments)
+      .mockResolvedValueOnce(sampleDocuments);
+    apiMocks.uploadVaultDocument.mockResolvedValueOnce({
+      documentId: "doc-1",
+      documentVersionId: "v-1b",
+      version: 2,
+      scanStatus: "pending",
+    });
+
+    renderDocuments();
+    await screen.findByRole("list", { name: "Your document records" });
+
+    const file = new File([new Uint8Array([1, 2, 3])], "passport-new.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(screen.getByLabelText("Replace Passport / identity file"), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() =>
+      expect(apiMocks.uploadVaultDocument).toHaveBeenCalledWith(file, "passport", "doc-1"),
+    );
+    expect(
+      await screen.findByText("Document replaced and queued for security scan."),
+    ).toBeInTheDocument();
+    expect(apiMocks.loadCustomerVaultDocuments).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a non-simulated preview when Supabase is not configured", () => {
     renderDocuments({ configured: false, status: "unauthenticated", session: null, user: null });
 

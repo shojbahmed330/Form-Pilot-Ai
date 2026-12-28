@@ -7,7 +7,11 @@ import type {
   DocumentRequestService,
   IssueUploadTokenInput,
 } from "./service.js";
-import { REQUIREMENT_SET_STATUSES } from "@formpilot/shared/requirements";
+import {
+  REQUIREMENT_SET_STATUSES,
+  UPLOAD_TOKEN_MAX_TTL_SECONDS,
+  UPLOAD_TOKEN_MAX_USES,
+} from "@formpilot/shared/requirements";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -171,8 +175,9 @@ export function registerDocumentRequestRoutes(
       const params = request.params as { requestId: string };
       const body = readBody(request);
       const input: IssueUploadTokenInput = {
-        ttlSeconds: body.ttlSeconds === undefined ? 600 : Number(body.ttlSeconds),
-        maxUses: body.maxUses === undefined ? 1 : Number(body.maxUses),
+        ttlSeconds:
+          body.ttlSeconds === undefined ? UPLOAD_TOKEN_MAX_TTL_SECONDS : Number(body.ttlSeconds),
+        maxUses: body.maxUses === undefined ? UPLOAD_TOKEN_MAX_USES : Number(body.maxUses),
       };
 
       const issued = await deps.service.issueUploadToken(
