@@ -92,9 +92,27 @@ const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_SECONDS = 1800;
 const HELP_MESSAGE =
-  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• advance — advance the current job to its next step\n• approve — record customer approval and submit the current job (when awaiting approval)\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
+  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• advance — advance the current job to its next step\n• approve — record customer approval and submit the current job (when awaiting approval)\n• site check <url or domain> — verify Website Registry / ToS / hostname status (read-only)\n• site request <url or domain> [reason] — ask Platform Super Admin to review a site\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
+
+function extractSiteTarget(message: string): { host: string; url?: string; raw: string } | null {
+  const urlMatch = URL_PATTERN.exec(message);
+  if (urlMatch !== null) {
+    const raw = urlMatch[0].replace(/[.,;:!?)]+$/, "");
+    try {
+      const parsed = new URL(raw);
+      return { host: parsed.hostname.toLowerCase(), url: raw, raw };
+    } catch {
+      return null;
+    }
+  }
+  const domainMatch =
+    /(?:^|\s)((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,})(?=\s|$|[,;:])/i.exec(message);
+  if (domainMatch?.[1] === undefined) return null;
+  const raw = domainMatch[1];
+  return { host: raw.toLowerCase(), raw };
+}
 
 function hasControlCharacter(value: string): boolean {
   for (const character of value) {
@@ -201,6 +219,12 @@ export class StaffChatService {
     }
     if (/^(status|job status|check status)$/i.test(message)) {
       return await this.handleJobStatus(staff, memberId, input.sessionId, input.jobId);
+    }
+    if (/^(site check|check site|verify site)\b/i.test(message)) {
+      return await this.handleSiteCheck(message);
+    }
+    if (/^(site request|request site)\b/i.test(message)) {
+      return await this.handleSiteRequest(accessToken, message);
     }
     if (/^(advance|approve|approve & submit|approve and submit)$/i.test(message)) {
       return await this.handleJobAction(
@@ -351,6 +375,180 @@ export class StaffChatService {
       base.reply = `Customer approval recorded (operator-attested via chat). ${base.reply}`;
     }
     return base;
+  }
+
+  private async handleSiteCheck(message: string): Promise<ChatReply> {
+    const target = extractSiteTarget(message);
+    if (target === null) {
+      return {
+        kind: "info",
+        reply:
+          "Send a site URL or domain, e.g. `site check https://example.com/apply` or `site check example.com`.",
+      };
+    }
+    const host = target.host;
+    const fallbackHost = host.startsWith("www.") ? host.slice(4) : host;
+    let hostnameRow:
+      | { entry_id?: unknown; hostname?: unknown; status?: unknown; https_verified?: unknown }
+      | undefined;
+    try {
+      const rows = await this.client.json<
+        Array<{
+          entry_id?: unknown;
+          hostname?: unknown;
+          status?: unknown;
+          https_verified?: unknown;
+        }>
+      >(
+        `/rest/v1/website_registry_hostnames?hostname=eq.${encodeURIComponent(
+          host,
+        )}&select=entry_id,hostname,status,https_verified&limit=1`,
+      );
+      hostnameRow = rows[0];
+    } catch {
+      hostnameRow = undefined;
+    }
+    let entry:
+      | {
+          id?: unknown;
+          canonical_domain?: unknown;
+          display_name?: unknown;
+          status?: unknown;
+          ownership_verified?: unknown;
+          https_verified?: unknown;
+          tos_status?: unknown;
+          risk_tier?: unknown;
+          official_url?: unknown;
+        }
+      | undefined;
+    try {
+      if (typeof hostnameRow?.entry_id === "string") {
+        const rows = await this.client.json<
+          Array<{
+            id?: unknown;
+            canonical_domain?: unknown;
+            display_name?: unknown;
+            status?: unknown;
+            ownership_verified?: unknown;
+            https_verified?: unknown;
+            tos_status?: unknown;
+            risk_tier?: unknown;
+            official_url?: unknown;
+          }>
+        >(
+          `/rest/v1/website_registry_entries?id=eq.${encodeURIComponent(
+            hostnameRow.entry_id,
+          )}&select=id,canonical_domain,display_name,status,ownership_verified,https_verified,tos_status,risk_tier,official_url&limit=1`,
+        );
+        entry = rows[0];
+      } else {
+        for (const candidate of [host, fallbackHost]) {
+          const rows = await this.client.json<
+            Array<{
+              id?: unknown;
+              canonical_domain?: unknown;
+              display_name?: unknown;
+              status?: unknown;
+              ownership_verified?: unknown;
+              https_verified?: unknown;
+              tos_status?: unknown;
+              risk_tier?: unknown;
+              official_url?: unknown;
+            }>
+          >(
+            `/rest/v1/website_registry_entries?canonical_domain=eq.${encodeURIComponent(
+              candidate,
+            )}&select=id,canonical_domain,display_name,status,ownership_verified,https_verified,tos_status,risk_tier,official_url&limit=1`,
+          );
+          if (rows[0] !== undefined) {
+            entry = rows[0];
+            break;
+          }
+        }
+      }
+    } catch {
+      entry = undefined;
+    }
+    if (entry === undefined) {
+      return {
+        kind: "info",
+        reply: `❌ ${host} is not in the Global Website Registry. I cannot approve sites from chat; an Owner/Admin can send \`site request ${host}\` and the Platform Super Admin must verify ownership, HTTPS, ToS/robots and approve exact hostnames.`,
+      };
+    }
+    const entryApproved =
+      entry.status === "approved" &&
+      entry.ownership_verified === true &&
+      entry.https_verified === true &&
+      entry.tos_status === "approved";
+    const hostnameApproved =
+      hostnameRow !== undefined &&
+      hostnameRow.status === "approved" &&
+      hostnameRow.https_verified === true;
+    const allowed = entryApproved && hostnameApproved;
+    const lines = [
+      `${allowed ? "✅" : "❌"} Website Registry check for ${host}`,
+      `• Registry entry: ${String(entry.canonical_domain ?? host)} — ${String(entry.status ?? "unknown")}`,
+      `• Ownership verified: ${entry.ownership_verified === true ? "yes" : "no"}`,
+      `• HTTPS verified: ${entry.https_verified === true ? "yes" : "no"}`,
+      `• ToS/robots: ${String(entry.tos_status ?? "unreviewed")}`,
+      `• Hostname ${host}: ${hostnameRow === undefined ? "not listed (needs exact hostname approval)" : `${String(hostnameRow.status ?? "unknown")}${hostnameRow.https_verified === true ? ", HTTPS verified" : ", HTTPS unverified"}`}`,
+      `• Risk tier: ${String(entry.risk_tier ?? "standard")}`,
+      allowed
+        ? "Automation is allowed from the registry side. CAPTCHA/OTP/login/payment are still human handoff."
+        : "Automation is NOT allowed yet. Only Platform Super Admin can approve after verifying ownership, HTTPS, ToS/robots and exact hostnames.",
+    ];
+    return { kind: "info", reply: lines.join("\n") };
+  }
+
+  private async handleSiteRequest(accessToken: string, message: string): Promise<ChatReply> {
+    const target = extractSiteTarget(message);
+    if (target === null) {
+      return {
+        kind: "info",
+        reply:
+          "Send a site URL or domain, e.g. `site request https://example.com/apply because we need job applications`.",
+      };
+    }
+    const afterTarget = target.raw === undefined ? message : (message.split(target.raw)[1] ?? "");
+    const reasonText = afterTarget.replace(/^[\s,:-]+/, "").trim();
+    const reason = (reasonText.length > 0 ? reasonText : "Requested from staff chat").slice(
+      0,
+      1000,
+    );
+    let response: unknown;
+    try {
+      response = await this.postRpcWithUserToken(
+        "staff_website_registry_request",
+        {
+          p_domain: target.host,
+          p_url: target.url ?? null,
+          p_category_key: null,
+          p_country_code: null,
+          p_reason: reason,
+        },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError("conflict", "Website request could not be submitted.");
+    }
+    const record =
+      typeof response === "object" && response !== null && !Array.isArray(response)
+        ? (response as Record<string, unknown>)
+        : null;
+    if (record?.ok !== true) {
+      const reasonCode = typeof record?.reason === "string" ? record.reason : "";
+      if (reasonCode.includes("website_business_permission_required")) {
+        throw new ApiError(
+          "forbidden",
+          "Owner or delegated website.request permission is required to request a new site.",
+        );
+      }
+      throw new ApiError("validation_error", "Website request was rejected. Check the URL/domain.");
+    }
+    return {
+      kind: "info",
+      reply: `Website review request submitted for ${target.host} (status: pending). This does not enable automation — the Platform Super Admin must verify ownership, HTTPS, ToS/robots and approve exact hostnames.`,
+    };
   }
 
   private async handleInviteStaff(

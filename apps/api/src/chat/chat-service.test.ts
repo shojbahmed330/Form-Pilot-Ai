@@ -98,6 +98,34 @@ function createFakeBackend(options: { candidates?: unknown[] } = {}) {
         expires_at: sessionExpiresAt,
       });
     }
+    if (url.pathname === "/rest/v1/website_registry_hostnames") {
+      return jsonResponse([
+        {
+          entry_id: "entry-1",
+          hostname: "httpbingo.org",
+          status: "approved",
+          https_verified: true,
+        },
+      ]);
+    }
+    if (url.pathname === "/rest/v1/website_registry_entries") {
+      return jsonResponse([
+        {
+          id: "entry-1",
+          canonical_domain: "httpbingo.org",
+          display_name: "HTTPBingo",
+          status: "approved",
+          ownership_verified: true,
+          https_verified: true,
+          tos_status: "approved",
+          risk_tier: "standard",
+          official_url: "https://httpbingo.org/",
+        },
+      ]);
+    }
+    if (url.pathname === "/rest/v1/rpc/staff_website_registry_request") {
+      return jsonResponse({ ok: true, request_id: "req-1", status: "pending" });
+    }
     if (url.pathname === "/rest/v1/rpc/staff_create_shop") {
       return jsonResponse({ shop_id: shopId, name: body.p_name, status: "active" });
     }
@@ -459,6 +487,35 @@ describe("staff chat service", () => {
     expect(documentRequests.issueUploadToken).toHaveBeenCalledWith(operator, "dr-1", {
       ttlSeconds: 1800,
       maxUses: 5,
+    });
+  });
+
+  it("checks Website Registry status and submits site review requests from chat", async () => {
+    const fake = createFakeBackend();
+    const service = createService(fake, { email: stubEmail(true) });
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+
+    const check = await service.handleMessage(operator, accessToken, {
+      message: "site check https://httpbingo.org/forms/post",
+    });
+    expect(check.reply).toContain("Website Registry check for httpbingo.org");
+    expect(check.reply).toContain("Registry entry: httpbingo.org — approved");
+    expect(check.reply).toContain("ToS/robots: approved");
+    expect(check.reply).toContain("Automation is allowed from the registry side");
+
+    const request = await service.handleMessage(owner, accessToken, {
+      message: "site request https://example.com/apply because we need job applications",
+    });
+    expect(request.reply).toContain("Website review request submitted for example.com");
+    expect(request.reply).toContain("does not enable automation");
+    const rpcCall = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_website_registry_request",
+    );
+    expect(rpcCall?.headers.authorization).toBe(`Bearer ${accessToken}`);
+    expect(rpcCall?.body).toMatchObject({
+      p_domain: "example.com",
+      p_url: "https://example.com/apply",
+      p_reason: "because we need job applications",
     });
   });
 
