@@ -26,6 +26,11 @@ export type StaffChatReply = {
     title: string;
     status: string;
     instruction: string;
+    documentRequest?: {
+      requestId: string;
+      url: string;
+      expiresAt: string;
+    };
   };
 };
 
@@ -51,7 +56,7 @@ function readApiBaseUrl(): string {
 
 export async function sendStaffChatMessage(
   message: string,
-  context: { challengeId?: string; sessionId?: string } = {},
+  context: { challengeId?: string; sessionId?: string; jobId?: string } = {},
 ): Promise<StaffChatReply> {
   const apiBase = readApiBaseUrl();
   if (supabase === null) {
@@ -74,6 +79,7 @@ export async function sendStaffChatMessage(
         message,
         ...(context.challengeId === undefined ? {} : { challengeId: context.challengeId }),
         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+        ...(context.jobId === undefined ? {} : { jobId: context.jobId }),
       }),
     });
   } catch {

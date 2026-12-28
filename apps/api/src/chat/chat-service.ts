@@ -8,17 +8,23 @@ import {
   SupabaseRestClient,
   type SupabaseServerConfig,
 } from "../documents/supabase-rest.js";
+import type { DocumentRequestService } from "../document-requests/service.js";
 import { ApiError } from "../http/errors.js";
+import type { AuthEmailWorkflowService } from "../notifications/auth-email-workflows.js";
 import type { EmailWorkflowService } from "../notifications/email-workflows.js";
 import { maskPhoneNumber, normalizePhoneNumber } from "../notifications/sms-transport.js";
 import type { SmsWorkflowService } from "../notifications/sms-workflows.js";
 import type { AutomationOrchestratorService } from "../orchestrator/engine.js";
+import type { AutomationJob } from "../orchestrator/types.js";
 
 export type StaffChatServiceOptions = {
   supabase: SupabaseServerConfig;
   emailWorkflows?: EmailWorkflowService;
   smsWorkflows?: SmsWorkflowService;
   orchestrator?: AutomationOrchestratorService;
+  documentRequests?: DocumentRequestService;
+  authEmails?: AuthEmailWorkflowService;
+  appBaseUrl?: string;
   codeSecret: string;
   now?: () => Date;
   randomIntImpl?: (min: number, max: number) => number;
@@ -50,6 +56,11 @@ export type ChatReply = {
     title: string;
     status: string;
     instruction: string;
+    documentRequest?: {
+      requestId: string;
+      url: string;
+      expiresAt: string;
+    };
   };
 };
 
@@ -77,6 +88,8 @@ const CHAT_LOGOUT_PURPOSES = [
 const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_SECONDS = 1800;
+const HELP_MESSAGE =
+  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
 
@@ -124,6 +137,9 @@ export class StaffChatService {
   private readonly emailWorkflows: EmailWorkflowService | undefined;
   private readonly smsWorkflows: SmsWorkflowService | undefined;
   private readonly orchestrator: AutomationOrchestratorService | undefined;
+  private readonly documentRequests: DocumentRequestService | undefined;
+  private readonly authEmails: AuthEmailWorkflowService | undefined;
+  private readonly appBaseUrl: string | undefined;
   private readonly codeSecret: string;
   private readonly now: () => Date;
   private readonly randomIntImpl: (min: number, max: number) => number;
@@ -140,6 +156,9 @@ export class StaffChatService {
     this.emailWorkflows = options.emailWorkflows;
     this.smsWorkflows = options.smsWorkflows;
     this.orchestrator = options.orchestrator;
+    this.documentRequests = options.documentRequests;
+    this.authEmails = options.authEmails;
+    this.appBaseUrl = options.appBaseUrl?.replace(/\/+$/, "");
     this.codeSecret = options.codeSecret;
     this.now = options.now ?? (() => new Date());
     this.randomIntImpl = options.randomIntImpl ?? ((min, max) => randomInt(min, max));
@@ -149,7 +168,12 @@ export class StaffChatService {
   async handleMessage(
     principal: Principal | null,
     accessToken: string,
-    input: { message: unknown; challengeId?: unknown; sessionId?: unknown },
+    input: {
+      message: unknown;
+      challengeId?: unknown;
+      sessionId?: unknown;
+      jobId?: unknown;
+    },
   ): Promise<ChatReply> {
     const staff = requireChatStaff(principal);
     const memberId = requireMemberId(staff);
@@ -169,6 +193,28 @@ export class StaffChatService {
       return await this.handleOtpVerification(staff, memberId, accessToken, challengeId, message);
     }
 
+    if (/^help$/i.test(message)) {
+      return { kind: "info", reply: HELP_MESSAGE };
+    }
+    if (/^(status|job status|check status)$/i.test(message)) {
+      return await this.handleJobStatus(staff, memberId, input.sessionId, input.jobId);
+    }
+    const inviteMatch = /^invite\s+(\S+@\S+)\s+as\s+(owner|admin|operator|reviewer)$/i.exec(
+      message,
+    );
+    if (inviteMatch !== null) {
+      return await this.handleInviteStaff(
+        staff,
+        accessToken,
+        inviteMatch[1]!,
+        inviteMatch[2]!.toLowerCase(),
+      );
+    }
+    const createShopMatch = /^(?:create|new)\s+shop\s+(.+)$/i.exec(message);
+    if (createShopMatch !== null) {
+      return await this.handleCreateShop(staff, accessToken, createShopMatch[1]!);
+    }
+
     const emailMatch = EMAIL_PATTERN.exec(message);
     const phoneDigits = message.replace(/\D/g, "");
     const looksLikeConnectPhone =
@@ -184,9 +230,119 @@ export class StaffChatService {
 
     return {
       kind: "info",
-      reply:
-        "I can connect a customer by email/phone and then apply for them. Try: `connect customer rajshahi.jibon@gmail.com` or `connect customer 01700000000`. After OTP verification, try: `apply for Computer Operator at https://example.com/apply`.",
+      reply: HELP_MESSAGE,
     };
+  }
+
+  private async handleJobStatus(
+    staff: StaffPrincipal,
+    memberId: string,
+    sessionIdInput: unknown,
+    jobIdInput: unknown,
+  ): Promise<ChatReply> {
+    if (typeof sessionIdInput !== "string" || !isUuid(sessionIdInput)) {
+      return { kind: "info", reply: "Connect a customer first, then start an application." };
+    }
+    const session = await this.requireActiveSession(staff, memberId, sessionIdInput);
+    if (typeof jobIdInput !== "string" || !isUuid(jobIdInput)) {
+      return {
+        kind: "info",
+        reply: "No application job yet. Type `apply for <role> at https://...` to start one.",
+      };
+    }
+    if (this.orchestrator === undefined) {
+      throw new ApiError("dependency_unavailable", "Autopilot service is not configured.");
+    }
+    let timeline;
+    try {
+      timeline = await this.orchestrator.getJob(staff, jobIdInput);
+    } catch {
+      return { kind: "info", reply: "That application job was not found." };
+    }
+    if (timeline.job.customerId !== session.customer_id) {
+      return { kind: "info", reply: "That application job belongs to a different customer." };
+    }
+    const contact = await this.resolveCustomerContact(session.customer_id);
+    const programMatch = /to\s+(.+?)\s+at\s+/i.exec(timeline.job.instructionText);
+    const title = programMatch?.[1] ? `Apply for ${programMatch[1].trim()}` : "Application job";
+    return await this.buildJobReply(staff, timeline.job, title, contact.name, false);
+  }
+
+  private async handleInviteStaff(
+    staff: StaffPrincipal,
+    accessToken: string,
+    email: string,
+    role: string,
+  ): Promise<ChatReply> {
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can invite staff.");
+    }
+    let createdRaw: unknown;
+    try {
+      createdRaw = await this.postRpcWithUserToken(
+        "staff_create_invitation",
+        { p_email: email.trim().toLowerCase(), p_role: role, p_expires_days: 7 },
+        accessToken,
+      );
+    } catch {
+      throw new ApiError("conflict", "Invitation could not be created. Check the email and role.");
+    }
+    if (typeof createdRaw !== "object" || createdRaw === null || Array.isArray(createdRaw)) {
+      throw new ApiError("dependency_unavailable", "Invitation response was invalid.");
+    }
+    const created = createdRaw as Record<string, unknown>;
+    const token = typeof created.token === "string" ? created.token : "";
+    if (token.length === 0) {
+      throw new ApiError("dependency_unavailable", "Invitation response was invalid.");
+    }
+    const expiresAt = typeof created.expires_at === "string" ? created.expires_at : undefined;
+    let sent = false;
+    let actionUrl: string | undefined;
+    if (this.authEmails !== undefined) {
+      try {
+        const delivered = await this.authEmails.sendStaffInvitationEmail(staff, {
+          email,
+          role,
+          token,
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+        });
+        sent = delivered.status === "sent";
+        actionUrl = delivered.manualDelivery?.actionUrl;
+      } catch {
+        sent = false;
+      }
+    }
+    if (!sent && actionUrl === undefined && this.appBaseUrl !== undefined) {
+      actionUrl = `${this.appBaseUrl}/portal/accept-invite?token=${encodeURIComponent(token)}`;
+    }
+    return {
+      kind: "info",
+      reply: sent
+        ? `Invitation emailed to ${email} as ${role}.`
+        : actionUrl !== undefined
+          ? `Invitation created for ${email} as ${role}. Email delivery is not configured; share this link:\n${actionUrl}`
+          : `Invitation created for ${email} as ${role}, but email could not be sent. Open More tools → Staff to share the token.`,
+    };
+  }
+
+  private async handleCreateShop(
+    staff: StaffPrincipal,
+    accessToken: string,
+    rawName: string,
+  ): Promise<ChatReply> {
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can create shops.");
+    }
+    const name = rawName.trim();
+    if (name.length === 0 || name.length > 120) {
+      throw new ApiError("validation_error", "Shop name must be between 1 and 120 characters.");
+    }
+    try {
+      await this.postRpcWithUserToken("staff_create_shop", { p_name: name }, accessToken);
+    } catch {
+      throw new ApiError("conflict", "Shop could not be created. Check the name and permissions.");
+    }
+    return { kind: "info", reply: `Shop "${name}" created.` };
   }
 
   private async handleConnectRequest(
@@ -497,15 +653,52 @@ export class StaffChatService {
       // Job still exists in its current state; operator can open Autopilot to continue.
     }
     const title = `Apply for ${program}`;
+    return await this.buildJobReply(staff, job, title, contact.name, true);
+  }
+
+  private async buildJobReply(
+    staff: StaffPrincipal,
+    job: AutomationJob,
+    title: string,
+    customerName: string,
+    justCreated: boolean,
+  ): Promise<ChatReply> {
+    let documentRequest: NonNullable<NonNullable<ChatReply["job"]>["documentRequest"]> | undefined;
+    if (
+      job.status === "awaiting_documents" &&
+      job.documentRequestId !== null &&
+      this.documentRequests !== undefined
+    ) {
+      try {
+        const issued = await this.documentRequests.issueUploadToken(staff, job.documentRequestId, {
+          ttlSeconds: 1800,
+          maxUses: 5,
+        });
+        documentRequest = {
+          requestId: issued.requestId,
+          url: issued.url,
+          expiresAt: issued.expiresAt,
+        };
+      } catch {
+        documentRequest = undefined;
+      }
+    }
+    const statusLabel = job.status.replace(/_/g, " ");
+    const reply = justCreated
+      ? `Started application for ${customerName}: ${title.replace(/^Apply for /, "")}. Job status: ${statusLabel}.${documentRequest === undefined ? "" : " The customer must upload the missing document using the QR/link below; type 'status' after upload."}`
+      : documentRequest === undefined
+        ? `Job status: ${statusLabel}.${job.status === "awaiting_documents" ? " Waiting for the customer to upload the requested document." : ""}`
+        : `Job status: ${statusLabel}. Missing document — share the QR/link below with the customer, then type \`status\` again.`;
     return {
       kind: "job_created",
-      reply: `Started application for ${contact.name}: ${program} at ${hostname}. Job status: ${job.status.replace(/_/g, " ")}. Open Autopilot for full progress, QR document requests and approval.`,
+      reply,
       job: {
         id: job.id,
         applicationId: job.applicationId,
         title,
         status: job.status,
-        instruction,
+        instruction: job.instructionText,
+        ...(documentRequest === undefined ? {} : { documentRequest }),
       },
     };
   }
@@ -805,11 +998,14 @@ export function loadStaffChatService(
     emailWorkflows?: EmailWorkflowService;
     smsWorkflows?: SmsWorkflowService;
     orchestrator?: AutomationOrchestratorService;
+    documentRequests?: DocumentRequestService;
+    authEmails?: AuthEmailWorkflowService;
   },
 ): StaffChatService | undefined {
   const url = env.SUPABASE_URL?.trim() ?? "";
   const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   if (url.length === 0 || serviceRoleKey.length === 0) return undefined;
+  const appBaseUrl = env.APP_PUBLIC_URL?.trim();
   return new StaffChatService({
     supabase: {
       url,
@@ -818,6 +1014,9 @@ export function loadStaffChatService(
     ...(deps.emailWorkflows === undefined ? {} : { emailWorkflows: deps.emailWorkflows }),
     ...(deps.smsWorkflows === undefined ? {} : { smsWorkflows: deps.smsWorkflows }),
     ...(deps.orchestrator === undefined ? {} : { orchestrator: deps.orchestrator }),
+    ...(deps.documentRequests === undefined ? {} : { documentRequests: deps.documentRequests }),
+    ...(deps.authEmails === undefined ? {} : { authEmails: deps.authEmails }),
+    ...(appBaseUrl === undefined || appBaseUrl.length === 0 ? {} : { appBaseUrl }),
     codeSecret: env.OTP_HASH_SECRET?.trim() || serviceRoleKey,
   });
 }

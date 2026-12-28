@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.js";
 import type { Principal, StaffPrincipal } from "../auth/principal.js";
+import type { DocumentRequestService } from "../document-requests/service.js";
 import type { EmailWorkflowService } from "../notifications/email-workflows.js";
 import type { SmsWorkflowService } from "../notifications/sms-workflows.js";
 import type { AutomationOrchestratorService } from "../orchestrator/engine.js";
@@ -95,6 +96,18 @@ function createFakeBackend(options: { candidates?: unknown[] } = {}) {
         organization_id: tenantId,
         customer_id: customerId,
         expires_at: sessionExpiresAt,
+      });
+    }
+    if (url.pathname === "/rest/v1/rpc/staff_create_shop") {
+      return jsonResponse({ shop_id: shopId, name: body.p_name, status: "active" });
+    }
+    if (url.pathname === "/rest/v1/rpc/staff_create_invitation") {
+      return jsonResponse({
+        invitation_id: "invitation-1",
+        email: body.p_email,
+        role: body.p_role,
+        expires_at: "2027-01-05T10:00:00.000Z",
+        token: "d".repeat(64),
       });
     }
     if (url.pathname === "/rest/v1/rpc/staff_link_customer_by_email") {
@@ -217,10 +230,35 @@ function stubOrchestrator() {
     created: true,
   }));
   const advanceJob = vi.fn(async () => ({ ...job, status: "ai_processing" }));
+  const getJob = vi.fn(async () => ({
+    job: {
+      ...job,
+      status: "awaiting_documents",
+      documentRequestId: "dr-1",
+      instructionText:
+        "Apply for Shojib Ahmed to computer operator at example.com by 2027-01-12 https://example.com/apply",
+    },
+    stages: [],
+    events: [],
+  }));
   return {
-    service: { createJob, advanceJob } as unknown as AutomationOrchestratorService,
+    service: { createJob, advanceJob, getJob } as unknown as AutomationOrchestratorService,
     createJob,
     advanceJob,
+    getJob,
+  };
+}
+
+function stubDocumentRequests() {
+  const issueUploadToken = vi.fn(async () => ({
+    token: "upload-token",
+    url: "http://127.0.0.1:5173/portal/document-requests/upload-token",
+    expiresAt: "2026-12-29T10:30:00.000Z",
+    requestId: "dr-1",
+  }));
+  return {
+    service: { issueUploadToken } as unknown as DocumentRequestService,
+    issueUploadToken,
   };
 }
 
@@ -230,6 +268,7 @@ function createService(
     email?: ReturnType<typeof stubEmail>;
     sms?: ReturnType<typeof stubSms>;
     orchestrator?: ReturnType<typeof stubOrchestrator>;
+    documentRequests?: ReturnType<typeof stubDocumentRequests>;
   } = {},
 ) {
   return new StaffChatService({
@@ -241,6 +280,9 @@ function createService(
     ...(options.email === undefined ? {} : { emailWorkflows: options.email.service }),
     ...(options.sms === undefined ? {} : { smsWorkflows: options.sms.service }),
     ...(options.orchestrator === undefined ? {} : { orchestrator: options.orchestrator.service }),
+    ...(options.documentRequests === undefined
+      ? {}
+      : { documentRequests: options.documentRequests.service }),
     codeSecret: "chat-test-secret-at-least-sixteen-chars",
     now,
     randomIntImpl: () => 123456,
@@ -380,6 +422,62 @@ describe("staff chat service", () => {
     expect(fake.calls.some((call) => call.url.includes("chat_connect_challenge_register"))).toBe(
       false,
     );
+  });
+
+  it("returns an in-chat QR upload link for a job awaiting documents", async () => {
+    const fake = createFakeBackend();
+    fake.setActiveSession({
+      id: sessionId,
+      customer_id: customerId,
+      status: "active",
+      expires_at: sessionExpiresAt,
+    });
+    const orchestrator = stubOrchestrator();
+    const documentRequests = stubDocumentRequests();
+    const service = createService(fake, {
+      email: stubEmail(true),
+      orchestrator,
+      documentRequests,
+    });
+
+    const reply = await service.handleMessage(operator, accessToken, {
+      message: "status",
+      sessionId,
+      jobId: jobId,
+    });
+    expect(reply.kind).toBe("job_created");
+    expect(reply.reply).toContain("Missing document");
+    expect(reply.job).toMatchObject({
+      id: jobId,
+      status: "awaiting_documents",
+      documentRequest: {
+        requestId: "dr-1",
+        url: "http://127.0.0.1:5173/portal/document-requests/upload-token",
+        expiresAt: "2026-12-29T10:30:00.000Z",
+      },
+    });
+    expect(documentRequests.issueUploadToken).toHaveBeenCalledWith(operator, "dr-1", {
+      ttlSeconds: 1800,
+      maxUses: 5,
+    });
+  });
+
+  it("lets an owner create a shop from chat and blocks operators from admin commands", async () => {
+    const fake = createFakeBackend();
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+    const service = createService(fake, { email: stubEmail(true) });
+
+    const created = await service.handleMessage(owner, accessToken, {
+      message: "create shop Chattogram Branch",
+    });
+    expect(created.reply).toContain('Shop "Chattogram Branch" created.');
+    const shopCall = fake.calls.find((call) => call.url === "/rest/v1/rpc/staff_create_shop");
+    expect(shopCall?.headers.authorization).toBe(`Bearer ${accessToken}`);
+    expect(shopCall?.body).toEqual({ p_name: "Chattogram Branch" });
+
+    await expect(
+      service.handleMessage(operator, accessToken, { message: "create shop Nope" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("requires a connected customer before apply commands", async () => {

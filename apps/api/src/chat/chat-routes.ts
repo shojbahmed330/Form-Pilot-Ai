@@ -21,6 +21,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
             message: { type: "string", minLength: 1, maxLength: 2000 },
             challengeId: { type: "string", maxLength: 64 },
             sessionId: { type: "string", maxLength: 64 },
+            jobId: { type: "string", maxLength: 64 },
           },
         },
       },
@@ -41,11 +42,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
         message: string;
         challengeId?: string;
         sessionId?: string;
+        jobId?: string;
       };
       const chatReply = await deps.service.handleMessage(principal, accessToken, {
         message: body.message,
         ...(body.challengeId === undefined ? {} : { challengeId: body.challengeId }),
         ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
+        ...(body.jobId === undefined ? {} : { jobId: body.jobId }),
       });
       reply.send(chatReply);
     },

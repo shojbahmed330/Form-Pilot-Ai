@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { encode as encodeQr } from "uqr";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
 import { StaffDataError } from "./api";
@@ -37,6 +38,34 @@ function SparkleIcon({ className = "h-5 w-5" }: { className?: string }) {
   );
 }
 
+function ChatUploadQr({ value }: { value: string }) {
+  let qr: ReturnType<typeof encodeQr>;
+  try {
+    qr = encodeQr(value, { ecc: "M", border: 2 });
+  } catch {
+    return null;
+  }
+  const segments: string[] = [];
+  for (let y = 0; y < qr.data.length; y += 1) {
+    const row = qr.data[y]!;
+    for (let x = 0; x < row.length; x += 1) {
+      if (row[x]) segments.push(`M${x} ${y}h1v1h-1z`);
+    }
+  }
+  return (
+    <svg
+      role="img"
+      aria-label="Document upload QR code"
+      viewBox={`0 0 ${qr.size} ${qr.size}`}
+      className="h-32 w-32 shrink-0 rounded-xl border border-amber-200 bg-white p-1.5"
+      shapeRendering="crispEdges"
+    >
+      <rect width={qr.size} height={qr.size} fill="#ffffff" />
+      <path d={segments.join("")} fill="#0f172a" />
+    </svg>
+  );
+}
+
 function SendIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5">
@@ -58,6 +87,7 @@ export function StaffChatPanel() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(null);
+  const [lastJobId, setLastJobId] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<NonNullable<StaffChatReply["session"]> | null>(
     null,
   );
@@ -89,6 +119,7 @@ export function StaffChatPanel() {
       const reply = await sendStaffChatMessage(text, {
         ...(pendingChallengeId === null ? {} : { challengeId: pendingChallengeId }),
         ...(activeSession === null ? {} : { sessionId: activeSession.id }),
+        ...(lastJobId === null ? {} : { jobId: lastJobId }),
       });
       pushMessage({
         role: "assistant",
@@ -104,6 +135,10 @@ export function StaffChatPanel() {
       if (reply.session !== undefined) {
         setActiveSession(reply.session);
         setPendingChallengeId(null);
+        setLastJobId(null);
+      }
+      if (reply.job !== undefined) {
+        setLastJobId(reply.job.id);
       }
     } catch (sendError) {
       const message =
@@ -249,6 +284,35 @@ export function StaffChatPanel() {
                       </span>
                     </div>
                     <p className="break-words text-slate-600">{message.job.instruction}</p>
+                    {message.job.documentRequest === undefined ? null : (
+                      <div className="flex flex-wrap items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        <ChatUploadQr value={message.job.documentRequest.url} />
+                        <div className="min-w-[12rem] flex-1 space-y-1.5">
+                          <p className="text-xs font-semibold text-amber-900">
+                            Missing document — customer upload
+                          </p>
+                          <p className="text-[11px] leading-5 text-amber-800">
+                            Ask the customer to scan this QR or open the link before it expires at{" "}
+                            {new Date(message.job.documentRequest.expiresAt).toLocaleTimeString(
+                              [],
+                              {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              },
+                            )}
+                            . Type <span className="font-semibold">status</span> after they upload.
+                          </p>
+                          <a
+                            href={message.job.documentRequest.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block break-all text-[11px] font-medium text-blue-700 underline"
+                          >
+                            {message.job.documentRequest.url}
+                          </a>
+                        </div>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => navigate("/app/autopilot")}
@@ -294,6 +358,7 @@ export function StaffChatPanel() {
             { label: "Connect by email", value: "connect customer " },
             { label: "Connect by phone", value: "connect customer 01" },
             { label: "Apply for a role", value: "apply for " },
+            { label: "Check status", value: "status" },
           ].map((suggestion) => (
             <button
               key={suggestion.label}

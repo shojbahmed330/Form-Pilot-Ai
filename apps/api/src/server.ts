@@ -30,13 +30,6 @@ const orchestrator = loadOrchestratorRuntime(process.env, {
     : { emailWorkflows: emailRuntime.emailWorkflows }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
 });
-const staffChat = loadStaffChatService(process.env, {
-  ...(emailRuntime.emailWorkflows === undefined
-    ? {}
-    : { emailWorkflows: emailRuntime.emailWorkflows }),
-  ...(emailRuntime.smsWorkflows === undefined ? {} : { smsWorkflows: emailRuntime.smsWorkflows }),
-  ...(orchestrator === undefined ? {} : { orchestrator }),
-});
 const documentRequests = loadDocumentRequestDependencies(process.env, {
   ...(orchestrator === undefined
     ? {}
@@ -47,6 +40,15 @@ const documentRequests = loadDocumentRequestDependencies(process.env, {
           },
         },
       }),
+});
+const staffChat = loadStaffChatService(process.env, {
+  ...(emailRuntime.emailWorkflows === undefined
+    ? {}
+    : { emailWorkflows: emailRuntime.emailWorkflows }),
+  ...(emailRuntime.smsWorkflows === undefined ? {} : { smsWorkflows: emailRuntime.smsWorkflows }),
+  ...(orchestrator === undefined ? {} : { orchestrator }),
+  ...(documentRequests === undefined ? {} : { documentRequests }),
+  ...(emailRuntime.authEmails === undefined ? {} : { authEmails: emailRuntime.authEmails }),
 });
 const handoffs = loadHandoffDependencies(process.env);
 const relay = loadBrowserRelayService(process.env);
