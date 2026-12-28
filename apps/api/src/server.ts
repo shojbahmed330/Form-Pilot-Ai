@@ -25,6 +25,7 @@ const orchestrator = loadOrchestratorRuntime(process.env, {
   ...(emailRuntime.emailWorkflows === undefined
     ? {}
     : { emailWorkflows: emailRuntime.emailWorkflows }),
+  ...(aiProvider === undefined ? {} : { aiProvider }),
 });
 const documentRequests = loadDocumentRequestDependencies(process.env, {
   ...(orchestrator === undefined

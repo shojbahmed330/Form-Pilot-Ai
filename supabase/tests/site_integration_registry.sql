@@ -393,7 +393,14 @@ declare
   v_integration_id uuid := (select id from test_ids where name = 'integration1');
   v_result jsonb;
 begin
-  if (select count(*) from public.site_integration_tenant_enablements) <> 0 then
+  -- Auto-enablement creates a row for org 2 too; org 2 must see only its own row.
+  if (select count(*) from public.site_integration_tenant_enablements) <> 1 then
+    raise exception 'org 2 should see exactly its own auto enablement';
+  end if;
+  if exists (
+    select 1 from public.site_integration_tenant_enablements
+    where organization_id = 'bbbb1111-1111-4111-8111-111111111111'
+  ) then
     raise exception 'org 2 must not see org 1 enablements';
   end if;
 
@@ -541,14 +548,17 @@ begin
     'worker'
   );
 
+  -- Auto-propagation updates existing tenant enablements to the newly approved revision.
   v_result := public.site_integration_authorize_execution(
     v_integration_id,
     'bbbb1111-1111-4111-8111-111111111111',
     v_revision2
   );
 
-  if (v_result ->> 'allowed')::boolean or v_result ->> 'reason' <> 'revision_mismatch' then
-    raise exception 'tenant enablement pinned to old revision must fail: %', v_result;
+  if not (v_result ->> 'allowed')::boolean
+     or v_result ->> 'reason' <> 'allowed'
+     or not (v_result ->> 'high_risk')::boolean then
+    raise exception 'auto-updated revision 2 enablement should authorize with high-risk gate: %', v_result;
   end if;
 
   v_result := public.site_integration_authorize_execution(
@@ -743,7 +753,7 @@ begin
     v_revision2
   );
 
-  if (v_result ->> 'allowed')::boolean or v_result ->> 'reason' <> 'revision_mismatch' then
+  if not (v_result ->> 'allowed')::boolean or v_result ->> 'reason' <> 'allowed' then
     raise exception 'org1 tenant switch must not act as org2 kill switch: %', v_result;
   end if;
 end

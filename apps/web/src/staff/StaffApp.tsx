@@ -2678,9 +2678,11 @@ export function StaffApp({ pathname }: { pathname: string }) {
           ) : (
             <>
               <Alert variant="info" title="Integration governance">
-                Site specs require legal/ToS approval before tenant enablement. Draft specs never
-                execute. Tenant enablement and kill switches are restricted to Owners and Admins and
-                recorded in the immutable registry audit trail.
+                Site specs require legal/ToS approval before tenant enablement. Globally approved
+                integrations are automatically enabled for every organization, including new
+                organizations. Draft specs never execute. You can disable an integration for this
+                tenant to opt out (or re-enable it later); changes and kill switches are restricted
+                to Owners and Admins and recorded in the immutable registry audit trail.
               </Alert>
 
               {platformSwitches.length > 0 ? (

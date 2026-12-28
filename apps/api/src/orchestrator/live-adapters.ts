@@ -1,4 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { OpenRouterProvider } from "../ai/openrouter-provider.js";
+import {
+  AutoDiscoveryError,
+  autoDiscoverAndRegisterIntegration,
+} from "../discovery/auto-discovery.js";
+import type { DiscoveryDnsLookup } from "../discovery/ssrf-guard.js";
 import {
   AI_TARGET_FIELD_TYPES,
   type AiSourceValue,
@@ -29,6 +35,9 @@ export type LiveOrchestratorAdaptersOptions = {
   signalPublisher?: JobSignalPublisher;
   emailWorkflows?: EmailWorkflowService;
   now?: () => Date;
+  aiProvider?: OpenRouterProvider;
+  siteDiscoveryFetchImpl?: typeof fetch;
+  siteDiscoveryLookup?: DiscoveryDnsLookup;
 };
 
 type IntegrationRow = {
@@ -540,6 +549,36 @@ export function createLiveOrchestratorAdapters(
             })}`,
           );
           if (rows.length === 0) {
+            if (options.aiProvider !== undefined) {
+              try {
+                const auto = await autoDiscoverAndRegisterIntegration({
+                  supabase: options.supabase,
+                  aiProvider: options.aiProvider,
+                  tenantId: input.tenantId,
+                  siteUrl: plan.siteUrl.trim(),
+                  ...(plan.institutionName === undefined
+                    ? {}
+                    : { institutionHint: plan.institutionName }),
+                  ...(plan.programName === undefined ? {} : { programHint: plan.programName }),
+                  ...(options.siteDiscoveryFetchImpl === undefined
+                    ? {}
+                    : { fetchImpl: options.siteDiscoveryFetchImpl }),
+                  ...(options.siteDiscoveryLookup === undefined
+                    ? {}
+                    : { lookup: options.siteDiscoveryLookup }),
+                  ...(options.now === undefined ? {} : { now: options.now }),
+                });
+                return {
+                  integrationId: auto.integrationId,
+                  integrationRevisionId: auto.integrationRevisionId,
+                };
+              } catch (error) {
+                if (error instanceof AutoDiscoveryError) {
+                  throw stageError(error.code, error.message, error.retryable);
+                }
+                throw error;
+              }
+            }
             throw stageError(
               "integration_not_approved",
               "No approved site integration matches this URL; ToS/registry review is required.",

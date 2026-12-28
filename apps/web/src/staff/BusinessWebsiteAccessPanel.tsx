@@ -164,10 +164,11 @@ export function BusinessWebsiteAccessPanel({ role, organizationId, members }: Pr
   return (
     <div className="space-y-5">
       <Alert variant="info" title="Two-layer website approval">
-        Global Website Registry approval belongs only to the platform Super Admin. Your Business can
-        approve use of globally eligible websites for this Business only; another Business is never
-        authorized automatically. Business Owners may delegate Admin/Operator permissions, but can
-        never override platform restrictions.
+        Global Website Registry approval belongs only to the platform Super Admin. Globally approved
+        websites are automatically enabled for every Business (including new Businesses), so no
+        manual Business approval is required. You can still disable a website for this Business to
+        opt out, and re-enable it later. Business Owners may delegate Admin/Operator permissions,
+        but can never override platform restrictions.
       </Alert>
 
       {notice === null ? null : (
@@ -180,8 +181,9 @@ export function BusinessWebsiteAccessPanel({ role, organizationId, members }: Pr
         <div>
           <h2 className="text-lg font-semibold text-slate-900">Business website approvals</h2>
           <p className="text-sm text-slate-600">
-            Only websites already approved by the platform Super Admin can be approved here for this
-            Business. Revoking either layer blocks future automation.
+            Only websites already approved by the platform Super Admin appear here; they are
+            automatically active for this Business. Disable access here to opt out for this
+            Business, or re-enable it later. Revoking either layer blocks future automation.
           </p>
         </div>
         {eligibleEntries.length === 0 ? (
@@ -239,7 +241,7 @@ export function BusinessWebsiteAccessPanel({ role, organizationId, members }: Pr
                             )
                           }
                         >
-                          Revoke Business approval
+                          Disable for this Business
                         </Button>
                       ) : (
                         <Button
@@ -255,7 +257,7 @@ export function BusinessWebsiteAccessPanel({ role, organizationId, members }: Pr
                             )
                           }
                         >
-                          Approve for this Business
+                          Enable for this Business
                         </Button>
                       )}
                     </div>

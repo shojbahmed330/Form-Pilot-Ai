@@ -1,3 +1,4 @@
+import type { OpenRouterProvider } from "../ai/openrouter-provider.js";
 import { SupabaseDocumentRequestRepository } from "../document-requests/supabase-repository.js";
 import type { EmailWorkflowService } from "../notifications/email-workflows.js";
 import { loadJobSignalPublisher } from "../queue/job-signal.js";
@@ -11,6 +12,7 @@ export type OrchestratorRuntimeOptions = {
   retryBaseMs?: number;
   retryMaxMs?: number;
   emailWorkflows?: EmailWorkflowService;
+  aiProvider?: OpenRouterProvider;
 };
 
 /**
@@ -53,6 +55,7 @@ export function loadOrchestratorRuntime(
     signalPublisher,
     ...(options.emailWorkflows === undefined ? {} : { emailWorkflows: options.emailWorkflows }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.aiProvider === undefined ? {} : { aiProvider: options.aiProvider }),
   });
 
   return new AutomationOrchestratorService({

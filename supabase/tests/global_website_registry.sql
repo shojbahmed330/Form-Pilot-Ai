@@ -240,9 +240,17 @@ begin
   if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb1111-1111-4111-8111-111111111111', null) is not true then
     raise exception 'approved primary usage not allowed/logged';
   end if;
-  -- Another Business has no approval yet, so globally approved website stays denied for it.
-  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb2222-2222-4222-8222-222222222222', null) is not false then
-    raise exception 'business without approval was allowed';
+  -- Globally approved websites are automatically approved for every active Business.
+  if public.website_registry_record_usage('registry-test.gov.bd', 'site_discovery', 'bbbb2222-2222-4222-8222-222222222222', null) is not true then
+    raise exception 'globally approved website was not auto-approved for another business';
+  end if;
+  if not exists (
+    select 1 from public.business_website_approvals
+    where organization_id = 'bbbb2222-2222-4222-8222-222222222222'
+      and website_entry_id = (select id from registry_ids where name = 'entry')
+      and status = 'active'
+  ) then
+    raise exception 'auto business approval row missing for second business';
   end if;
 end
 $$;
