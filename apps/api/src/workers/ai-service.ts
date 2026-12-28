@@ -555,7 +555,14 @@ export class AiWorkerService {
   async loadDocument(
     claims: JobTokenClaims,
     documentVersionId: string,
-  ): Promise<{ bytes: Buffer; mimeType: "application/pdf" | "image/jpeg" | "image/png" }> {
+  ): Promise<{
+    bytes: Buffer;
+    mimeType:
+      | "application/pdf"
+      | "image/jpeg"
+      | "image/png"
+      | "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }> {
     this.assertAiClaims(claims);
     if (
       !isUuid(documentVersionId) ||
@@ -596,7 +603,9 @@ export class AiWorkerService {
       version.clean_storage_path.trim().length === 0 ||
       (version.mime_type !== "application/pdf" &&
         version.mime_type !== "image/jpeg" &&
-        version.mime_type !== "image/png")
+        version.mime_type !== "image/png" &&
+        version.mime_type !==
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     ) {
       throw new ApiError("forbidden", "Document is not available for AI processing.");
     }

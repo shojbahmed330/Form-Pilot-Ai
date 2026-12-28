@@ -21,6 +21,7 @@ export const VAULT_DOCUMENT_CATEGORIES = [
   "passport",
   "id_card",
   "proof_of_address",
+  "cv",
   "other",
 ] as const;
 export type VaultDocumentCategory = (typeof VAULT_DOCUMENT_CATEGORIES)[number];

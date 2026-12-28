@@ -94,7 +94,11 @@ export type WorkerHandoffInput = {
 
 export type WorkerDocumentContent = {
   bytes: Buffer;
-  mimeType: "application/pdf" | "image/jpeg" | "image/png";
+  mimeType:
+    | "application/pdf"
+    | "image/jpeg"
+    | "image/png"
+    | "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 };
 
 type SnapshotFieldRecord = {
@@ -1161,7 +1165,9 @@ export class WorkerApiService {
       version.clean_storage_path.trim().length === 0 ||
       (version.mime_type !== "application/pdf" &&
         version.mime_type !== "image/jpeg" &&
-        version.mime_type !== "image/png")
+        version.mime_type !== "image/png" &&
+        version.mime_type !==
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     ) {
       throw new ApiError("forbidden", "Document is not available for upload.");
     }

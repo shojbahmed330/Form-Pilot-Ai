@@ -23,6 +23,7 @@ import type { VaultDocumentCategory, VaultDocumentRecord } from "../types";
 import { formatPortalDate } from "../validation";
 
 const CATEGORY_LABELS: Record<VaultDocumentCategory, string> = {
+  cv: "CV / Résumé",
   passport: "Passport / identity",
   id_card: "ID card",
   proof_of_address: "Proof of address",
@@ -357,7 +358,7 @@ export function DocumentsPage() {
                         {replaceBusyId === document.id ? "Replacing…" : "Replace file"}
                         <input
                           type="file"
-                          accept="application/pdf,image/jpeg,image/png"
+                          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png"
                           aria-label={`Replace ${CATEGORY_LABELS[document.category]} file`}
                           disabled={replaceBusyId !== null}
                           onChange={(event) => {

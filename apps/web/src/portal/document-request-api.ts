@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { PortalDataError, validateVaultUploadFile } from "./api";
+import { PortalDataError, resolveVaultFileMime, validateVaultUploadFile } from "./api";
 import type {
   DocumentRequestItemStatus,
   DocumentRequestRecord,
@@ -104,6 +104,7 @@ function toCategory(value: unknown): VaultDocumentCategory | undefined {
   return value === "passport" ||
     value === "id_card" ||
     value === "proof_of_address" ||
+    value === "cv" ||
     value === "other"
     ? value
     : undefined;
@@ -314,7 +315,11 @@ export function validateRequestUploadFile(
 
   if (baseError !== null) return baseError;
 
-  if (item.acceptedMimeTypes !== undefined && !item.acceptedMimeTypes.includes(file.type)) {
+  const mime = resolveVaultFileMime(file);
+  if (
+    item.acceptedMimeTypes !== undefined &&
+    (mime === null || !item.acceptedMimeTypes.includes(mime))
+  ) {
     return `This document accepts: ${item.acceptedMimeTypes.join(", ")}.`;
   }
 

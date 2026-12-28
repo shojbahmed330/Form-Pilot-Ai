@@ -52,6 +52,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   passport: "Passport / identity",
   id_card: "ID card",
   proof_of_address: "Proof of address",
+  cv: "CV / Résumé",
   other: "Other document",
 };
 
@@ -359,7 +360,7 @@ export function DocumentRequestPage({ token }: DocumentRequestPageProps) {
                       <input
                         id={`document-request-file-${item.id}`}
                         type="file"
-                        accept="application/pdf,image/jpeg,image/png"
+                        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png"
                         disabled={busyItemId !== null}
                         className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-lg file:border-0 file:bg-navy-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         onChange={(event) => {

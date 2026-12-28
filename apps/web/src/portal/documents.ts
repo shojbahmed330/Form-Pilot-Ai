@@ -26,9 +26,10 @@ export const DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
   },
   {
     id: "employment",
-    title: "Employment Documents",
-    description: "Employment certificates, experience letters, and related supporting files.",
-    examples: ["Employment certificates", "Experience letters"],
+    title: "Employment & CV Documents",
+    description:
+      "Employment certificates, experience letters, and CV/résumé files (PDF or Word .docx).",
+    examples: ["CV / Résumé (.pdf, .docx)", "Experience letters", "Employment certificates"],
     icon: "briefcase",
   },
   {

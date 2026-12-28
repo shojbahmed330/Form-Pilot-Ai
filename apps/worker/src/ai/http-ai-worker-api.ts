@@ -58,7 +58,14 @@ export type HttpAiWorkerApiClient = {
   loadDocument(
     jobId: string,
     documentVersionId: string,
-  ): Promise<{ bytes: Buffer; mimeType: "application/pdf" | "image/jpeg" | "image/png" }>;
+  ): Promise<{
+    bytes: Buffer;
+    mimeType:
+      | "application/pdf"
+      | "image/jpeg"
+      | "image/png"
+      | "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }>;
   recordAudit(jobId: string, record: unknown): Promise<void>;
   recordResult(jobId: string, leaseId: string, result: unknown): Promise<void>;
 };
@@ -383,7 +390,10 @@ export function createHttpAiWorkerApiClient(
         .toLowerCase();
       if (
         bytes.length === 0 ||
-        (mimeType !== "application/pdf" && mimeType !== "image/jpeg" && mimeType !== "image/png")
+        (mimeType !== "application/pdf" &&
+          mimeType !== "image/jpeg" &&
+          mimeType !== "image/png" &&
+          mimeType !== "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
       ) {
         throw new HttpAiWorkerApiError(
           "worker_api_invalid_response",

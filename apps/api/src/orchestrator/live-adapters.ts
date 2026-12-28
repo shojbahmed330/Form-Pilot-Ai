@@ -7,6 +7,7 @@ import {
 } from "@formpilot/shared/ai";
 import { isUuid } from "@formpilot/shared/ids";
 import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
+import { WORD_DOCX_MIME } from "@formpilot/shared/office";
 import {
   buildGapReport,
   selectRequestableGaps,
@@ -94,7 +95,7 @@ type GateResult = {
 
 const REQUIREMENT_KEY_PATTERN = /^[a-z][a-z0-9_.-]{0,63}$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
-const DEFAULT_DOCUMENT_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+const DEFAULT_DOCUMENT_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", WORD_DOCX_MIME];
 const DEFAULT_DOCUMENT_REQUEST_DAYS = 7;
 const MAX_AI_DOCUMENTS = 10;
 
@@ -364,6 +365,7 @@ export function createLiveOrchestratorAdapters(
           category !== "passport" &&
           category !== "id_card" &&
           category !== "proof_of_address" &&
+          category !== "cv" &&
           category !== "other"
         ) {
           throw stageError(

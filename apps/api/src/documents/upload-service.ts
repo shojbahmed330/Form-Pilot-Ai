@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isUuid } from "@formpilot/shared/ids";
+import { isDocxDocument, WORD_DOCX_MIME } from "@formpilot/shared/office";
 import { requireCustomer } from "../auth/guards.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../http/errors.js";
@@ -38,10 +39,12 @@ export type UploadDocumentResult = {
   mimeType: string;
 };
 
-const CATEGORIES = ["passport", "id_card", "proof_of_address", "other"] as const;
+const CATEGORIES = ["passport", "id_card", "proof_of_address", "cv", "other"] as const;
 const SCOPES = ["vault", "application_temporary"] as const;
 const MAX_PDF_BYTES = 52_428_800;
+const MAX_DOCX_BYTES = 52_428_800;
 const MAX_IMAGE_BYTES = 31_457_280;
+type AllowedUploadMime = "application/pdf" | "image/jpeg" | "image/png" | typeof WORD_DOCX_MIME;
 const QUARANTINE_BUCKET = "customer-document-quarantine";
 
 function query(values: Record<string, string>): string {
@@ -52,7 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function detectMime(bytes: Uint8Array): "application/pdf" | "image/jpeg" | "image/png" | null {
+function detectMime(bytes: Uint8Array): AllowedUploadMime | null {
   if (
     bytes.length >= 5 &&
     bytes[0] === 0x25 &&
@@ -79,12 +82,25 @@ function detectMime(bytes: Uint8Array): "application/pdf" | "image/jpeg" | "imag
   ) {
     return "image/png";
   }
+  if (isDocxDocument(bytes)) {
+    return WORD_DOCX_MIME;
+  }
   return null;
+}
+
+function isAllowedUploadMime(value: string): value is AllowedUploadMime {
+  return (
+    value === "application/pdf" ||
+    value === "image/jpeg" ||
+    value === "image/png" ||
+    value === WORD_DOCX_MIME
+  );
 }
 
 function extensionForMime(mime: string): string {
   if (mime === "application/pdf") return "pdf";
   if (mime === "image/jpeg") return "jpg";
+  if (mime === WORD_DOCX_MIME) return "docx";
   return "png";
 }
 
@@ -139,12 +155,11 @@ export class DocumentUploadService {
       throw new ApiError("validation_error", "Document MIME type is required.");
     }
     const declaredMime = input.mimeType.trim().toLowerCase().split(";")[0] ?? "";
-    if (
-      declaredMime !== "application/pdf" &&
-      declaredMime !== "image/jpeg" &&
-      declaredMime !== "image/png"
-    ) {
-      throw new ApiError("validation_error", "Only PDF, JPEG, and PNG documents are accepted.");
+    if (!isAllowedUploadMime(declaredMime)) {
+      throw new ApiError(
+        "validation_error",
+        "Only PDF, Word (.docx), JPEG, and PNG documents are accepted.",
+      );
     }
     if (!(input.bytes instanceof Uint8Array) && !Buffer.isBuffer(input.bytes)) {
       throw new ApiError("validation_error", "Document bytes are required.");
@@ -153,12 +168,17 @@ export class DocumentUploadService {
     if (bytes.length === 0) {
       throw new ApiError("validation_error", "Document is empty.");
     }
-    const maxBytes = declaredMime === "application/pdf" ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+    const maxBytes =
+      declaredMime === "application/pdf"
+        ? MAX_PDF_BYTES
+        : declaredMime === WORD_DOCX_MIME
+          ? MAX_DOCX_BYTES
+          : MAX_IMAGE_BYTES;
     if (bytes.length > maxBytes) {
       throw new ApiError(
         "validation_error",
-        declaredMime === "application/pdf"
-          ? "PDF files must be 50 MB or smaller."
+        declaredMime === "application/pdf" || declaredMime === WORD_DOCX_MIME
+          ? "PDF and Word files must be 50 MB or smaller."
           : "Image files must be 30 MB or smaller.",
       );
     }

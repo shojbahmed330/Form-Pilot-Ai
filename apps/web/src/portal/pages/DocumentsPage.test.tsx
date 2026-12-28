@@ -223,7 +223,9 @@ describe("DocumentsPage", () => {
     fireEvent.change(screen.getByLabelText("Document file"), { target: { files: [file] } });
     fireEvent.click(screen.getByRole("button", { name: /upload document/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/choose a pdf, jpeg, or png/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /choose a pdf, word \(\.docx\), jpeg, or png/i,
+    );
     expect(apiMocks.uploadVaultDocument).not.toHaveBeenCalled();
   });
 
@@ -277,7 +279,7 @@ describe("DocumentsPage", () => {
     for (const title of [
       "Identity & Personal Documents",
       "Education Documents",
-      "Employment Documents",
+      "Employment & CV Documents",
       "Address & Residence Documents",
       "Other Supporting Documents",
     ]) {

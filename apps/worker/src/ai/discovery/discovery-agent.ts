@@ -416,6 +416,21 @@ export function createLocalDiscoveryInterpreter(): DiscoveryPageInterpreter {
       });
     }
 
+    if (/\b(cv|resume|curriculum vitae)\b/i.test(text)) {
+      requirementSuggestions.push({
+        kind: "document",
+        key: "cv",
+        label: "CV / Resume",
+        mandatory:
+          /(cv|resume|curriculum vitae)[^.]*required|required[^.]*(cv|resume|curriculum vitae)/i.test(
+            text,
+          ),
+        documentCategory: "cv",
+        sourceLocator: "text:cv",
+        confidence: 0.8,
+      });
+    }
+
     if (/\b(national id|id card)\b/i.test(text)) {
       requirementSuggestions.push({
         kind: "document",

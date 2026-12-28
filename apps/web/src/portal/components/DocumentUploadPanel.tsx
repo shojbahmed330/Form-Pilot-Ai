@@ -6,6 +6,7 @@ import { SelectField } from "./SelectField";
 import type { VaultDocumentCategory } from "../types";
 
 const CATEGORY_OPTIONS = [
+  { value: "cv", label: "CV / Résumé" },
   { value: "passport", label: "Passport / identity document" },
   { value: "id_card", label: "ID card" },
   { value: "proof_of_address", label: "Proof of address" },
@@ -29,7 +30,7 @@ export function DocumentUploadPanel({
 }: DocumentUploadPanelProps) {
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
-  const [category, setCategory] = useState<VaultDocumentCategory>("passport");
+  const [category, setCategory] = useState<VaultDocumentCategory>("cv");
 
   return (
     <PortalCard
@@ -67,14 +68,14 @@ export function DocumentUploadPanel({
             <input
               id={inputId}
               type="file"
-              accept="application/pdf,image/jpeg,image/png"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png"
               disabled={busy}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
               className="mt-2 block min-h-11 w-full cursor-pointer rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
             <p className="mt-1.5 text-xs text-slate-600">
-              PDF up to 50 MB, or JPEG/PNG up to 30 MB. Files remain unverified until scanned and
-              reviewed.
+              PDF or Word (.docx) up to 50 MB, or JPEG/PNG up to 30 MB. Files remain unverified
+              until scanned and reviewed.
             </p>
           </div>
           <SelectField

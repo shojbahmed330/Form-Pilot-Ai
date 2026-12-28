@@ -72,7 +72,12 @@ export function buildApp(deps: AppDependencies = {}) {
   }
 
   app.addContentTypeParser(
-    ["application/pdf", "image/jpeg", "image/png"],
+    [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
     { parseAs: "buffer" },
     (request, body, done) => {
       void request;

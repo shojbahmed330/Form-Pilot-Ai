@@ -14,6 +14,7 @@ import {
   type ConsentPurpose,
 } from "@formpilot/shared/ai";
 import { isUuid } from "@formpilot/shared/ids";
+import { extractDocxText, WORD_DOCX_MIME } from "@formpilot/shared/office";
 import { loadDocumentStorageRuntime } from "../documents/storage-runtime.js";
 import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supabase-rest.js";
 import {
@@ -837,6 +838,26 @@ export class DocumentExtractionService {
       };
     }
 
+    if (document.mime_type === WORD_DOCX_MIME) {
+      let text = "";
+      try {
+        text = extractDocxText(buffer);
+      } catch {
+        text = "";
+      }
+      const normalizedText = text.trim();
+      if (normalizedText.length === 0) {
+        throw new DocumentExtractionError(
+          "document_unavailable",
+          "Word document has no readable text.",
+        );
+      }
+      return {
+        mode: "text",
+        text: normalizedText.slice(0, this.maxTextChars),
+      };
+    }
+
     if (document.mime_type === "image/jpeg" || document.mime_type === "image/png") {
       if (buffer.length > this.maxImageBytes) {
         throw new DocumentExtractionError(
@@ -860,7 +881,7 @@ export class DocumentExtractionService {
 
     throw new DocumentExtractionError(
       "unsupported_document_type",
-      "Only PDF, JPEG, and PNG documents are supported for AI extraction.",
+      "Only PDF, Word (.docx), JPEG, and PNG documents are supported for AI extraction.",
     );
   }
 

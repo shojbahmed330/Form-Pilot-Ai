@@ -1,0 +1,40 @@
+# CV & Word (.docx) Vault Support
+
+**Status:** Implemented and applied to hosted `rpxyaemdmcxwszulzhuw` on 2026-12-28 (`20261215670000_document_cv_docx_support.sql`).
+
+## What changed
+
+- New vault category **`cv`** ("CV / Résumé") for customer uploads, document requests and integration document requirements.
+- Microsoft Word **`.docx`** support (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) in addition to PDF/JPEG/PNG:
+  - Vault upload UI (`/portal/documents`, document-request upload) shows **CV / Résumé** first in the category list and accepts `.docx`; client resolves the MIME type from the file extension when the browser leaves `File.type` empty.
+  - API upload (`POST /v1/documents/upload`) accepts `.docx` up to 50 MB. It verifies the payload is a real Office Open XML archive containing a bounded `word/document.xml` part (arbitrary ZIP files are rejected), uploads to quarantine, and registers via the existing service RPC. Legacy binary `.doc` (`application/msword`) remains unsupported; save as `.docx` or PDF.
+  - DB constraints/buckets/functions allow `cv` + `.docx`. `document_scan_claim_job` gives clean objects a `.docx` path.
+  - AI worker (`ai_extract`) reads `.docx` from the clean vault and extracts text (paragraphs/tabs/line breaks/XML entities) from `word/document.xml` only — no macros, no HTML, no external fetch. It sends that text to the existing ZDR OpenRouter mapping step under the customer's `ai_extraction` / `ai_form_filling` consents; no vision OCR is needed for text `.docx`.
+  - Staff/worker document download checks accept `.docx` so a CV can also be uploaded by the browser worker for forms that declare a file field.
+  - Discovery agent now suggests a document requirement with category `cv` when page text mentions CV/résumé/curriculum vitae.
+- Shared helper `packages/shared/src/office.ts` (`isDocxDocument`, `extractDocxText`, `WORD_DOCX_MIME`) using `fflate`; unit tests cover extraction and rejection of arbitrary ZIPs.
+
+## API / UI flow for CVs
+
+1. Customer opens `/portal/documents` → **Upload a document** → category **CV / Résumé** → selects `.pdf` or `.docx` (also JPEG/PNG).
+2. API stores the file in quarantine; Vault worker (ClamAV) promotes it to the clean vault.
+3. When an application's requirement set includes a `cv` document requirement, the AI worker receives only that clean document version, extracts its text, and maps fields into the application snapshot.
+4. Generic field-only forms (for example the HTTPBin trial) do not request a CV, so the CV is not sent to AI for that form; profile fields supply those values.
+
+## Migration `20261215670000_document_cv_docx_support.sql`
+
+- Updates category/mime check constraints on `customer_documents`, `customer_document_versions`, `requirement_items`, `document_request_items`.
+- Updates storage bucket `allowed_mime_types` for `customer-document-quarantine` and `customer-document-vault`.
+- Replaces `customer_register_document_version`, `staff_register_document_version` and `document_scan_claim_job` with `cv` + `.docx` support (50 MB for PDF/Word, 30 MB for images).
+
+## Verification
+
+- Local disposable PostgreSQL 17: all 64 migrations applied cleanly; new rollback suite `supabase/tests/document_cv_docx.sql` passes (CV `.docx` via `service_customer_register_document_version`, scan job enqueued, `.doc`/unknown category rejected). Existing document vault/upload/scan/requirements SQL suites also pass (remaining local failures are Supabase-stub differences in unrelated approval/RLS tests).
+- Shared tests 118/118; API tests 287/287; worker tests 408 passed / 7 skipped (includes new `.docx` extraction + CV classification tests); targeted portal tests 37/37.
+- Hosted dry-run + approved apply: `supabase db push --linked --yes` applied `20261215670000`; migration list shows remote = local through `20261215670000`; both storage buckets report the `.docx` MIME type (50 MB limit).
+
+## Related customer setup (hosted data, 2026-12-28)
+
+- Linked existing customer `rajshahi.jibon@gmail.com` (`e8429e1e-1b2f-4ff3-b493-2de229be02fd`) to org FormPilot (`3852fa9d-ba6a-4a2c-b4ac-d1edc379fbe2`) via new shop **FormPilot Main Branch** (`122eed8a-4ced-4a85-a0f5-49f4999e2019`), active `shop_customer_links` (`FP-0001`) and active no-expiry `shop_access_grants` with `profile.read`, `profile.write`, `documents.read`, `documents.write`, `applications.manage`. Verified `automation_staff_can_manage_customer` returns `true` for the owner.
+- HTTPBin integration revision **v3** (`1e109407-f8f9-45a6-b8b0-01f75c208002`, approved/enabled/gate allowed) now uses portal profile semantic keys `full_name` / `phone` / `email` mapped to `input[name="custname"]` / `input[name="custtel"]` / `input[name="custemail"]`. This makes gap analysis match the customer's saved portal profile fields while browser selectors stay unchanged.
+- Consent honesty: no consent rows were inserted on the customer's behalf. After linking, the customer's `/portal/access` page shows the active shop grant and the AI/extraction/external-submission consent cards; the customer must click **Grant consent** themselves. Current org consents for this customer remain only the pre-existing personal-vault `document_storage` consent until then.

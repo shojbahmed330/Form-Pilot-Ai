@@ -208,16 +208,38 @@ export async function loadCustomerDocuments(): Promise<CustomerDocumentsResult> 
   };
 }
 
+export const WORD_DOCX_MIME =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+export function resolveVaultFileMime(file: File): string | null {
+  const declared = (file.type || "").trim().toLowerCase().split(";")[0] ?? "";
+  if (
+    declared === "application/pdf" ||
+    declared === "image/jpeg" ||
+    declared === "image/png" ||
+    declared === WORD_DOCX_MIME
+  ) {
+    return declared;
+  }
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".pdf")) return "application/pdf";
+  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".docx")) return WORD_DOCX_MIME;
+  return null;
+}
+
 export function validateVaultUploadFile(file: File): string | null {
+  const mime = resolveVaultFileMime(file);
   const maxBytes =
-    file.type === "application/pdf"
+    mime === "application/pdf" || mime === WORD_DOCX_MIME
       ? 50 * 1024 * 1024
-      : file.type === "image/jpeg" || file.type === "image/png"
+      : mime === "image/jpeg" || mime === "image/png"
         ? 30 * 1024 * 1024
         : null;
 
   if (maxBytes === null) {
-    return "Choose a PDF, JPEG, or PNG file.";
+    return "Choose a PDF, Word (.docx), JPEG, or PNG file.";
   }
 
   if (file.size <= 0) {
@@ -225,8 +247,8 @@ export function validateVaultUploadFile(file: File): string | null {
   }
 
   if (file.size > maxBytes) {
-    return file.type === "application/pdf"
-      ? "PDF files must be 50 MB or smaller."
+    return mime === "application/pdf" || mime === WORD_DOCX_MIME
+      ? "PDF and Word files must be 50 MB or smaller."
       : "Images must be 30 MB or smaller.";
   }
 
@@ -341,7 +363,7 @@ export async function uploadVaultDocument(
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${sessionData.session.access_token}`,
-    "Content-Type": file.type,
+    "Content-Type": resolveVaultFileMime(file) ?? file.type,
     "x-document-category": category,
     "x-document-scope": "vault",
     "x-document-reusable": "true",

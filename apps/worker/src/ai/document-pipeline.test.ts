@@ -1,3 +1,4 @@
+import { WORD_DOCX_MIME } from "@formpilot/shared/office";
 import { describe, expect, it } from "vitest";
 import { issueAuthenticatedJobContext } from "../runtime/authenticated-context.js";
 import {
@@ -243,7 +244,44 @@ describe("background document pipeline processor", () => {
     expect(harness.results).toHaveLength(0);
   });
 
-  it("classifies common document categories deterministically", () => {
+  it("extracts text from a Word .docx CV without vision OCR", async () => {
+    const docxBytes = Buffer.from(
+      "UEsDBBQAAAAIAHKHnF1M6+PeMAAAAC4AAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLOxr8jNUShLLSrOzM+zVTLUM1BSSM1Lzk/JzEu3VQoNcdO1ULK3swmpLEgt1rcDAFBLAwQUAAAACAByh5xdE2do6KUAAAAqAQAAEQAAAHdvcmQvZG9jdW1lbnQueG1shY/LCsIwEEV/JWQr1nZlKX0ooksRfOzTJDQpTUbSxsffm1ERF4XO4swwzGG4efUwHblJ12uwBU2imBJpOQhtm4KeT7t5Sqsyv2cCuDfSDjjXIJ7YrwiHGMqNd05z33lDLnpgMl/gFhkOAt+3/8KeGZmRo4JW12StjBSTytYw3WXEsbZXTOkomGBXDW4jDmbSPyiw4ecsTeNkGX9rxAr8RAzDL/cLUEsBAhQAFAAAAAgAcoecXUzr494wAAAALgAAABMAAAAAAAAAAAAAAAAAAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAAUAAAACAByh5xdE2do6KUAAAAqAQAAEQAAAAAAAAAAAAAAAABhAAAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAIAAgCAAAAANQEAAAAA",
+      "base64",
+    );
+    const { provider, calls } = createProvider(async (invocation) =>
+      invocation.operation === "extract_documents"
+        ? providerResult(validExtraction, 120)
+        : providerResult(validMapping, 80),
+    );
+    const processor = createDocumentPipelineProcessor({
+      provider,
+      loadInputs: async () => inputs,
+      checkConsent: async () => ({ allowed: true, reason: "active", consentId, policyVersionId }),
+      loadDocument: async () => ({ bytes: docxBytes, mimeType: WORD_DOCX_MIME }),
+      recordAudit: async () => undefined,
+      recordResult: async () => undefined,
+    });
+
+    const result = await processor.process(context(), { workerId: "ai-worker-1" });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ operation: "extract_documents" });
+    expect(calls[0]!.images).toBeUndefined();
+    expect(calls[0]!.prompt).toContain("Curriculum Vitae");
+    expect(calls[0]!.prompt).toContain("Name: Shojib Ahmed");
+    expect(calls[0]!.prompt).toContain("Email: rajshahi.jibon@gmail.com");
+    expect(result.readyCount).toBe(2);
+  });
+
+  it("classifies CV text and common document categories deterministically", () => {
+    expect(
+      classifyWorkerDocument({
+        documentVersionId,
+        mimeType: WORD_DOCX_MIME,
+        text: "Curriculum Vitae\nName: Shojib Ahmed",
+      }),
+    ).toMatchObject({ label: "cv" });
     expect(
       classifyWorkerDocument({
         documentVersionId,

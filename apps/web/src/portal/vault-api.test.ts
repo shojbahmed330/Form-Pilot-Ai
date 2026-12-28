@@ -45,6 +45,32 @@ describe("vault upload client (API-mediated)", () => {
     expect(validateVaultUploadFile(new File([], "empty.pdf", { type: "application/pdf" }))).toMatch(
       /non-empty/i,
     );
+    expect(validateVaultUploadFile(testFile("cv.docx", ""))).toBeNull();
+  });
+
+  it("uploads a Word .docx CV with the resolved MIME type", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          documentId: "doc-cv",
+          documentVersionId: "version-cv",
+          version: 1,
+          scanStatus: "pending",
+        },
+        201,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const file = testFile("cv.docx", "");
+
+    await uploadVaultDocument(file, "cv");
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers["Content-Type"]).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(headers["x-document-category"]).toBe("cv");
   });
 
   it("uploads through the Backend API with the authenticated session and no direct Storage call", async () => {

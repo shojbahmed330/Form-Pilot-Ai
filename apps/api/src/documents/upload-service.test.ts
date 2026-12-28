@@ -16,6 +16,13 @@ const vaultTenantId = "88888888-8888-4888-8888-888888888888";
 
 const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
 const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const docxBytes = new Uint8Array(
+  Buffer.from(
+    "UEsDBBQAAAAIAHKHnF1M6+PeMAAAAC4AAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLOxr8jNUShLLSrOzM+zVTLUM1BSSM1Lzk/JzEu3VQoNcdO1ULK3swmpLEgt1rcDAFBLAwQUAAAACAByh5xdE2do6KUAAAAqAQAAEQAAAHdvcmQvZG9jdW1lbnQueG1shY/LCsIwEEV/JWQr1nZlKX0ooksRfOzTJDQpTUbSxsffm1ERF4XO4swwzGG4efUwHblJ12uwBU2imBJpOQhtm4KeT7t5Sqsyv2cCuDfSDjjXIJ7YrwiHGMqNd05z33lDLnpgMl/gFhkOAt+3/8KeGZmRo4JW12StjBSTytYw3WXEsbZXTOkomGBXDW4jDmbSPyiw4ecsTeNkGX9rxAr8RAzDL/cLUEsBAhQAFAAAAAgAcoecXUzr494wAAAALgAAABMAAAAAAAAAAAAAAAAAAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAAUAAAACAByh5xdE2do6KUAAAAqAQAAEQAAAAAAAAAAAAAAAABhAAAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAIAAgCAAAAANQEAAAAA",
+    "base64",
+  ),
+);
 
 const customer: Principal = {
   type: "customer",
@@ -226,6 +233,45 @@ describe("DocumentUploadService", () => {
 
     expect(storage.upload).not.toHaveBeenCalled();
     expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("accepts a CV Word .docx upload and rejects mismatched bytes", async () => {
+    const { service, uploads, calls } = createService();
+
+    const result = await service.upload({
+      principal: customer,
+      category: "cv",
+      mimeType: docxMime,
+      bytes: docxBytes,
+    });
+
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]).toMatchObject({
+      bucket: "customer-document-quarantine",
+      contentType: docxMime,
+      size: docxBytes.length,
+    });
+    expect(uploads[0]!.path.endsWith(".docx")).toBe(true);
+    const registerCall = calls.find((call) =>
+      call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
+    );
+    expect(JSON.parse(String(registerCall!.init.body))).toMatchObject({
+      p_category: "cv",
+      p_mime_type: docxMime,
+      p_size_bytes: docxBytes.length,
+    });
+    expect(result).toMatchObject({ mimeType: docxMime, sizeBytes: docxBytes.length });
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "cv",
+          mimeType: docxMime,
+          bytes: pdfBytes,
+        }),
+      "validation_error",
+    );
   });
 
   it("uploads validated bytes to private quarantine and registers via the service RPC", async () => {

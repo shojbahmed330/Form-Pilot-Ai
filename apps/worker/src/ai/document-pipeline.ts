@@ -12,6 +12,7 @@ import {
   type AiSourceValue,
   type AiTargetField,
 } from "@formpilot/shared/ai";
+import { extractDocxText, WORD_DOCX_MIME } from "@formpilot/shared/office";
 import type { AuthenticatedJobContext } from "../runtime/authenticated-context.js";
 import { AiWorkerError, toAiWorkerError } from "./errors.js";
 import type { OpenRouterVisionImage, OpenRouterVisionProvider } from "./openrouter-vision.js";
@@ -21,9 +22,15 @@ import type {
   AiWorkerProcessor,
 } from "./processor.js";
 
+export type WorkerDocumentMimeType =
+  | "application/pdf"
+  | "image/jpeg"
+  | "image/png"
+  | typeof WORD_DOCX_MIME;
+
 export type WorkerDocumentBytes = {
   bytes: Buffer;
-  mimeType: "application/pdf" | "image/jpeg" | "image/png";
+  mimeType: WorkerDocumentMimeType;
 };
 
 export type WorkerAiTargetField = AiTargetField;
@@ -93,7 +100,12 @@ const EXTRACTION_OUTPUT_SCHEMA =
 const MAPPING_OUTPUT_SCHEMA =
   '{"mappings":[{"fieldKey":"string","sourceKey":"string or null","confidence":0.0}]}';
 const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_.-]{0,63}$/;
-const DOCUMENT_MIMES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+const DOCUMENT_MIMES = new Set<string>([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  WORD_DOCX_MIME,
+]);
 
 function sha256Hex(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
@@ -178,7 +190,7 @@ function buildTextExtractionPrompt(
   const framed = frameUntrustedContent([
     {
       sourceId: documentVersionId,
-      sourceLocator: "pdf text",
+      sourceLocator: "document text",
       contentType: "document_text",
       text,
     },
@@ -251,13 +263,16 @@ function buildMappingPrompt(
 
 export function classifyWorkerDocument(input: {
   documentVersionId: string;
-  mimeType: "application/pdf" | "image/jpeg" | "image/png";
+  mimeType: WorkerDocumentMimeType;
   text?: string | undefined;
   extractedKeys?: string[] | undefined;
 }): WorkerDocumentClassification {
   const haystack = `${input.text ?? ""} ${(input.extractedKeys ?? []).join(" ")}`.toLowerCase();
   if (/passport|travel\s*document|passport_number/.test(haystack)) {
     return { documentVersionId: input.documentVersionId, label: "passport", confidence: 0.92 };
+  }
+  if (/curriculum\s+vitae|\bresume\b|\bcv\b/.test(haystack)) {
+    return { documentVersionId: input.documentVersionId, label: "cv", confidence: 0.86 };
   }
   if (/\bnid\b|national\s*id|national_id|citizenship/.test(haystack)) {
     return { documentVersionId: input.documentVersionId, label: "national_id", confidence: 0.88 };
@@ -464,12 +479,12 @@ export function createDocumentPipelineProcessor(
     context: AuthenticatedJobContext,
     documentVersionId: string,
   ): Promise<
-    | { mode: "text"; text: string; mimeType: "application/pdf" | "image/jpeg" | "image/png" }
+    | { mode: "text"; text: string; mimeType: WorkerDocumentMimeType }
     | {
         mode: "vision";
         images: OpenRouterVisionImage[];
         pageCount: number;
-        mimeType: "application/pdf" | "image/jpeg" | "image/png";
+        mimeType: WorkerDocumentMimeType;
       }
   > {
     let loaded: WorkerDocumentBytes;
@@ -491,6 +506,21 @@ export function createDocumentPipelineProcessor(
       throw new AiWorkerError("document_unavailable", "Document exceeds AI processing limits.", {
         retryable: false,
       });
+    }
+    if (mimeType === WORD_DOCX_MIME) {
+      let text = "";
+      try {
+        text = extractDocxText(buffer);
+      } catch {
+        text = "";
+      }
+      const normalizedText = text.trim();
+      if (normalizedText.length === 0) {
+        throw new AiWorkerError("document_unavailable", "Word document has no readable text.", {
+          retryable: false,
+        });
+      }
+      return { mode: "text", text: normalizedText.slice(0, maxTextChars), mimeType };
     }
     if (mimeType === "application/pdf") {
       let text = "";
