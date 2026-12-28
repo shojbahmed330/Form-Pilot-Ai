@@ -235,6 +235,38 @@ describe("DocumentUploadService", () => {
     expect(mock).not.toHaveBeenCalled();
   });
 
+  it("accepts arbitrary custom document categories such as trade_license", async () => {
+    const { service, uploads, calls } = createService();
+
+    const result = await service.upload({
+      principal: customer,
+      category: "trade_license",
+      mimeType: "application/pdf",
+      bytes: pdfBytes,
+    });
+
+    expect(uploads).toHaveLength(1);
+    const registerCall = calls.find((call) =>
+      call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
+    );
+    expect(JSON.parse(String(registerCall!.init.body))).toMatchObject({
+      p_category: "trade_license",
+      p_mime_type: "application/pdf",
+    });
+    expect(result).toMatchObject({ mimeType: "application/pdf" });
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "Trade License",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "validation_error",
+    );
+  });
+
   it("accepts a CV Word .docx upload and rejects mismatched bytes", async () => {
     const { service, uploads, calls } = createService();
 

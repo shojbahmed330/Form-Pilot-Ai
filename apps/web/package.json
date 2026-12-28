@@ -15,7 +15,8 @@
     "@formpilot/shared": "workspace:*",
     "@supabase/supabase-js": "2.120.0",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.0",

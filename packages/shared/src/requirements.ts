@@ -26,7 +26,7 @@ import {
 import type { CustomerProfileField } from "./customer-profile.js";
 import {
   DOCUMENT_SCAN_STATUSES,
-  VAULT_DOCUMENT_CATEGORIES,
+  requireVaultDocumentCategory,
   type DocumentScanStatus,
   type VaultDocument,
   type VaultDocumentCategory,
@@ -128,9 +128,8 @@ export function validateRequirementItem(input: unknown): RequirementItem {
   };
 
   if (kind === "document") {
-    item.documentCategory = requireEnum(
+    item.documentCategory = requireVaultDocumentCategory(
       record.documentCategory,
-      VAULT_DOCUMENT_CATEGORIES,
       "Requirement document category",
     );
   } else if (record.documentCategory !== undefined) {

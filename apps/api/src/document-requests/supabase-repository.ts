@@ -15,10 +15,12 @@ import {
 } from "@formpilot/shared/domain-ids";
 import {
   DOCUMENT_SCAN_STATUSES,
-  VAULT_DOCUMENT_CATEGORIES,
   VAULT_DOCUMENT_SCOPES,
   VAULT_DOCUMENT_STATUSES,
+  isVaultDocumentCategory,
+  requireVaultDocumentCategory,
   type DocumentScanStatus,
+  type VaultDocumentCategory,
 } from "@formpilot/shared/document-vault";
 import {
   DOCUMENT_REQUEST_ITEM_STATUSES,
@@ -321,7 +323,7 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
     const candidates: VaultDocumentCandidate[] = [];
 
     for (const row of withVersion) {
-      const category = tryParseEnum(row.category, VAULT_DOCUMENT_CATEGORIES);
+      const category = isVaultDocumentCategory(row.category) ? row.category : undefined;
       const scope = tryParseEnum(row.scope, VAULT_DOCUMENT_SCOPES);
       const status = tryParseEnum(row.status, VAULT_DOCUMENT_STATUSES);
 
@@ -700,9 +702,8 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
         label: requirement.label,
         status: parseEnum(item.status, DOCUMENT_REQUEST_ITEM_STATUSES, "request item status"),
       };
-      const category = parseOptionalEnum(
+      const category = parseOptionalDocumentCategory(
         requirement.document_category,
-        VAULT_DOCUMENT_CATEGORIES,
         "requirement document category",
       );
 
@@ -802,9 +803,8 @@ export class SupabaseDocumentRequestRepository implements DocumentRequestReposit
         label: requireString(item.label, "requirement label"),
         status: parseEnum(item.status, DOCUMENT_REQUEST_ITEM_STATUSES, "request item status"),
       };
-      const category = parseOptionalEnum(
+      const category = parseOptionalDocumentCategory(
         item.document_category,
-        VAULT_DOCUMENT_CATEGORIES,
         "requirement document category",
       );
 
@@ -1020,16 +1020,12 @@ function parseEnum<T extends readonly string[]>(
   return value as T[number];
 }
 
-function parseOptionalEnum<T extends readonly string[]>(
+function parseOptionalDocumentCategory(
   value: unknown,
-  allowed: T,
   label: string,
-): T[number] | undefined {
-  if (value === null || value === undefined) {
-    return undefined;
-  }
-
-  return parseEnum(value, allowed, label);
+): VaultDocumentCategory | undefined {
+  if (value === null || value === undefined) return undefined;
+  return requireVaultDocumentCategory(value, label);
 }
 
 function tryParseEnum<T extends readonly string[]>(

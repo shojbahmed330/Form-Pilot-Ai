@@ -1069,6 +1069,10 @@ describe("StaffApp", () => {
     ).toHaveValue(uploadUrl);
     expect(await screen.findByText(/Expires .*2026/)).toBeInTheDocument();
     expect(
+      screen.getByRole("img", { name: "QR code for document upload link auto-doc" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Scan the QR code or share the link/i)).toBeInTheDocument();
+    expect(
       screen.getByText("Document upload link created. Share it with the customer."),
     ).toBeInTheDocument();
   });

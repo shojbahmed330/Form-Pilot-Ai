@@ -1,5 +1,24 @@
 import type { PortalIconName } from "./components/PortalIcon";
 
+const KNOWN_CATEGORY_LABELS: Record<string, string> = {
+  passport: "Passport / identity",
+  id_card: "ID card",
+  proof_of_address: "Proof of address",
+  cv: "CV / Résumé",
+  other: "Other document",
+};
+
+export function vaultDocumentCategoryLabel(category: string): string {
+  const known = KNOWN_CATEGORY_LABELS[category];
+  if (known !== undefined) return known;
+  const humanized = category
+    .split("_")
+    .filter((part) => part.length > 0)
+    .map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+  return humanized.length > 0 ? humanized : category;
+}
+
 export type DocumentCategory = {
   id: string;
   title: string;

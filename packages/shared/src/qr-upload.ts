@@ -19,7 +19,7 @@ import {
   requireRecord,
   requireString,
 } from "./domain-validation.js";
-import { VAULT_DOCUMENT_CATEGORIES, type VaultDocumentCategory } from "./document-vault.js";
+import { requireVaultDocumentCategory, type VaultDocumentCategory } from "./document-vault.js";
 
 export const QR_UPLOAD_SESSION_STATUSES = ["pending", "consumed", "expired", "cancelled"] as const;
 export type QrUploadSessionStatus = (typeof QR_UPLOAD_SESSION_STATUSES)[number];
@@ -67,9 +67,8 @@ export function validateQrUploadSession(input: unknown): QrUploadSession {
     tenantId: asTenantId(requireString(record.tenantId, "Tenant ID")),
     applicationId: asApplicationId(requireString(record.applicationId, "Application ID")),
     requirementId: asRequirementId(requireString(record.requirementId, "Requirement ID")),
-    documentCategory: requireEnum(
+    documentCategory: requireVaultDocumentCategory(
       record.documentCategory,
-      VAULT_DOCUMENT_CATEGORIES,
       "QR upload document category",
     ),
     status,

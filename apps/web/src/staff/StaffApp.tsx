@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { diffIntegrationSpecs } from "@formpilot/shared/integrations";
+import { encode as encodeQr } from "uqr";
 import {
   AUTOMATION_ACTIVE_STATUSES,
   parseOperatorInstruction,
@@ -392,6 +393,38 @@ function automationStatusLabel(status: string): string {
 function staffError(error: unknown): string {
   if (error instanceof StaffDataError) return error.message;
   return "We couldn't load the staff workspace. Please try again.";
+}
+
+function DocumentUploadQr({ value, label }: { value: string; label: string }) {
+  let qr: ReturnType<typeof encodeQr>;
+  try {
+    qr = encodeQr(value, { ecc: "M", border: 2 });
+  } catch {
+    return (
+      <p role="note" className="text-xs text-rose-700">
+        QR code could not be generated. Copy the link below.
+      </p>
+    );
+  }
+  const segments: string[] = [];
+  for (let y = 0; y < qr.data.length; y += 1) {
+    const row = qr.data[y]!;
+    for (let x = 0; x < row.length; x += 1) {
+      if (row[x]) segments.push(`M${x} ${y}h1v1h-1z`);
+    }
+  }
+  return (
+    <svg
+      role="img"
+      aria-label={label}
+      viewBox={`0 0 ${qr.size} ${qr.size}`}
+      className="h-36 w-36 shrink-0 rounded-lg border border-slate-200 bg-white p-1"
+      shapeRendering="crispEdges"
+    >
+      <rect width={qr.size} height={qr.size} fill="#ffffff" />
+      <path d={segments.join("")} fill="#0f172a" />
+    </svg>
+  );
 }
 
 export function StaffApp({ pathname }: { pathname: string }) {
@@ -2236,20 +2269,30 @@ export function StaffApp({ pathname }: { pathname: string }) {
                               portal to upload the requested documents.
                             </p>
                             {documentUploadLinks[job.documentRequestId] === undefined ? null : (
-                              <div className="mt-2 space-y-1">
-                                <input
-                                  readOnly
-                                  aria-label={`Document upload link for ${job.id}`}
+                              <div className="mt-3 flex flex-wrap items-start gap-3">
+                                <DocumentUploadQr
                                   value={documentUploadLinks[job.documentRequestId]!.url}
-                                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-800"
-                                  onFocus={(event) => event.currentTarget.select()}
+                                  label={`QR code for document upload link ${job.id}`}
                                 />
-                                <p>
-                                  Expires{" "}
-                                  {new Date(
-                                    documentUploadLinks[job.documentRequestId]!.expiresAt,
-                                  ).toLocaleString()}
-                                </p>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <input
+                                    readOnly
+                                    aria-label={`Document upload link for ${job.id}`}
+                                    value={documentUploadLinks[job.documentRequestId]!.url}
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-800"
+                                    onFocus={(event) => event.currentTarget.select()}
+                                  />
+                                  <p>
+                                    Expires{" "}
+                                    {new Date(
+                                      documentUploadLinks[job.documentRequestId]!.expiresAt,
+                                    ).toLocaleString()}
+                                  </p>
+                                  <p>
+                                    Scan the QR code or share the link. The customer must sign in to
+                                    the portal to upload the requested document(s).
+                                  </p>
+                                </div>
                               </div>
                             )}
                           </div>

@@ -5,6 +5,7 @@ import {
   type AiTargetField,
   type AiTargetFieldType,
 } from "@formpilot/shared/ai";
+import { isVaultDocumentCategory } from "@formpilot/shared/document-vault";
 import { isUuid } from "@formpilot/shared/ids";
 import { validateIntegrationSpec, type IntegrationSpec } from "@formpilot/shared/integrations";
 import { WORD_DOCX_MIME } from "@formpilot/shared/office";
@@ -361,13 +362,7 @@ export function createLiveOrchestratorAdapters(
         const category = parts[1]?.trim().toLowerCase() ?? "other";
         const key = slugKey(parts[2] ?? "", "document");
         const label = parts[3]?.trim() || ref;
-        if (
-          category !== "passport" &&
-          category !== "id_card" &&
-          category !== "proof_of_address" &&
-          category !== "cv" &&
-          category !== "other"
-        ) {
+        if (!isVaultDocumentCategory(category)) {
           throw stageError(
             "integration_spec_invalid",
             "Document requirement category is invalid.",

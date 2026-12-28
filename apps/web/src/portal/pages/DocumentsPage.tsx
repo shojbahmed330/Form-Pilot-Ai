@@ -6,7 +6,7 @@ import {
   uploadVaultDocument,
   validateVaultUploadFile,
 } from "../api";
-import { DOCUMENT_CATEGORIES } from "../documents";
+import { DOCUMENT_CATEGORIES, vaultDocumentCategoryLabel } from "../documents";
 import { Alert } from "../components/Alert";
 import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -22,13 +22,7 @@ import { StatCard } from "../components/StatCard";
 import type { VaultDocumentCategory, VaultDocumentRecord } from "../types";
 import { formatPortalDate } from "../validation";
 
-const CATEGORY_LABELS: Record<VaultDocumentCategory, string> = {
-  cv: "CV / Résumé",
-  passport: "Passport / identity",
-  id_card: "ID card",
-  proof_of_address: "Proof of address",
-  other: "Other document",
-};
+const categoryLabel = (category: VaultDocumentCategory) => vaultDocumentCategoryLabel(category);
 
 function scanStatusLabel(document: VaultDocumentRecord): string {
   if (document.status !== "active") return "Unavailable";
@@ -337,7 +331,7 @@ export function DocumentsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-900">
-                        {CATEGORY_LABELS[document.category]}
+                        {categoryLabel(document.category)}
                       </p>
                       <Badge tone={scanStatusTone(document)}>{scanStatusLabel(document)}</Badge>
                     </div>
@@ -359,7 +353,7 @@ export function DocumentsPage() {
                         <input
                           type="file"
                           accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png"
-                          aria-label={`Replace ${CATEGORY_LABELS[document.category]} file`}
+                          aria-label={`Replace ${categoryLabel(document.category)} file`}
                           disabled={replaceBusyId !== null}
                           onChange={(event) => {
                             const file = event.target.files?.[0];

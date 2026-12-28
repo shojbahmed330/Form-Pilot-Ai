@@ -100,14 +100,10 @@ function toRequestStatus(value: unknown): DocumentRequestStatus {
     : "open";
 }
 
-function toCategory(value: unknown): VaultDocumentCategory | undefined {
-  return value === "passport" ||
-    value === "id_card" ||
-    value === "proof_of_address" ||
-    value === "cv" ||
-    value === "other"
-    ? value
-    : undefined;
+const DOCUMENT_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+
+export function toCategory(value: unknown): VaultDocumentCategory | undefined {
+  return typeof value === "string" && DOCUMENT_CATEGORY_PATTERN.test(value) ? value : undefined;
 }
 
 function toStringArray(value: unknown): string[] | undefined {

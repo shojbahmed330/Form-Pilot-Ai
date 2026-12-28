@@ -109,16 +109,16 @@ begin
       if sqlerrm not like '%document_type_not_allowed%' then raise; end if;
   end;
 
-  -- Unknown categories remain rejected.
+  -- Malformed category keys remain rejected.
   begin
     perform public.service_customer_register_document_version(
       '99991111-1111-4111-8111-111111111111',
       '99997777-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       'eeee9999-9999-4999-8999-999999999999',
-      null, 'resume', 'vault', true, 'application/pdf', 2048, repeat('c', 64),
+      null, 'Trade License', 'vault', true, 'application/pdf', 2048, repeat('c', 64),
       '99991111-1111-4111-8111-111111111111/cv-3.pdf', null
     );
-    raise exception 'unknown category must be rejected';
+    raise exception 'malformed category key must be rejected';
   exception
     when others then
       if sqlerrm not like '%document_category_invalid%' then raise; end if;

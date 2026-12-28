@@ -3,7 +3,7 @@ import {
   REQUIREMENT_KEY_PATTERN,
   type RequirementItemKind,
 } from "./requirements.js";
-import { VAULT_DOCUMENT_CATEGORIES, type VaultDocumentCategory } from "./document-vault.js";
+import { requireVaultDocumentCategory, type VaultDocumentCategory } from "./document-vault.js";
 import {
   requireBoolean,
   requireEnum,
@@ -1684,9 +1684,8 @@ function validateRequirementSuggestion(input: unknown): AiRequirementSuggestion 
   };
 
   if (kind === "document") {
-    suggestion.documentCategory = requireEnum(
+    suggestion.documentCategory = requireVaultDocumentCategory(
       record.documentCategory,
-      VAULT_DOCUMENT_CATEGORIES,
       "Requirement suggestion document category",
     );
   } else if (record.documentCategory !== undefined && record.documentCategory !== null) {

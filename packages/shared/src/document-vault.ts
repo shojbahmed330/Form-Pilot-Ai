@@ -17,6 +17,9 @@ import {
   requireString,
 } from "./domain-validation.js";
 
+// Built-in category choices offered by the upload UI. Custom document types
+// (for example trade_license, tin_certificate) are allowed as lowercase keys
+// so applications can request any missing document through the vault/QR flow.
 export const VAULT_DOCUMENT_CATEGORIES = [
   "passport",
   "id_card",
@@ -24,7 +27,19 @@ export const VAULT_DOCUMENT_CATEGORIES = [
   "cv",
   "other",
 ] as const;
-export type VaultDocumentCategory = (typeof VAULT_DOCUMENT_CATEGORIES)[number];
+export const VAULT_DOCUMENT_CATEGORY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+export type VaultDocumentCategory = string;
+
+export function isVaultDocumentCategory(value: unknown): value is VaultDocumentCategory {
+  return typeof value === "string" && VAULT_DOCUMENT_CATEGORY_PATTERN.test(value);
+}
+
+export function requireVaultDocumentCategory(value: unknown, label: string): VaultDocumentCategory {
+  if (!isVaultDocumentCategory(value)) {
+    throw new Error(`${label} is invalid.`);
+  }
+  return value;
+}
 
 export const VAULT_DOCUMENT_SCOPES = ["vault", "application_temporary"] as const;
 export type VaultDocumentScope = (typeof VAULT_DOCUMENT_SCOPES)[number];
@@ -99,7 +114,7 @@ export function validateVaultDocument(input: unknown): VaultDocument {
   const document: VaultDocument = {
     documentId: asDocumentId(requireString(record.documentId, "Document ID")),
     customerId: asCustomerId(requireString(record.customerId, "Customer ID")),
-    category: requireEnum(record.category, VAULT_DOCUMENT_CATEGORIES, "Vault document category"),
+    category: requireVaultDocumentCategory(record.category, "Vault document category"),
     scope,
     reusable,
     status: requireEnum(record.status, VAULT_DOCUMENT_STATUSES, "Vault document status"),

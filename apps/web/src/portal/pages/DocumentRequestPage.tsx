@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { uploadVaultDocument, PortalDataError } from "../api";
+import { vaultDocumentCategoryLabel } from "../documents";
 import {
   isValidDocumentRequestToken,
   redeemDocumentRequestToken,
@@ -48,13 +49,7 @@ const ITEM_TONES: Record<DocumentRequestItemStatus, BadgeTone> = {
   cancelled: "neutral",
 };
 
-const CATEGORY_LABELS: Record<string, string> = {
-  passport: "Passport / identity",
-  id_card: "ID card",
-  proof_of_address: "Proof of address",
-  cv: "CV / Résumé",
-  other: "Other document",
-};
+const categoryLabel = (category: string) => vaultDocumentCategoryLabel(category);
 
 const REASON_FALLBACK = "This document request link is not valid.";
 
@@ -334,7 +329,7 @@ export function DocumentRequestPage({ token }: DocumentRequestPageProps) {
                       <p className="mt-1 text-xs text-slate-600">
                         {item.documentCategory === undefined
                           ? item.kind
-                          : (CATEGORY_LABELS[item.documentCategory] ?? item.documentCategory)}
+                          : categoryLabel(item.documentCategory)}
                         {item.formatHint === undefined ? "" : ` · ${item.formatHint}`}
                       </p>
                       {item.acceptedMimeTypes === undefined ? null : (

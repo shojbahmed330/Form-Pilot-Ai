@@ -126,6 +126,21 @@ describe("requirement set validation", () => {
     ).toThrow(/category/i);
   });
 
+  it("accepts custom lowercase document categories and rejects malformed keys", () => {
+    const set = requirementSet([
+      requirementItem({
+        key: "trade_license",
+        label: "Trade License",
+        documentCategory: "trade_license",
+      }),
+    ]);
+    expect(set.items[0]?.documentCategory).toBe("trade_license");
+
+    expect(() => requirementSet([requirementItem({ documentCategory: "Trade License" })])).toThrow(
+      /category/i,
+    );
+  });
+
   it("does not allow inferred items to be pre-validated", () => {
     expect(() => requirementSet([requirementItem({ origin: "inferred" })])).toThrow(/inferred/i);
 
@@ -158,6 +173,41 @@ describe("gap analysis", () => {
       status: "ready",
       resolvedDocumentId: documentId,
       resolvedDocumentVersionId: documentVersionId,
+    });
+  });
+
+  it("matches custom document categories such as trade_license", () => {
+    const set = requirementSet([
+      requirementItem({
+        key: "trade_license",
+        label: "Trade License",
+        documentCategory: "trade_license",
+      }),
+    ]);
+    const missing = buildGapReport({
+      requirementSet: set,
+      profileFields: [],
+      documents: [],
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    expect(missing.items[0]?.status).toBe("missing_document");
+
+    const candidate: VaultDocumentCandidate = {
+      document: {
+        ...documentCandidate().document,
+        category: "trade_license",
+      },
+      scanStatus: "clean",
+    };
+    const ready = buildGapReport({
+      requirementSet: set,
+      profileFields: [],
+      documents: [candidate],
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    expect(ready.items[0]).toMatchObject({
+      status: "ready",
+      resolvedDocumentId: documentId,
     });
   });
 

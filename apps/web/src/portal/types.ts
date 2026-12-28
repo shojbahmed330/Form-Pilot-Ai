@@ -43,7 +43,7 @@ export type CustomerDocumentsResult = {
   total: number;
 };
 
-export type VaultDocumentCategory = "passport" | "id_card" | "proof_of_address" | "cv" | "other";
+export type VaultDocumentCategory = string;
 
 export type VaultDocumentScanStatus = "pending" | "clean" | "suspicious" | "malicious" | "error";
 

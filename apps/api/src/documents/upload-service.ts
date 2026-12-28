@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isUuid } from "@formpilot/shared/ids";
+import { isVaultDocumentCategory } from "@formpilot/shared/document-vault";
 import { isDocxDocument, WORD_DOCX_MIME } from "@formpilot/shared/office";
 import { requireCustomer } from "../auth/guards.js";
 import type { Principal } from "../auth/principal.js";
@@ -39,7 +40,6 @@ export type UploadDocumentResult = {
   mimeType: string;
 };
 
-const CATEGORIES = ["passport", "id_card", "proof_of_address", "cv", "other"] as const;
 const SCOPES = ["vault", "application_temporary"] as const;
 const MAX_PDF_BYTES = 52_428_800;
 const MAX_DOCX_BYTES = 52_428_800;
@@ -131,13 +131,11 @@ export class DocumentUploadService {
   async upload(input: UploadDocumentInput): Promise<UploadDocumentResult> {
     const customer = requireCustomer(input.principal);
 
-    if (
-      typeof input.category !== "string" ||
-      !CATEGORIES.includes(input.category as (typeof CATEGORIES)[number])
-    ) {
+    const rawCategory = typeof input.category === "string" ? input.category.trim() : "";
+    if (!isVaultDocumentCategory(rawCategory)) {
       throw new ApiError("validation_error", "Document category is invalid.");
     }
-    const category = input.category as (typeof CATEGORIES)[number];
+    const category = rawCategory;
     const scopeRaw =
       typeof input.scope === "string" && input.scope.trim().length > 0
         ? input.scope.trim()
