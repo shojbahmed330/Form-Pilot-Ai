@@ -104,6 +104,7 @@ const workspace = {
     },
   ],
   shops: [{ id: "shop-1", name: "Main Shop", status: "active" }],
+  customers: [],
   assignments: [
     {
       id: "a-1",
@@ -384,6 +385,59 @@ describe("StaffApp", () => {
     expect(await screen.findByRole("heading", { name: "Customers", level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Staff" })).not.toBeInTheDocument();
     expect(screen.getByText(/Customer 11111111/)).toBeInTheDocument();
+  });
+
+  it("shows linked customers with a copyable customer ID", async () => {
+    const linkedCustomer = {
+      customerId: "e8429e1e-1b2f-4ff3-b493-2de229be02fd",
+      displayName: "Shojib Ahmed",
+      email: "rajshahi.jibon@gmail.com",
+      phone: "+8801700000000",
+      shopId: "shop-1",
+      shopName: "Main Shop",
+      localCustomerNumber: "FP-0001",
+      linkedAt: "2026-12-28T11:01:39.000Z",
+      grantId: "grant-1",
+      grantPurposes: ["profile.read", "applications.manage"],
+    };
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, customers: [linkedCustomer] });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    renderApp("/app/customers");
+
+    expect(await screen.findByRole("heading", { name: "Linked customers" })).toBeInTheDocument();
+    expect(screen.getByText(linkedCustomer.customerId)).toBeInTheDocument();
+    expect(screen.getByText(/rajshahi\.jibon@gmail\.com/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy customer ID for Shojib Ahmed" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(linkedCustomer.customerId));
+    expect(await screen.findByText("Customer ID copied.")).toBeInTheDocument();
+  });
+
+  it("lets staff choose a linked customer in the autopilot form", async () => {
+    const linkedCustomer = {
+      customerId: "e8429e1e-1b2f-4ff3-b493-2de229be02fd",
+      displayName: "Shojib Ahmed",
+      email: null,
+      phone: null,
+      shopId: "shop-1",
+      shopName: "Main Shop",
+      localCustomerNumber: "FP-0001",
+      linkedAt: null,
+      grantId: "grant-1",
+      grantPurposes: ["applications.manage"],
+    };
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, customers: [linkedCustomer] });
+    loadStaffAutomationJobs.mockResolvedValue([]);
+
+    renderApp("/app/autopilot");
+
+    const select = await screen.findByLabelText("Choose a linked customer");
+    fireEvent.change(select, { target: { value: linkedCustomer.customerId } });
+    expect(screen.getByLabelText("Customer ID")).toHaveValue(linkedCustomer.customerId);
   });
 
   it("shows a clear no-membership state", async () => {

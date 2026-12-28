@@ -403,6 +403,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
     null,
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedCustomerId, setCopiedCustomerId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [roleDraft, setRoleDraft] = useState<Record<string, string>>({});
   const [orgName, setOrgName] = useState("");
@@ -642,6 +643,24 @@ export function StaffApp({ pathname }: { pathname: string }) {
       });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleCopyCustomerId = async (customerId: string) => {
+    setNotice(null);
+    try {
+      if (typeof navigator === "undefined" || navigator.clipboard?.writeText === undefined) {
+        throw new Error("clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(customerId);
+      setCopiedCustomerId(customerId);
+      setNotice({ variant: "success", message: "Customer ID copied." });
+    } catch {
+      setCopiedCustomerId(null);
+      setNotice({
+        variant: "error",
+        message: "Could not copy Customer ID. Select the ID text and copy it manually.",
+      });
     }
   };
 
@@ -1425,125 +1444,184 @@ export function StaffApp({ pathname }: { pathname: string }) {
         ) : null}
 
         {page === "customers" ? (
-          <PortalCard
-            title="Customer assignments"
-            description="Assignments visible to your role. Customer profile access requires an active shop grant and API."
-          >
-            {workspace.assignments.length === 0 ? (
-              <EmptyState
-                icon="profile"
-                title="No customer assignments"
-                description="Assignments will appear when an Owner or Admin assigns customers."
-              />
-            ) : (
-              <ul className="space-y-3" aria-label="Customer assignments">
-                {workspace.assignments.map((assignment) => (
-                  <li
-                    key={assignment.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
-                  >
-                    <span className="font-mono text-slate-900">
-                      Customer {assignment.customerId.slice(0, 8)}…
-                    </span>
-                    <span>
-                      {assignment.assignmentRole} · assigned{" "}
-                      {formatPortalDate(assignment.createdAt)}
-                    </span>
-                    {workspace.role === "owner" || workspace.role === "admin" ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        loading={busyId === assignment.id}
-                        disabled={busyId !== null}
-                        onClick={() => void handleRemoveAssignment(assignment.id)}
-                      >
-                        Remove
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {workspace.role === "owner" || workspace.role === "admin" ? (
-              <form
-                className="mt-5 space-y-4 border-t border-slate-200 pt-5"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void handleCreateAssignment();
-                }}
-              >
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <TextField
-                    label="Customer ID"
-                    value={assignmentCustomerId}
-                    onChange={(event) => setAssignmentCustomerId(event.target.value)}
-                    hint="Global Customer UUID"
-                    disabled={assignmentBusy}
-                    required
-                  />
-                  <div>
-                    <label
-                      htmlFor="assignment-member"
-                      className="block text-sm font-medium text-slate-700"
+          <>
+            <PortalCard
+              title="Linked customers"
+              description="Customers linked to your organization with an active profile.read grant. Copy the Customer ID for application or autopilot forms."
+            >
+              {workspace.customers.length === 0 ? (
+                <EmptyState
+                  icon="profile"
+                  title="No linked customers yet"
+                  description="Linked customers appear here once your organization has an active customer link and profile.read access grant."
+                />
+              ) : (
+                <ul className="space-y-3" aria-label="Linked customers">
+                  {workspace.customers.map((customer) => (
+                    <li
+                      key={customer.customerId}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
                     >
-                      Assignee
-                    </label>
-                    <select
-                      id="assignment-member"
-                      value={assignmentMemberId}
-                      onChange={(event) => {
-                        const memberId = event.target.value;
-                        setAssignmentMemberId(memberId);
-                        const member = workspace.members.find((item) => item.id === memberId);
-                        if (member?.role === "operator" || member?.role === "reviewer") {
-                          setAssignmentRole(member.role);
-                        }
-                      }}
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {customer.displayName}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {customer.email ?? "Email not in profile"}
+                            {customer.phone === null ? "" : ` · ${customer.phone}`}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => void handleCopyCustomerId(customer.customerId)}
+                          aria-label={`Copy customer ID for ${customer.displayName}`}
+                        >
+                          {copiedCustomerId === customer.customerId ? "Copied" : "Copy customer ID"}
+                        </Button>
+                      </div>
+                      <div className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          Customer ID
+                        </p>
+                        <code className="mt-0.5 block break-all text-xs text-slate-900">
+                          {customer.customerId}
+                        </code>
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-slate-600">
+                        {[customer.shopName, customer.localCustomerNumber]
+                          .filter((item): item is string => item !== null && item.length > 0)
+                          .join(" · ")}
+                        {customer.grantPurposes.length === 0
+                          ? ""
+                          : ` · Access: ${customer.grantPurposes.join(", ")}`}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </PortalCard>
+            <PortalCard
+              title="Customer assignments"
+              description="Assignments visible to your role. Customer profile access requires an active shop grant and API."
+            >
+              {workspace.assignments.length === 0 ? (
+                <EmptyState
+                  icon="profile"
+                  title="No customer assignments"
+                  description="Assignments will appear when an Owner or Admin assigns customers."
+                />
+              ) : (
+                <ul className="space-y-3" aria-label="Customer assignments">
+                  {workspace.assignments.map((assignment) => (
+                    <li
+                      key={assignment.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
+                    >
+                      <span className="font-mono text-slate-900">
+                        Customer {assignment.customerId.slice(0, 8)}…
+                      </span>
+                      <span>
+                        {assignment.assignmentRole} · assigned{" "}
+                        {formatPortalDate(assignment.createdAt)}
+                      </span>
+                      {workspace.role === "owner" || workspace.role === "admin" ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          loading={busyId === assignment.id}
+                          disabled={busyId !== null}
+                          onClick={() => void handleRemoveAssignment(assignment.id)}
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {workspace.role === "owner" || workspace.role === "admin" ? (
+                <form
+                  className="mt-5 space-y-4 border-t border-slate-200 pt-5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleCreateAssignment();
+                  }}
+                >
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <TextField
+                      label="Customer ID"
+                      value={assignmentCustomerId}
+                      onChange={(event) => setAssignmentCustomerId(event.target.value)}
+                      hint="Global Customer UUID"
                       disabled={assignmentBusy}
-                      className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                       required
-                    >
-                      <option value="">Select member</option>
-                      {workspace.members
-                        .filter(
-                          (member) =>
-                            member.status === "active" &&
-                            (member.role === "operator" || member.role === "reviewer"),
-                        )
-                        .map((member) => (
-                          <option key={member.id} value={member.id}>
-                            {member.displayName ?? member.id} ({member.role})
-                          </option>
-                        ))}
-                    </select>
+                    />
+                    <div>
+                      <label
+                        htmlFor="assignment-member"
+                        className="block text-sm font-medium text-slate-700"
+                      >
+                        Assignee
+                      </label>
+                      <select
+                        id="assignment-member"
+                        value={assignmentMemberId}
+                        onChange={(event) => {
+                          const memberId = event.target.value;
+                          setAssignmentMemberId(memberId);
+                          const member = workspace.members.find((item) => item.id === memberId);
+                          if (member?.role === "operator" || member?.role === "reviewer") {
+                            setAssignmentRole(member.role);
+                          }
+                        }}
+                        disabled={assignmentBusy}
+                        className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        required
+                      >
+                        <option value="">Select member</option>
+                        {workspace.members
+                          .filter(
+                            (member) =>
+                              member.status === "active" &&
+                              (member.role === "operator" || member.role === "reviewer"),
+                          )
+                          .map((member) => (
+                            <option key={member.id} value={member.id}>
+                              {member.displayName ?? member.id} ({member.role})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="assignment-role"
+                        className="block text-sm font-medium text-slate-700"
+                      >
+                        Assignment role
+                      </label>
+                      <select
+                        id="assignment-role"
+                        value={assignmentRole}
+                        onChange={(event) =>
+                          setAssignmentRole(event.target.value as "operator" | "reviewer")
+                        }
+                        disabled={assignmentBusy}
+                        className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      >
+                        <option value="operator">Operator</option>
+                        <option value="reviewer">Reviewer</option>
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label
-                      htmlFor="assignment-role"
-                      className="block text-sm font-medium text-slate-700"
-                    >
-                      Assignment role
-                    </label>
-                    <select
-                      id="assignment-role"
-                      value={assignmentRole}
-                      onChange={(event) =>
-                        setAssignmentRole(event.target.value as "operator" | "reviewer")
-                      }
-                      disabled={assignmentBusy}
-                      className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                    >
-                      <option value="operator">Operator</option>
-                      <option value="reviewer">Reviewer</option>
-                    </select>
-                  </div>
-                </div>
-                <Button type="submit" variant="portal" loading={assignmentBusy}>
-                  Add assignment
-                </Button>
-              </form>
-            ) : null}
-          </PortalCard>
+                  <Button type="submit" variant="portal" loading={assignmentBusy}>
+                    Add assignment
+                  </Button>
+                </form>
+              ) : null}
+            </PortalCard>
+          </>
         ) : null}
 
         {page === "applications" ? (
@@ -1862,6 +1940,39 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     hint="Include customer name, institution/site, program or post, and deadline when known."
                     disabled={automationBusyId !== null}
                   />
+                  {workspace.customers.length === 0 ? null : (
+                    <div>
+                      <label
+                        htmlFor="autopilot-linked-customer"
+                        className="block text-sm font-medium text-slate-700"
+                      >
+                        Choose a linked customer
+                      </label>
+                      <select
+                        id="autopilot-linked-customer"
+                        value={
+                          workspace.customers.some(
+                            (customer) => customer.customerId === instructionCustomerId,
+                          )
+                            ? instructionCustomerId
+                            : ""
+                        }
+                        onChange={(event) => setInstructionCustomerId(event.target.value)}
+                        disabled={automationBusyId !== null}
+                        className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      >
+                        <option value="">Select a linked customer (optional)</option>
+                        {workspace.customers.map((customer) => (
+                          <option key={customer.customerId} value={customer.customerId}>
+                            {customer.displayName} — {customer.customerId}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1.5 text-xs text-slate-600">
+                        Select to fill Customer ID automatically, or paste a UUID below.
+                      </p>
+                    </div>
+                  )}
                   <TextField
                     label="Customer ID"
                     value={instructionCustomerId}

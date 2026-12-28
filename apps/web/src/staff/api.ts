@@ -27,6 +27,18 @@ export type StaffWorkspace = {
     createdAt: string;
   }>;
   shops: Array<{ id: string; name: string; status: string }>;
+  customers: Array<{
+    customerId: string;
+    displayName: string;
+    email: string | null;
+    phone: string | null;
+    shopId: string;
+    shopName: string;
+    localCustomerNumber: string | null;
+    linkedAt: string | null;
+    grantId: string | null;
+    grantPurposes: string[];
+  }>;
   assignments: Array<{
     id: string;
     customerId: string;
@@ -1241,6 +1253,35 @@ function mapStaffRpcError(message: string): string {
   return "The staff operation could not be completed. Please try again.";
 }
 
+function mapStaffLinkedCustomers(data: unknown): StaffWorkspace["customers"] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((raw) => {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const record = raw as Record<string, unknown>;
+    if (typeof record.customer_id !== "string") return [];
+    return [
+      {
+        customerId: record.customer_id,
+        displayName:
+          typeof record.display_name === "string" && record.display_name.trim().length > 0
+            ? record.display_name
+            : `Customer ${record.customer_id.slice(0, 8)}`,
+        email: typeof record.email === "string" ? record.email : null,
+        phone: typeof record.phone === "string" ? record.phone : null,
+        shopId: typeof record.shop_id === "string" ? record.shop_id : "",
+        shopName: typeof record.shop_name === "string" ? record.shop_name : "",
+        localCustomerNumber:
+          typeof record.local_customer_number === "string" ? record.local_customer_number : null,
+        linkedAt: typeof record.linked_at === "string" ? record.linked_at : null,
+        grantId: typeof record.grant_id === "string" ? record.grant_id : null,
+        grantPurposes: Array.isArray(record.grant_purposes)
+          ? record.grant_purposes.filter((value): value is string => typeof value === "string")
+          : [],
+      },
+    ];
+  });
+}
+
 export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
   const client = requireClient();
   const { data: userData, error: userError } = await client.auth.getUser();
@@ -1268,10 +1309,13 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
   }
 
   const organizationId = membership.organization_id;
+  const canListCustomers =
+    membership.role === "owner" || membership.role === "admin" || membership.role === "operator";
   const [
     orgResult,
     membersResult,
     shopsResult,
+    customersResult,
     assignmentsResult,
     invitationsResult,
     applicationsResult,
@@ -1295,6 +1339,9 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
       .select("id,name,status")
       .eq("organization_id", organizationId)
       .order("name", { ascending: true }),
+    canListCustomers
+      ? client.rpc("staff_list_linked_customers")
+      : Promise.resolve({ data: [], error: null }),
     client
       .from("customer_assignments")
       .select("id,customer_id,member_id,assignment_role,created_at")
@@ -1336,6 +1383,7 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
     orgResult.data === null ||
     membersResult.error !== null ||
     shopsResult.error !== null ||
+    customersResult.error !== null ||
     assignmentsResult.error !== null ||
     invitationsResult.error !== null ||
     applicationsResult.error !== null ||
@@ -1368,6 +1416,7 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
       name: shop.name,
       status: shop.status,
     })),
+    customers: mapStaffLinkedCustomers(customersResult.data),
     assignments: (assignmentsResult.data ?? []).map((assignment) => ({
       id: assignment.id,
       customerId: assignment.customer_id,
