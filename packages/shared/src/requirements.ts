@@ -329,7 +329,8 @@ export function buildGapReport(
 ): GapReport {
   const now = options.now ?? input.now ?? new Date();
   const { requirementSet } = input;
-  const items = requirementSet.items.map((item) =>
+  const cvFallback = findUsableCvFallback(input.documents, requirementSet.customerId, now);
+  const analyzedItems = requirementSet.items.map((item) =>
     analyzeRequirementItem(
       item,
       requirementSet.customerId,
@@ -338,6 +339,17 @@ export function buildGapReport(
       now,
     ),
   );
+  // A clean vault CV is an allowed source for missing profile fields: let the
+  // AI extraction step fill them from the CV instead of blocking on customer
+  // input first. The AI result still passes through customer/operator approval.
+  const items =
+    cvFallback === undefined
+      ? analyzedItems
+      : analyzedItems.map((item) =>
+          item.kind === "field" && item.status === "missing_information"
+            ? { ...item, status: "needs_review" as const, reason: "available_from_cv" }
+            : item,
+        );
   const summary = summarizeGaps(requirementSet.items, items);
   const status: GapReportStatus =
     summary.blockers > 0 || summary.needsReview > 0
@@ -366,6 +378,31 @@ export function selectRequestableGaps(report: GapReport): RequirementGapItem[] {
       item.status !== "needs_confirmation" &&
       (item.kind === "document" || item.kind === "field"),
   );
+}
+
+function findUsableCvFallback(
+  documents: VaultDocumentCandidate[],
+  customerId: CustomerId,
+  now: Date,
+): VaultDocumentCandidate | undefined {
+  return documents
+    .filter((candidate) => {
+      const document = candidate.document;
+      return (
+        document.customerId === customerId &&
+        document.category === "cv" &&
+        document.scope === "vault" &&
+        document.reusable &&
+        document.status === "active" &&
+        !isExpired(document.expiresAt, now) &&
+        candidate.scanStatus === "clean" &&
+        candidate.reviewStatus !== "rejected" &&
+        candidate.reviewStatus !== "changes_requested"
+      );
+    })
+    .sort(
+      (left, right) => Date.parse(right.document.updatedAt) - Date.parse(left.document.updatedAt),
+    )[0];
 }
 
 function analyzeRequirementItem(

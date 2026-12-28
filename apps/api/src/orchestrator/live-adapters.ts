@@ -835,11 +835,13 @@ export function createLiveOrchestratorAdapters(
         }
 
         const documentCategories = [
-          ...new Set(
-            requirementSet.items
+          ...new Set([
+            ...requirementSet.items
               .filter((item) => item.kind === "document" && item.documentCategory !== undefined)
               .map((item) => item.documentCategory!),
-          ),
+            // A clean vault CV is also an AI source for missing profile fields.
+            "cv",
+          ]),
         ];
         let documentVersionIds: string[] = [];
         if (documentCategories.length > 0) {

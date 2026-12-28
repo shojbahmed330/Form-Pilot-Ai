@@ -176,6 +176,56 @@ describe("gap analysis", () => {
     ]);
   });
 
+  it("lets a clean vault CV defer missing profile fields to AI extraction", () => {
+    const fieldSet = requirementSet([
+      requirementItem({
+        kind: "field",
+        key: "full_name",
+        label: "Full name",
+        documentCategory: undefined,
+      }),
+    ]);
+    const cvCandidate: VaultDocumentCandidate = {
+      document: {
+        ...documentCandidate().document,
+        documentId: "99999999-9999-4999-8999-999999999999" as never,
+        category: "cv",
+      },
+      scanStatus: "clean",
+    };
+
+    const withoutCv = buildGapReport({
+      requirementSet: fieldSet,
+      profileFields: [],
+      documents: [],
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    expect(withoutCv.items[0]?.status).toBe("missing_information");
+    expect(selectRequestableGaps(withoutCv)).toHaveLength(1);
+
+    const withCv = buildGapReport({
+      requirementSet: fieldSet,
+      profileFields: [],
+      documents: [cvCandidate],
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    expect(withCv.items[0]).toMatchObject({
+      status: "needs_review",
+      reason: "available_from_cv",
+    });
+    expect(withCv.summary).toMatchObject({ actionRequired: 0, needsReview: 1 });
+    expect(withCv.status).toBe("requires_review");
+    expect(selectRequestableGaps(withCv)).toEqual([]);
+
+    const pendingCv = buildGapReport({
+      requirementSet: fieldSet,
+      profileFields: [],
+      documents: [{ ...cvCandidate, scanStatus: "pending" }],
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    expect(pendingCv.items[0]?.status).toBe("missing_information");
+  });
+
   it("maps scan, expiry, review, and ambiguity states without leaking unsafe documents", () => {
     const pending = buildGapReport({
       requirementSet: requirementSet(),

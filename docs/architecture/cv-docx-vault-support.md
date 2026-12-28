@@ -13,13 +13,14 @@
   - Staff/worker document download checks accept `.docx` so a CV can also be uploaded by the browser worker for forms that declare a file field.
   - Discovery agent now suggests a document requirement with category `cv` when page text mentions CV/résumé/curriculum vitae.
 - Shared helper `packages/shared/src/office.ts` (`isDocxDocument`, `extractDocxText`, `WORD_DOCX_MIME`) using `fflate`; unit tests cover extraction and rejection of arbitrary ZIPs.
+- **CV as a source for missing profile fields:** gap analysis treats a clean, active, unexpired, reusable vault document in category `cv` as a fallback for missing field requirements: such field gaps are recorded as `needs_review` with reason `available_from_cv` (not customer-requestable), so the job proceeds to AI filling. `aiFill.prepare` always includes clean `cv` vault document versions in the AI extraction inputs even when the integration spec has no document requirement. The AI extracts name/email/phone (etc.) from the CV text into `application_fields` (`source = ai`); the normal customer/operator approval gate still applies. If the CV lacks a required value, AI mapping returns `needsInput` and the job pauses for clarification rather than inventing it.
 
 ## API / UI flow for CVs
 
 1. Customer opens `/portal/documents` → **Upload a document** → category **CV / Résumé** → selects `.pdf` or `.docx` (also JPEG/PNG).
 2. API stores the file in quarantine; Vault worker (ClamAV) promotes it to the clean vault.
 3. When an application's requirement set includes a `cv` document requirement, the AI worker receives only that clean document version, extracts its text, and maps fields into the application snapshot.
-4. Generic field-only forms (for example the HTTPBin trial) do not request a CV, so the CV is not sent to AI for that form; profile fields supply those values.
+4. Generic field-only forms (for example the HTTPBin trial) also include the clean `cv` vault document as an AI source for missing field requirements, so email/mobile/name can come from the CV text; values already saved in the portal profile are sent too, and AI mapping chooses the best supporting source. The CV is not added to the browser submission bundle unless a document requirement/file field exists.
 
 ## Migration `20261215670000_document_cv_docx_support.sql`
 
