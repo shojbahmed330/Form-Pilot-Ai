@@ -392,7 +392,7 @@ describe("StaffApp", () => {
   it("loads organization overview for owner", async () => {
     loadStaffWorkspace.mockResolvedValue(workspace);
 
-    renderApp("/app");
+    renderApp("/app/overview");
 
     expect(await screen.findByRole("heading", { name: "Alpha Agency" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Overview", level: 2 })).toBeInTheDocument();
@@ -609,6 +609,18 @@ describe("StaffApp", () => {
       await screen.findByText(/Customer linked \(operator\.customer@example\.test\)/),
     ).toBeInTheDocument();
     expect(await screen.findByText("Operator Linked Customer")).toBeInTheDocument();
+  });
+
+  it("opens on the chat interface by default with old tools tucked into More tools", async () => {
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, role: "operator" });
+    loadStaffAutomationJobs.mockResolvedValue([]);
+
+    renderApp("/app");
+
+    expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
+    expect(screen.getByText("FormPilot Chat")).toBeInTheDocument();
+    expect(screen.getByText("More tools")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Chat" })).toHaveAttribute("href", "/app/chat");
   });
 
   it("switches organization from the header workspace selector", async () => {

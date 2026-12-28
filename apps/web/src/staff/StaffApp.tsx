@@ -389,7 +389,8 @@ const NAV_ITEMS: Array<{
 
 function resolvePage(pathname: string): StaffPage {
   const normalized = pathname.replace(/\/+$/, "") || "/app";
-  if (normalized === "/app" || normalized === "/app/overview") return "overview";
+  if (normalized === "/app") return "chat";
+  if (normalized === "/app/overview") return "overview";
   if (normalized === "/app/chat") return "chat";
   if (normalized === "/app/staff") return "staff";
   if (normalized === "/app/customers") return "customers";
@@ -1430,15 +1431,16 @@ export function StaffApp({ pathname }: { pathname: string }) {
   }
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(workspace.role));
+  const effectivePage = page === "chat" && workspace.role === "reviewer" ? "overview" : page;
   const applicationTasks = buildApplicationTasks(
     workspace.role,
     workspace.applications,
     workspace.applicationFields,
   );
   const pageTitle =
-    page === "not-found"
+    effectivePage === "not-found"
       ? "Page not found"
-      : (NAV_ITEMS.find((item) => item.id === page)?.label ?? "Workspace");
+      : (NAV_ITEMS.find((item) => item.id === effectivePage)?.label ?? "Workspace");
   const integrationEntries = integrations?.entries ?? [];
   const activeRegistrySwitches =
     integrations === null
@@ -1509,22 +1511,64 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </div>
         </div>
         <nav aria-label="Business workspace" className="mx-auto max-w-6xl px-4 sm:px-6">
-          <ul className="flex flex-wrap gap-1 pb-2">
-            {visibleNav.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
-                    page === item.id
-                      ? "bg-blue-50 text-blue-800"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {workspace.role === "reviewer" ? (
+            <ul className="flex flex-wrap gap-1 pb-2">
+              {visibleNav.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${
+                      effectivePage === item.id
+                        ? "bg-blue-50 text-blue-800"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 pb-2">
+              {visibleNav
+                .filter((item) => item.id === "chat")
+                .map((item) => (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className={`inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold ${
+                      effectivePage === item.id
+                        ? "bg-gradient-to-r from-slate-900 to-blue-900 text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              <details className="relative">
+                <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                  More tools
+                </summary>
+                <div className="absolute left-0 z-30 mt-2 flex min-w-48 flex-col rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                  {visibleNav
+                    .filter((item) => item.id !== "chat")
+                    .map((item) => (
+                      <Link
+                        key={item.id}
+                        href={item.href}
+                        className={`rounded-lg px-3 py-2 text-sm ${
+                          effectivePage === item.id
+                            ? "bg-blue-50 font-semibold text-blue-800"
+                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                </div>
+              </details>
+            </div>
+          )}
         </nav>
       </header>
 
@@ -1533,15 +1577,17 @@ export function StaffApp({ pathname }: { pathname: string }) {
         tabIndex={-1}
         className="mx-auto max-w-6xl space-y-6 px-4 py-8 outline-none sm:px-6"
       >
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
-            {pageTitle}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-            Organization-scoped staff workspace. Server-side RLS and future API authorization remain
-            authoritative.
-          </p>
-        </div>
+        {effectivePage === "chat" ? null : (
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
+              {pageTitle}
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+              Organization-scoped staff workspace. Server-side RLS and future API authorization
+              remain authoritative.
+            </p>
+          </div>
+        )}
 
         {notice === null ? null : (
           <Alert variant={notice.variant} title="Staff action">
@@ -1549,9 +1595,9 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </Alert>
         )}
 
-        {page === "chat" ? <StaffChatPanel /> : null}
+        {effectivePage === "chat" ? <StaffChatPanel /> : null}
 
-        {page === "overview" ? (
+        {effectivePage === "overview" ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <PortalCard title="Members">
@@ -1583,7 +1629,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {page === "staff" ? (
+        {effectivePage === "staff" ? (
           <>
             <PortalCard
               title="Organization members"
@@ -1796,7 +1842,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {page === "customers" ? (
+        {effectivePage === "customers" ? (
           <>
             <PortalCard
               title="Linked customers"
@@ -2099,7 +2145,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {page === "applications" ? (
+        {effectivePage === "applications" ? (
           <>
             <PortalCard
               title="Task queue"
@@ -2486,7 +2532,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {page === "autopilot" ? (
+        {effectivePage === "autopilot" ? (
           !["owner", "admin", "operator"].includes(workspace.role) ? (
             <Alert variant="error" title="Operator role required">
               Only Owners, Admins, and Operators can use the Autopilot console.
@@ -2928,7 +2974,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           )
         ) : null}
 
-        {page === "integrations" ? (
+        {effectivePage === "integrations" ? (
           workspace.role !== "owner" && workspace.role !== "admin" ? (
             <Alert variant="error" title="Owner/Admin required">
               Only Owners and Admins can view or manage the site integration registry.
@@ -3218,7 +3264,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           )
         ) : null}
 
-        {page === "settings" ? (
+        {effectivePage === "settings" ? (
           <>
             <PortalCard
               title="Shops"
@@ -3454,7 +3500,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {page === "website-registry" ? (
+        {effectivePage === "website-registry" ? (
           <WebsiteRegistryPanel
             role={workspace.role}
             organizationId={workspace.organization.id}
@@ -3467,7 +3513,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           />
         ) : null}
 
-        {page === "not-found" ? (
+        {effectivePage === "not-found" ? (
           <PortalCard>
             <EmptyState
               icon="overview"
