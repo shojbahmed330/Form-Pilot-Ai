@@ -424,9 +424,8 @@ function ManualAssistedPanel({
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Manual-assisted mode</h3>
           <p className="mt-1 leading-5">
-            No browser worker is used for this filing. Open the destination site yourself, complete
-            login/OTP/CAPTCHA/payment manually, copy the prepared values below, and record the
-            receipt after submitting.
+            No browser worker runs on the destination site. Use the prepared values and documents
+            below, then record the receipt here after submitting.
           </p>
         </div>
         <Badge tone="info">No site automation</Badge>
@@ -444,7 +443,6 @@ function ManualAssistedPanel({
         <li>{copyFields.length} prepared field(s) ready to copy.</li>
         <li>{activeDocuments.length} active vault document(s) available.</li>
         <li>Deadline: {deadline ?? "Check the destination site (not recorded here)."}</li>
-        <li>Complete login, OTP, CAPTCHA, payment and final declaration yourself on the site.</li>
       </ul>
 
       <div className="mt-3">

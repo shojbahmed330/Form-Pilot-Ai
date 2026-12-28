@@ -8,7 +8,7 @@ On `/app/applications`, non-reviewer staff see a **Manual-assisted mode** panel 
 
 - **Copy-ready values:** latest immutable snapshot fields (`application_snapshots.fields`, supporting camelCase and snake_case field entries), falling back to prepared `application_fields`; each value appears in a read-only input with a **Copy** action.
 - **Vault documents:** active documents for the application's customer (metadata filtered by staff RLS `customer_documents` read policy). **Get document link** calls `POST /v1/documents/:documentId/signed-url` with the staff session and shows an **Open document** link (5-minute signed URL; staff document-access authorization still applies).
-- **Checklist:** customer approval status, prepared field count, active document count, deadline from the linked autopilot job plan when available (otherwise "check the destination site"), and the reminder that login/OTP/CAPTCHA/payment/final declaration are completed manually by the human on the site.
+- **Checklist:** customer approval status, prepared field count, active document count, and deadline from the linked autopilot job plan when available (otherwise "check the destination site"). The panel stays factual and does not repeat manual-step reminders.
 - **Record manual submission:** for applications in `approved` status, enter **Receipt or reference** (required, 1–200 chars) and an optional note (≤1000 chars). On success the application becomes `submitted`, and the panel later shows the stored manual submission record on reload via status history.
 
 ## Backend contract
