@@ -49,6 +49,20 @@ describe("SMS transport configuration and phone helpers", () => {
       from: "FormPilot",
     });
 
+    const smsBangladesh = parseSmsTransportEnv({
+      SMS_PROVIDER: "smsbangladesh",
+      SMS_BANGLADESH_USER: "formpilot-user",
+      SMS_BANGLADESH_PASSWORD: "formpilot-password",
+      SMS_FROM: "FormPilot",
+    });
+    expect(smsBangladesh).toMatchObject({
+      provider: "smsbangladesh",
+      enabled: true,
+      apiUrl: "https://panel.smsbangladesh.com/api",
+      user: "formpilot-user",
+      from: "FormPilot",
+    });
+
     expect(() => parseSmsTransportEnv({ SMS_ENABLED: "true" })).toThrow(SmsTransportError);
     expect(() => parseSmsTransportEnv({ SMS_PROVIDER: "twilio", SMS_ENABLED: "true" })).toThrow(
       SmsTransportError,
@@ -117,6 +131,73 @@ describe("SMS transport configuration and phone helpers", () => {
     await expect(
       transport.send({ to: "+8801700000000", text: "Your code is 123456" }),
     ).resolves.toEqual({ provider: "http", providerMessageId: "gw-1" });
+  });
+
+  it("sends through SMS Bangladesh panel API with user/password/from/to/text form fields", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      requests.push({ url: String(input), init });
+      return jsonResponse({ status: "SUCCESS", status_code: 200, message_id: "sb-msg-1" });
+    });
+    const transport = createSmsTransport(
+      {
+        provider: "smsbangladesh",
+        enabled: true,
+        apiUrl: "https://panel.smsbangladesh.com/api",
+        user: "formpilot-user",
+        password: "formpilot-password",
+        from: "FormPilot",
+        timeoutMs: 5000,
+      },
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+
+    await expect(
+      transport.send({ to: "01700000000", text: "Your code is 123456" }),
+    ).resolves.toEqual({ provider: "smsbangladesh", providerMessageId: "sb-msg-1" });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe("https://panel.smsbangladesh.com/api");
+    expect(requests[0]!.init.method).toBe("POST");
+    expect(requests[0]!.init.headers).toMatchObject({
+      "content-type": "application/x-www-form-urlencoded",
+    });
+    const body = new URLSearchParams(String(requests[0]!.init.body));
+    expect(body.get("user")).toBe("formpilot-user");
+    expect(body.get("password")).toBe("formpilot-password");
+    expect(body.get("from")).toBe("FormPilot");
+    expect(body.get("to")).toBe("8801700000000");
+    expect(body.get("text")).toBe("Your code is 123456");
+  });
+
+  it("treats SMS Bangladesh failure payloads as provider failures", async () => {
+    const create = (body: unknown) =>
+      createSmsTransport(
+        {
+          provider: "smsbangladesh",
+          enabled: true,
+          apiUrl: "https://panel.smsbangladesh.com/api",
+          user: "formpilot-user",
+          password: "formpilot-password",
+          from: "FormPilot",
+          timeoutMs: 5000,
+        },
+        { fetchImpl: (async () => jsonResponse(body)) as unknown as typeof fetch },
+      );
+
+    await expect(
+      create({ status: "FAILED", status_code: 401, message: "Invalid credentials" }).send({
+        to: "01700000000",
+        text: "Your code is 123456",
+      }),
+    ).rejects.toMatchObject({ code: "sms_provider_failed", retryable: false });
+
+    await expect(
+      create("ERROR: insufficient balance").send({
+        to: "01700000000",
+        text: "Your code is 123456",
+      }),
+    ).rejects.toMatchObject({ code: "sms_provider_failed", retryable: false });
   });
 
   it("marks rate-limit and server errors as retryable, and rejects disabled providers", async () => {
