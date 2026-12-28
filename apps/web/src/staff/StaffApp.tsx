@@ -17,6 +17,7 @@ import { LoadingSkeletonCard } from "../portal/components/LoadingSkeleton";
 import { PortalCard } from "../portal/components/PortalCard";
 import { formatPortalDate } from "../portal/validation";
 import {
+  CUSTOMER_GRANT_PURPOSES,
   acceptStaffInvitation,
   advanceStaffAutomationJob,
   approveStaffAutomationJob,
@@ -28,12 +29,14 @@ import {
   createStaffDocumentUploadToken,
   createStaffInvitation,
   createStaffShop,
+  linkStaffCustomerByEmail,
   loadStaffAutomationJobs,
   loadStaffWorkspace,
   loadStaffIntegrationRegistry,
   pauseStaffAutomationJob,
   resumeStaffAutomationJob,
   retryStaffAutomationJob,
+  revokeStaffCustomerGrant,
   deleteStaffApplicationField,
   recordStaffApplicationReview,
   recordStaffAssistedApproval,
@@ -70,6 +73,14 @@ type StaffPage =
   | "website-registry"
   | "settings"
   | "not-found";
+
+const CUSTOMER_GRANT_PURPOSE_LABELS: Record<string, string> = {
+  "profile.read": "View profile (required)",
+  "profile.write": "Update profile",
+  "documents.read": "View documents",
+  "documents.write": "Upload documents",
+  "applications.manage": "Manage applications",
+};
 
 const ROLE_LABELS: Record<string, string> = {
   owner: "Owner",
@@ -452,6 +463,12 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [newOrgSlug, setNewOrgSlug] = useState("");
   const [newOrgShopName, setNewOrgShopName] = useState("");
   const [newOrgBusy, setNewOrgBusy] = useState(false);
+  const [linkCustomerEmail, setLinkCustomerEmail] = useState("");
+  const [linkShopId, setLinkShopId] = useState("");
+  const [linkLocalNumber, setLinkLocalNumber] = useState("");
+  const [linkPurposes, setLinkPurposes] = useState<string[]>([...CUSTOMER_GRANT_PURPOSES]);
+  const [linkCustomerBusy, setLinkCustomerBusy] = useState(false);
+  const [revokingGrantId, setRevokingGrantId] = useState<string | null>(null);
   const [securityInvitationsEnabled, setSecurityInvitationsEnabled] = useState(true);
   const [securityMaxExpiryDays, setSecurityMaxExpiryDays] = useState("30");
   const [securityRetentionDays, setSecurityRetentionDays] = useState("365");
@@ -579,6 +596,11 @@ export function StaffApp({ pathname }: { pathname: string }) {
       setSecurityInvitationsEnabled(workspace.organizationSettings.invitationsEnabled);
       setSecurityMaxExpiryDays(String(workspace.organizationSettings.invitationMaxExpiryDays));
       setSecurityRetentionDays(String(workspace.organizationSettings.auditRetentionDays));
+      setLinkShopId((current) =>
+        workspace.shops.some((shop) => shop.id === current && shop.status === "active")
+          ? current
+          : (workspace.shops.find((shop) => shop.status === "active")?.id ?? ""),
+      );
     }
   }, [workspace]);
 
@@ -675,6 +697,59 @@ export function StaffApp({ pathname }: { pathname: string }) {
       });
     } finally {
       setNewOrgBusy(false);
+    }
+  };
+
+  const handleLinkCustomer = async () => {
+    if (linkCustomerBusy) return;
+    setLinkCustomerBusy(true);
+    setNotice(null);
+    try {
+      const linked = await linkStaffCustomerByEmail({
+        email: linkCustomerEmail,
+        shopId: linkShopId,
+        purposes: linkPurposes,
+        ...(linkLocalNumber.trim().length === 0
+          ? {}
+          : { localCustomerNumber: linkLocalNumber.trim() }),
+      });
+      setLinkCustomerEmail("");
+      setLinkLocalNumber("");
+      setNotice({
+        variant: "success",
+        message: `Customer linked (${linked.email}). The customer must grant AI and external-submission consents in the portal Access & consent page.`,
+      });
+      await loadWorkspace();
+    } catch (linkError) {
+      setNotice({
+        variant: "error",
+        message:
+          linkError instanceof StaffDataError
+            ? linkError.message
+            : "Customer linking failed. Please try again.",
+      });
+    } finally {
+      setLinkCustomerBusy(false);
+    }
+  };
+
+  const handleRevokeCustomerGrant = async (grantId: string) => {
+    setRevokingGrantId(grantId);
+    setNotice(null);
+    try {
+      await revokeStaffCustomerGrant(grantId);
+      setNotice({ variant: "success", message: "Customer access grant revoked." });
+      await loadWorkspace();
+    } catch (revokeError) {
+      setNotice({
+        variant: "error",
+        message:
+          revokeError instanceof StaffDataError
+            ? revokeError.message
+            : "Could not revoke the customer access grant.",
+      });
+    } finally {
+      setRevokingGrantId(null);
     }
   };
 
@@ -1605,14 +1680,31 @@ export function StaffApp({ pathname }: { pathname: string }) {
                             {customer.phone === null ? "" : ` · ${customer.phone}`}
                           </p>
                         </div>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => void handleCopyCustomerId(customer.customerId)}
-                          aria-label={`Copy customer ID for ${customer.displayName}`}
-                        >
-                          {copiedCustomerId === customer.customerId ? "Copied" : "Copy customer ID"}
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => void handleCopyCustomerId(customer.customerId)}
+                            aria-label={`Copy customer ID for ${customer.displayName}`}
+                          >
+                            {copiedCustomerId === customer.customerId
+                              ? "Copied"
+                              : "Copy customer ID"}
+                          </Button>
+                          {(workspace.role === "owner" || workspace.role === "admin") &&
+                          customer.grantId !== null ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              loading={revokingGrantId === customer.grantId}
+                              disabled={revokingGrantId !== null}
+                              onClick={() => void handleRevokeCustomerGrant(customer.grantId!)}
+                              aria-label={`Revoke access for ${customer.displayName}`}
+                            >
+                              Revoke access
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
                       <div className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -1634,6 +1726,95 @@ export function StaffApp({ pathname }: { pathname: string }) {
                   ))}
                 </ul>
               )}
+              {workspace.role === "owner" || workspace.role === "admin" ? (
+                <form
+                  className="mt-5 space-y-4 border-t border-slate-200 pt-5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleLinkCustomer();
+                  }}
+                >
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Link customer &amp; grant access
+                    </h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">
+                      Enter the email the customer uses to sign in to the portal. Linking grants the
+                      selected access purposes; the customer then grants AI and external-submission
+                      consents in the portal Access &amp; consent page.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField
+                      label="Customer login email"
+                      type="email"
+                      value={linkCustomerEmail}
+                      onChange={(event) => setLinkCustomerEmail(event.target.value)}
+                      disabled={linkCustomerBusy}
+                      required
+                    />
+                    <TextField
+                      label="Local customer number (optional)"
+                      value={linkLocalNumber}
+                      onChange={(event) => setLinkLocalNumber(event.target.value)}
+                      disabled={linkCustomerBusy}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="link-customer-shop"
+                      className="block text-sm font-medium text-slate-700"
+                    >
+                      Shop
+                    </label>
+                    <select
+                      id="link-customer-shop"
+                      value={linkShopId}
+                      onChange={(event) => setLinkShopId(event.target.value)}
+                      disabled={linkCustomerBusy}
+                      className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      required
+                    >
+                      <option value="">Select an active shop</option>
+                      {workspace.shops
+                        .filter((shop) => shop.status === "active")
+                        .map((shop) => (
+                          <option key={shop.id} value={shop.id}>
+                            {shop.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <fieldset>
+                    <legend className="text-sm font-medium text-slate-700">Access purposes</legend>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {CUSTOMER_GRANT_PURPOSES.map((purpose) => (
+                        <Checkbox
+                          key={purpose}
+                          label={CUSTOMER_GRANT_PURPOSE_LABELS[purpose] ?? purpose}
+                          checked={linkPurposes.includes(purpose)}
+                          disabled={linkCustomerBusy || purpose === "profile.read"}
+                          onChange={(event) =>
+                            setLinkPurposes((current) =>
+                              event.target.checked
+                                ? [...current, purpose]
+                                : current.filter((entry) => entry !== purpose),
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  </fieldset>
+                  <Button
+                    type="submit"
+                    variant="portal"
+                    loading={linkCustomerBusy}
+                    disabled={linkShopId.length === 0}
+                  >
+                    Link customer &amp; grant access
+                  </Button>
+                </form>
+              ) : null}
             </PortalCard>
             <PortalCard
               title="Customer assignments"

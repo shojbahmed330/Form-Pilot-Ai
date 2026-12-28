@@ -505,6 +505,33 @@ export async function loadCustomerVaultOrganizationId(): Promise<string> {
   return data;
 }
 
+export async function loadCustomerBusinessDirectory(): Promise<
+  Array<{ tenantId: string; organizationName: string }>
+> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("customer_list_business_directory");
+  if (error !== null) {
+    throw new PortalDataError(
+      mapDataError(error, "We could not load your business access directory."),
+    );
+  }
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((raw) => {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const record = raw as Record<string, unknown>;
+    if (typeof record.tenant_id !== "string") return [];
+    return [
+      {
+        tenantId: record.tenant_id,
+        organizationName:
+          typeof record.organization_name === "string" && record.organization_name.trim().length > 0
+            ? record.organization_name
+            : `Business ${record.tenant_id.slice(0, 8)}`,
+      },
+    ];
+  });
+}
+
 export async function loadConsentPolicies(): Promise<ConsentPolicyRecord[]> {
   const client = requireClient();
   const { data: userData, error: userError } = await client.auth.getUser();

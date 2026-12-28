@@ -33,6 +33,8 @@ const createStaffDocumentUploadToken = vi.fn();
 const setStaffActiveOrganization = vi.fn();
 const createStaffShop = vi.fn();
 const createOrganizationWithShop = vi.fn();
+const linkStaffCustomerByEmail = vi.fn();
+const revokeStaffCustomerGrant = vi.fn();
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
@@ -51,6 +53,15 @@ vi.mock("./api", () => ({
   setStaffActiveOrganization: (...args: unknown[]) => setStaffActiveOrganization(...args),
   createStaffShop: (...args: unknown[]) => createStaffShop(...args),
   createOrganizationWithShop: (...args: unknown[]) => createOrganizationWithShop(...args),
+  linkStaffCustomerByEmail: (...args: unknown[]) => linkStaffCustomerByEmail(...args),
+  revokeStaffCustomerGrant: (...args: unknown[]) => revokeStaffCustomerGrant(...args),
+  CUSTOMER_GRANT_PURPOSES: [
+    "profile.read",
+    "profile.write",
+    "documents.read",
+    "documents.write",
+    "applications.manage",
+  ],
   updateStaffMemberRole: (...args: unknown[]) => updateStaffMemberRole(...args),
   removeStaffMember: (...args: unknown[]) => removeStaffMember(...args),
   updateOrganization: (...args: unknown[]) => updateOrganization(...args),
@@ -364,6 +375,8 @@ beforeEach(() => {
   setStaffActiveOrganization.mockReset();
   createStaffShop.mockReset();
   createOrganizationWithShop.mockReset();
+  linkStaffCustomerByEmail.mockReset();
+  revokeStaffCustomerGrant.mockReset();
 });
 
 describe("StaffApp", () => {
@@ -458,6 +471,68 @@ describe("StaffApp", () => {
     const select = await screen.findByLabelText("Choose a linked customer");
     fireEvent.change(select, { target: { value: linkedCustomer.customerId } });
     expect(screen.getByLabelText("Customer ID")).toHaveValue(linkedCustomer.customerId);
+  });
+
+  it("links a customer by email with scoped purposes and revokes access", async () => {
+    const linkedCustomer = {
+      customerId: "e8429e1e-1b2f-4ff3-b493-2de229be02fd",
+      displayName: "New Customer",
+      email: "new.customer@example.test",
+      phone: null,
+      shopId: "shop-1",
+      shopName: "Main Shop",
+      localCustomerNumber: "FP-0002",
+      linkedAt: "2026-12-29T10:00:00.000Z",
+      grantId: "grant-linked-1",
+      grantPurposes: ["profile.read", "applications.manage"],
+    };
+    loadStaffWorkspace
+      .mockResolvedValueOnce({ ...workspace, customers: [] })
+      .mockResolvedValue({ ...workspace, customers: [linkedCustomer] });
+    linkStaffCustomerByEmail.mockResolvedValue({
+      customerId: linkedCustomer.customerId,
+      linkId: "link-1",
+      grantId: linkedCustomer.grantId,
+      shopId: "shop-1",
+      purposes: linkedCustomer.grantPurposes,
+      localCustomerNumber: "FP-0002",
+      email: linkedCustomer.email,
+    });
+    revokeStaffCustomerGrant.mockResolvedValue(undefined);
+
+    renderApp("/app/customers");
+
+    await screen.findByRole("heading", { name: "Linked customers" });
+    fireEvent.change(screen.getByLabelText("Customer login email"), {
+      target: { value: "new.customer@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText("Local customer number (optional)"), {
+      target: { value: "FP-0002" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /link customer & grant access/i }));
+
+    await waitFor(() =>
+      expect(linkStaffCustomerByEmail).toHaveBeenCalledWith({
+        email: "new.customer@example.test",
+        shopId: "shop-1",
+        purposes: [
+          "profile.read",
+          "profile.write",
+          "documents.read",
+          "documents.write",
+          "applications.manage",
+        ],
+        localCustomerNumber: "FP-0002",
+      }),
+    );
+    expect(
+      await screen.findByText(/Customer linked \(new\.customer@example\.test\)/),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("New Customer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke access for New Customer" }));
+    await waitFor(() => expect(revokeStaffCustomerGrant).toHaveBeenCalledWith("grant-linked-1"));
+    expect(await screen.findByText("Customer access grant revoked.")).toBeInTheDocument();
   });
 
   it("switches organization from the header workspace selector", async () => {

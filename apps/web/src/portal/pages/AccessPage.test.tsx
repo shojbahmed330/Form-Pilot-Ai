@@ -8,6 +8,7 @@ const revokeCustomerAccessGrant = vi.fn();
 const loadConsentPolicies = vi.fn();
 const loadCustomerConsents = vi.fn();
 const loadCustomerVaultOrganizationId = vi.fn();
+const loadCustomerBusinessDirectory = vi.fn();
 const grantCustomerConsent = vi.fn();
 const revokeCustomerConsent = vi.fn();
 
@@ -17,6 +18,7 @@ vi.mock("../api", () => ({
   loadConsentPolicies: (...args: unknown[]) => loadConsentPolicies(...args),
   loadCustomerConsents: (...args: unknown[]) => loadCustomerConsents(...args),
   loadCustomerVaultOrganizationId: (...args: unknown[]) => loadCustomerVaultOrganizationId(...args),
+  loadCustomerBusinessDirectory: (...args: unknown[]) => loadCustomerBusinessDirectory(...args),
   grantCustomerConsent: (...args: unknown[]) => grantCustomerConsent(...args),
   revokeCustomerConsent: (...args: unknown[]) => revokeCustomerConsent(...args),
   PortalDataError: class PortalDataError extends Error {},
@@ -54,11 +56,13 @@ beforeEach(() => {
   loadConsentPolicies.mockReset();
   loadCustomerConsents.mockReset();
   loadCustomerVaultOrganizationId.mockReset();
+  loadCustomerBusinessDirectory.mockReset();
   grantCustomerConsent.mockReset();
   revokeCustomerConsent.mockReset();
   loadConsentPolicies.mockResolvedValue([]);
   loadCustomerConsents.mockResolvedValue([]);
   loadCustomerVaultOrganizationId.mockResolvedValue("00000000-0000-4000-8000-000000000001");
+  loadCustomerBusinessDirectory.mockResolvedValue([]);
 });
 
 describe("AccessPage", () => {
@@ -200,6 +204,65 @@ describe("AccessPage", () => {
     });
     expect(await screen.findByRole("button", { name: "Revoke consent" })).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
+  });
+
+  it("lets a customer choose among multiple business grants before granting AI consent", async () => {
+    loadCustomerAccessGrants.mockResolvedValue([
+      {
+        id: "grant-a",
+        tenantId: "tenant-a",
+        purposes: ["profile.read", "applications.manage"],
+        status: "active",
+        grantedAt: "2026-12-20T10:00:00.000Z",
+        expiresAt: null,
+        revokedAt: null,
+      },
+      {
+        id: "grant-b",
+        tenantId: "tenant-b",
+        purposes: ["profile.read", "applications.manage"],
+        status: "active",
+        grantedAt: "2026-12-21T10:00:00.000Z",
+        expiresAt: null,
+        revokedAt: null,
+      },
+    ]);
+    loadCustomerBusinessDirectory.mockResolvedValue([
+      { tenantId: "tenant-a", organizationName: "Alpha Shop" },
+      { tenantId: "tenant-b", organizationName: "Beta Shop" },
+    ]);
+    loadConsentPolicies.mockResolvedValue([
+      {
+        id: "policy-ai-extract",
+        purpose: "ai_extraction",
+        version: "2026-12-20-external-ai-v1",
+        locale: "en",
+        title: "AI document extraction consent",
+        textMd: "Documents are sent through OpenRouter.",
+        textHash: "a".repeat(64),
+        effectiveFrom: "2026-12-19T00:00:00.000Z",
+        retiredAt: null,
+      },
+    ]);
+    loadCustomerConsents.mockResolvedValue([]);
+    grantCustomerConsent.mockResolvedValue({
+      consentId: "consent-b",
+      purpose: "ai_extraction",
+    });
+
+    renderPage();
+
+    const selector = await screen.findByLabelText("Choose business for consent");
+    expect(selector).toHaveValue("tenant-a");
+    expect(screen.getByRole("option", { name: "Alpha Shop" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Beta Shop" })).toBeInTheDocument();
+
+    fireEvent.change(selector, { target: { value: "tenant-b" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Grant consent" }));
+
+    await waitFor(() => {
+      expect(grantCustomerConsent).toHaveBeenCalledWith("tenant-b", "policy-ai-extract");
+    });
   });
 
   it("shows Bengali consent notice by default and switches to English", async () => {

@@ -384,6 +384,64 @@ export async function createStaffAssignment(
   }
 }
 
+export const CUSTOMER_GRANT_PURPOSES = [
+  "profile.read",
+  "profile.write",
+  "documents.read",
+  "documents.write",
+  "applications.manage",
+] as const;
+
+export async function linkStaffCustomerByEmail(input: {
+  email: string;
+  shopId: string;
+  purposes: string[];
+  localCustomerNumber?: string;
+}): Promise<{
+  customerId: string;
+  linkId: string;
+  grantId: string;
+  shopId: string;
+  purposes: string[];
+  localCustomerNumber: string | null;
+  email: string;
+}> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("staff_link_customer_by_email", {
+    p_email: input.email,
+    p_shop_id: input.shopId,
+    p_purposes: input.purposes,
+    p_local_customer_number: input.localCustomerNumber ?? null,
+  });
+  if (error !== null || data === null) {
+    throw new StaffDataError(mapStaffRpcError(error?.message ?? ""));
+  }
+  const record = data as Record<string, unknown>;
+  return {
+    customerId: String(record.customer_id),
+    linkId: String(record.link_id),
+    grantId: String(record.grant_id),
+    shopId: String(record.shop_id),
+    purposes: Array.isArray(record.purposes)
+      ? record.purposes.filter((value): value is string => typeof value === "string")
+      : [],
+    localCustomerNumber:
+      typeof record.local_customer_number === "string" ? record.local_customer_number : null,
+    email: typeof record.email === "string" ? record.email : input.email,
+  };
+}
+
+export async function revokeStaffCustomerGrant(grantId: string, reason = ""): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("staff_revoke_customer_grant", {
+    p_grant_id: grantId,
+    p_reason: reason.trim().length > 0 ? reason.trim() : null,
+  });
+  if (error !== null) {
+    throw new StaffDataError(mapStaffRpcError(error.message));
+  }
+}
+
 export async function removeStaffAssignment(assignmentId: string): Promise<void> {
   const client = requireClient();
   const { error } = await client.rpc("staff_remove_assignment", {
@@ -1247,6 +1305,33 @@ function mapStaffRpcError(message: string): string {
   if (normalized.includes("organization_required")) {
     return "Choose an organization first.";
   }
+  if (normalized.includes("customer_email_invalid")) {
+    return "Enter a valid customer login email.";
+  }
+  if (normalized.includes("customer_not_active")) {
+    return "That customer account is not active.";
+  }
+  if (normalized.includes("customer_grant_purposes_invalid")) {
+    return "Choose valid access purposes.";
+  }
+  if (normalized.includes("customer_grant_profile_read_required")) {
+    return "View profile access is required to list the customer.";
+  }
+  if (normalized.includes("local_customer_number_invalid")) {
+    return "Local customer number must be 100 characters or fewer.";
+  }
+  if (normalized.includes("shop_not_found")) {
+    return "Choose an active shop in this organization.";
+  }
+  if (normalized.includes("grant_not_found")) {
+    return "That access grant was not found.";
+  }
+  if (normalized.includes("grant_not_active")) {
+    return "That access grant is already revoked or expired.";
+  }
+  if (normalized.includes("grant_reason_invalid")) {
+    return "Reason must be 500 characters or fewer.";
+  }
   if (normalized.includes("invalid_assignment_role")) {
     return "Assignment role must be operator or reviewer.";
   }
@@ -1254,7 +1339,7 @@ function mapStaffRpcError(message: string): string {
     return "The member's role must match the assignment role.";
   }
   if (normalized.includes("customer_not_found")) {
-    return "Customer ID was not found.";
+    return "No customer account was found for that email or Customer ID. Ask the customer to register in the portal first.";
   }
   if (normalized.includes("assignment_not_found")) {
     return "That assignment no longer exists.";

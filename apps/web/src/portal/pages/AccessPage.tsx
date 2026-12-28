@@ -4,6 +4,7 @@ import {
   grantCustomerConsent,
   loadConsentPolicies,
   loadCustomerAccessGrants,
+  loadCustomerBusinessDirectory,
   loadCustomerConsents,
   loadCustomerVaultOrganizationId,
   PortalDataError,
@@ -105,6 +106,10 @@ export function AccessPage() {
   const [policies, setPolicies] = useState<ConsentPolicyRecord[]>([]);
   const [consents, setConsents] = useState<CustomerConsentRecord[]>([]);
   const [vaultOrganizationId, setVaultOrganizationId] = useState<string | null>(null);
+  const [businesses, setBusinesses] = useState<
+    Array<{ tenantId: string; organizationName: string }>
+  >([]);
+  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(null);
   const [consentLocale, setConsentLocale] = useState<ConsentLocale>("bn");
   const [consentError, setConsentError] = useState<string | null>(null);
   const [consentNotice, setConsentNotice] = useState<{
@@ -135,14 +140,17 @@ export function AccessPage() {
     if (!canLoad) return;
     setConsentError(null);
     try {
-      const [nextPolicies, nextConsents, nextVaultOrganizationId] = await Promise.all([
-        loadConsentPolicies(),
-        loadCustomerConsents(),
-        loadCustomerVaultOrganizationId(),
-      ]);
+      const [nextPolicies, nextConsents, nextVaultOrganizationId, nextBusinesses] =
+        await Promise.all([
+          loadConsentPolicies(),
+          loadCustomerConsents(),
+          loadCustomerVaultOrganizationId(),
+          loadCustomerBusinessDirectory(),
+        ]);
       setPolicies(nextPolicies);
       setConsents(nextConsents);
       setVaultOrganizationId(nextVaultOrganizationId);
+      setBusinesses(nextBusinesses);
     } catch (loadError) {
       setConsentError(accessError(loadError));
     }
@@ -207,7 +215,16 @@ export function AccessPage() {
     }
   };
 
-  const primaryTenantId = grants.find((grant) => grant.status === "active")?.tenantId ?? null;
+  const activeTenantIds = [
+    ...new Set(grants.filter((grant) => grant.status === "active").map((grant) => grant.tenantId)),
+  ];
+  const effectiveTenantId =
+    selectedTenantId !== null && activeTenantIds.includes(selectedTenantId)
+      ? selectedTenantId
+      : (activeTenantIds[0] ?? null);
+  const businessName = (tenantId: string) =>
+    businesses.find((entry) => entry.tenantId === tenantId)?.organizationName ??
+    `Business ${tenantId.slice(0, 8)}`;
 
   if (loading) {
     return (
@@ -397,12 +414,49 @@ export function AccessPage() {
             </Alert>
           ) : null}
 
+          {activeTenantIds.length > 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <h3 className="text-sm font-semibold text-slate-900">Business consent workspace</h3>
+              <p className="mt-1 text-xs leading-5 text-slate-600">
+                AI and external-submission consents are recorded separately for each business access
+                grant you approve.
+              </p>
+              {activeTenantIds.length > 1 ? (
+                <div className="mt-3">
+                  <label
+                    htmlFor="consent-business"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Choose business
+                  </label>
+                  <select
+                    id="consent-business"
+                    aria-label="Choose business for consent"
+                    value={effectiveTenantId ?? ""}
+                    onChange={(event) => setSelectedTenantId(event.target.value)}
+                    className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 sm:max-w-md"
+                  >
+                    {activeTenantIds.map((tenantId) => (
+                      <option key={tenantId} value={tenantId}>
+                        {businessName(tenantId)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : effectiveTenantId === null ? null : (
+                <p className="mt-2 text-sm font-semibold text-slate-900">
+                  {businessName(effectiveTenantId)}
+                </p>
+              )}
+            </div>
+          ) : null}
+
           <ul className="space-y-4" aria-label="Consent policies">
             {AI_CONSENT_PURPOSES.map((purpose) => {
               const policy = activePolicyForPurpose(policies, purpose, consentLocale);
               if (policy === undefined) return null;
               const tenantId =
-                purpose === "document_storage" ? vaultOrganizationId : primaryTenantId;
+                purpose === "document_storage" ? vaultOrganizationId : effectiveTenantId;
               if (tenantId === null) return null;
               const matchingPolicyIds = new Set(
                 policies
