@@ -313,13 +313,35 @@ export function StaffChatPanel() {
                         </div>
                       </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => navigate("/app/autopilot")}
-                      className="inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
-                    >
-                      Open Autopilot
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      {message.job.canAdvance === true ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void sendMessage("advance")}
+                          className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Advance job
+                        </button>
+                      ) : null}
+                      {message.job.canApprove === true ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void sendMessage("approve")}
+                          className="inline-flex min-h-9 items-center rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          Approve &amp; Submit
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => navigate("/app/autopilot")}
+                        className="inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+                      >
+                        Open Autopilot
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

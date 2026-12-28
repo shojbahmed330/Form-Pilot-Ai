@@ -26,6 +26,8 @@ export type StaffChatReply = {
     title: string;
     status: string;
     instruction: string;
+    canAdvance?: boolean;
+    canApprove?: boolean;
     documentRequest?: {
       requestId: string;
       url: string;

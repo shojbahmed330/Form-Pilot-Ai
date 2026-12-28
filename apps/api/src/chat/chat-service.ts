@@ -1,5 +1,6 @@
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { isUuid } from "@formpilot/shared/ids";
+import { AUTOMATION_ACTIVE_STATUSES } from "@formpilot/shared/orchestrator";
 import { requireStaff } from "../auth/guards.js";
 import type { Principal, StaffPrincipal } from "../auth/principal.js";
 import {
@@ -56,6 +57,8 @@ export type ChatReply = {
     title: string;
     status: string;
     instruction: string;
+    canAdvance: boolean;
+    canApprove: boolean;
     documentRequest?: {
       requestId: string;
       url: string;
@@ -89,7 +92,7 @@ const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_SECONDS = 1800;
 const HELP_MESSAGE =
-  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
+  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• advance — advance the current job to its next step\n• approve — record customer approval and submit the current job (when awaiting approval)\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
 
@@ -199,6 +202,16 @@ export class StaffChatService {
     if (/^(status|job status|check status)$/i.test(message)) {
       return await this.handleJobStatus(staff, memberId, input.sessionId, input.jobId);
     }
+    if (/^(advance|approve|approve & submit|approve and submit)$/i.test(message)) {
+      return await this.handleJobAction(
+        staff,
+        accessToken,
+        memberId,
+        input.sessionId,
+        input.jobId,
+        message.toLowerCase(),
+      );
+    }
     const inviteMatch = /^invite\s+(\S+@\S+)\s+as\s+(owner|admin|operator|reviewer)$/i.exec(
       message,
     );
@@ -266,6 +279,78 @@ export class StaffChatService {
     const programMatch = /to\s+(.+?)\s+at\s+/i.exec(timeline.job.instructionText);
     const title = programMatch?.[1] ? `Apply for ${programMatch[1].trim()}` : "Application job";
     return await this.buildJobReply(staff, timeline.job, title, contact.name, false);
+  }
+
+  private async handleJobAction(
+    staff: StaffPrincipal,
+    accessToken: string,
+    memberId: string,
+    sessionIdInput: unknown,
+    jobIdInput: unknown,
+    action: string,
+  ): Promise<ChatReply> {
+    if (typeof sessionIdInput !== "string" || !isUuid(sessionIdInput)) {
+      return { kind: "info", reply: "Connect a customer first, then start an application." };
+    }
+    const session = await this.requireActiveSession(staff, memberId, sessionIdInput);
+    if (typeof jobIdInput !== "string" || !isUuid(jobIdInput)) {
+      return {
+        kind: "info",
+        reply: "No application job yet. Type `apply for <role> at https://...` to start one.",
+      };
+    }
+    if (this.orchestrator === undefined) {
+      throw new ApiError("dependency_unavailable", "Autopilot service is not configured.");
+    }
+    let timeline;
+    try {
+      timeline = await this.orchestrator.getJob(staff, jobIdInput);
+    } catch {
+      return { kind: "info", reply: "That application job was not found." };
+    }
+    if (timeline.job.customerId !== session.customer_id) {
+      return { kind: "info", reply: "That application job belongs to a different customer." };
+    }
+    const isApprove = action.startsWith("approve");
+    if (isApprove && timeline.job.status !== "awaiting_approval") {
+      return {
+        kind: "info",
+        reply: `Job is currently "${timeline.job.status.replace(/_/g, " ")}". ${timeline.job.status === "ready_for_submission" ? "Type `advance` first, then approve when it asks for approval." : "Approval is available only when the job status is awaiting approval."}`,
+      };
+    }
+    if (isApprove) {
+      try {
+        await this.postRpcWithUserToken(
+          "staff_record_assisted_customer_approval",
+          {
+            p_application_id: timeline.job.applicationId,
+            p_note: "Customer approved (operator-attested via chat)",
+          },
+          accessToken,
+        );
+      } catch {
+        // The application may already have an approval; approveJob remains authoritative.
+      }
+    }
+    let updated;
+    try {
+      updated = isApprove
+        ? await this.orchestrator.approveJob(staff, jobIdInput)
+        : await this.orchestrator.advanceJob(staff, jobIdInput);
+    } catch {
+      throw new ApiError(
+        "conflict",
+        isApprove ? "Job cannot be approved right now." : "Job cannot be advanced right now.",
+      );
+    }
+    const contact = await this.resolveCustomerContact(session.customer_id);
+    const programMatch = /to\s+(.+?)\s+at\s+/i.exec(updated.instructionText);
+    const title = programMatch?.[1] ? `Apply for ${programMatch[1].trim()}` : "Application job";
+    const base = await this.buildJobReply(staff, updated, title, contact.name, false);
+    if (isApprove) {
+      base.reply = `Customer approval recorded (operator-attested via chat). ${base.reply}`;
+    }
+    return base;
   }
 
   private async handleInviteStaff(
@@ -698,6 +783,10 @@ export class StaffChatService {
         title,
         status: job.status,
         instruction: job.instructionText,
+        canAdvance:
+          (AUTOMATION_ACTIVE_STATUSES as readonly string[]).includes(job.status) ||
+          job.status === "awaiting_clarification",
+        canApprove: job.status === "awaiting_approval",
         ...(documentRequest === undefined ? {} : { documentRequest }),
       },
     };
