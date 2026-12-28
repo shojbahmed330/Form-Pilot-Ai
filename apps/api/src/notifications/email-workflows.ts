@@ -208,7 +208,7 @@ const TEMPLATES: Record<EmailWorkflowPurpose, EmailTemplate> = {
     body: [
       "Hello {{recipient_name}},",
       "{{inviter_name}} invited you to join {{organization_name}} on FormPilot as {{role}}.",
-      "Open this single-use invitation link before it expires:",
+      "Open this single-use invitation link before it expires. If you do not have an account yet, you will create one with this link:",
       "{{action_url}}",
       "If you were not expecting this invitation, contact the business owner.",
     ],

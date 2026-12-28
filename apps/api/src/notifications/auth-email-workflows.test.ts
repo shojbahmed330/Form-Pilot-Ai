@@ -280,7 +280,7 @@ describe("auth email workflows integration", () => {
     expect(invitation.status).toBe("manual_required");
     expect(invitation.manualDelivery?.token).toBeUndefined();
     expect(invitation.manualDelivery?.actionUrl).toContain(
-      `https://app.formpilot.test/app?invitationToken=${inviteToken}`,
+      `https://app.formpilot.test/portal/accept-invite?token=${inviteToken}`,
     );
     expect(invitation.manualDelivery?.text).toContain("Example Business");
     expect(invitation.manualDelivery?.text).toContain("Owner Person");

@@ -29,7 +29,9 @@
   - `GET /v1/notifications/email/status` — safe provider/domain/live flags.
   - `POST /v1/auth/register` — Supabase admin signup link + verification email via Resend; deletes unconfirmed auth user if delivery fails; never returns link/token.
   - `POST /v1/auth/password-reset` — rate-limited, generic response; recovery link sent only by email.
-  - `POST /v1/staff/invitations/email` — Owner/Admin only; validates pending invitation token hash server-side; sends invitation link; returns `manualDelivery` only when live email is unavailable.
+  - `POST /v1/staff/invitations/email` — Owner/Admin only; validates pending invitation token hash server-side; sends invitation link (`/portal/accept-invite?token=...`); returns `manualDelivery` only when live email is unavailable.
+  - `POST /v1/staff/invitations/inspect` (public, token-bearing) — validates pending/expired token and returns minimal invitation info (`email`, `role`, `organizationName`, `expiresAt`).
+  - `POST /v1/staff/invitations/accept` (public, token-bearing) — for a **new email with no account**: validates token, creates the staff auth user (`email_confirm=true`, `app_metadata.role` = invited role, `account_type=staff`), signs in as that user server-side, calls `staff_accept_invitation` with the user token, records membership, and returns safe org/role/member info. Existing accounts get a conflict guiding them to sign in; failed acceptance deletes the newly created auth user best-effort. New page: `apps/web/src/portal/pages/AcceptInvitePage.tsx` at `/portal/accept-invite?token=...` (full name + password → create account & join → sign in at `/portal/login?returnTo=/app`).
   - `POST /v1/customers/invitations/email` — Owner/Admin only; verifies linked active customer with active `profile.read` grant, generates a Supabase magic link server-side (`/portal/access`) and emails it via `customer_invitation` template; never returns the link/token; audits `customer.invitation_emailed` (delivery id only). Fails closed when email delivery is disabled.
 - New `apps/api/src/notifications/otp-routes.ts` (registered when `otpService` is available):
   - `GET /v1/notifications/otp/status` — `{otpAvailable, emailDeliveryEnabled, smsDeliveryEnabled}`.
@@ -61,6 +63,9 @@
 - `apps/api/src/notifications/otp-service.test.ts` — send via email, SMS fallback/explicit SMS, missing contact/disabled fail-closed, HMAC hash/no raw code leakage, verify success, cooldown/expired/locked/snapshot error mapping, route auth/body.
 - `supabase/tests/email_sms_otp_delivery.sql` — privilege checks (anon/authenticated denied), register/cooldown/delivery metadata, wrong-code attempt persistence, verify creates `customer_otp` approval + status history + audit, replay rejected, lockout persisted, expiry persisted, snapshot-change cancel, validation, service-role invitation recipient helper (linked/unlinked/unknown/operator denied).
 - `apps/web/src/staff/StaffApp.test.tsx` — invitation email hides token when sent, manual fallback retains token, linked-customer invite email button, OTP send/verify UI; `apps/web/src/auth/email-auth-api.test.ts` — live-status fallback/error mapping.
+- `apps/api/src/auth/staff-invitation-onboarding.ts` + `.test.ts` — invite inspection, pending/expired/accepted checks, new-account creation, user-token `staff_accept_invitation` call, existing-account conflict, cleanup on failure, public routes.
+- `apps/web/src/portal/pages/AcceptInvitePage.test.tsx` — inspection, new-account creation form, missing/invalid token, existing-account guidance, validation.
+- Hosted smoke (2026-12-29): synthetic invitation → inspect → accept new account → login shows `app_metadata.role=reviewer` → `staff_list_my_workspaces` returns active workspace; replay returns 409; synthetic member/auth user/invitation cleaned up.
 
 ## Remaining owner/external actions for live delivery
 

@@ -2,6 +2,7 @@ import { buildApp } from "./app.js";
 import { loadOpenRouterProvider } from "./ai/openrouter-provider.js";
 import { loadAuditArchiveDependencies } from "./audit/runtime.js";
 import { loadSupabaseSessionResolver } from "./auth/supabase-session-resolver.js";
+import { loadStaffInvitationOnboardingService } from "./auth/staff-invitation-onboarding.js";
 import { loadApiEnv } from "./config/env.js";
 import { loadDocumentRequestDependencies } from "./document-requests/runtime.js";
 import { loadDocumentAccessDependencies } from "./documents/runtime.js";
@@ -21,6 +22,7 @@ const documentAccess = loadDocumentAccessDependencies(process.env);
 const documentUpload = loadDocumentUploadService(process.env);
 const aiProvider = loadOpenRouterProvider(process.env);
 const emailRuntime = loadEmailRuntimeDependencies(process.env);
+const staffInvitationOnboarding = loadStaffInvitationOnboardingService(process.env);
 const orchestrator = loadOrchestratorRuntime(process.env, {
   ...(emailRuntime.emailWorkflows === undefined
     ? {}
@@ -58,6 +60,7 @@ const app = buildApp({
   ...(handoffs === undefined ? {} : { handoffs }),
   ...(relay === undefined ? {} : { relay }),
   ...(emailRuntime.authEmails === undefined ? {} : { emailAuth: emailRuntime.authEmails }),
+  ...(staffInvitationOnboarding === undefined ? {} : { staffInvitationOnboarding }),
   ...(emailRuntime.otpService === undefined ? {} : { otpService: emailRuntime.otpService }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),

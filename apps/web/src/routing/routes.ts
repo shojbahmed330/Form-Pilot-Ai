@@ -56,6 +56,14 @@ export const APP_ROUTES: readonly AppRoute[] = [
     layout: "auth",
   },
   {
+    id: "portal-accept-invite",
+    path: "/portal/accept-invite",
+    title: "Accept staff invitation",
+    description: "Create a staff account and join a FormPilot AI organization workspace.",
+    access: "public",
+    layout: "auth",
+  },
+  {
     id: "portal-forgot-password",
     path: "/portal/forgot-password",
     title: "Reset password",

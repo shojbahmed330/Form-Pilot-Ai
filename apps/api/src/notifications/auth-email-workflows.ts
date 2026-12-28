@@ -306,7 +306,9 @@ export class AuthEmailWorkflowService {
         ? Promise.resolve("Business Owner")
         : this.resolveMemberName(staff.memberId, "Business Owner"),
     ]);
-    const actionUrl = `${this.appBaseUrl}/app?invitationToken=${encodeURIComponent(input.token.trim())}`;
+    const actionUrl = `${this.appBaseUrl}/portal/accept-invite?token=${encodeURIComponent(
+      input.token.trim(),
+    )}`;
 
     let delivered;
     try {

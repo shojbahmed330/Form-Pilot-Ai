@@ -34,6 +34,11 @@ const ResetPasswordPage = lazy(() =>
     default: module.ResetPasswordPage,
   })),
 );
+const AcceptInvitePage = lazy(() =>
+  import("./pages/AcceptInvitePage").then((module) => ({
+    default: module.AcceptInvitePage,
+  })),
+);
 const AccessPage = lazy(() =>
   import("./pages/AccessPage").then((module) => ({ default: module.AccessPage })),
 );
@@ -114,6 +119,14 @@ export function PortalApp({ pathname }: PortalAppProps) {
     return (
       <Suspense fallback={<SessionLoading title="Loading sign in" />}>
         <LoginPage />
+      </Suspense>
+    );
+  }
+
+  if (normalized === "/portal/accept-invite") {
+    return (
+      <Suspense fallback={<SessionLoading title="Loading invitation" />}>
+        <AcceptInvitePage />
       </Suspense>
     );
   }
