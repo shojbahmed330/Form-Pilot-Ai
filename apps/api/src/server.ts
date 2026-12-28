@@ -3,6 +3,7 @@ import { loadOpenRouterProvider } from "./ai/openrouter-provider.js";
 import { loadAuditArchiveDependencies } from "./audit/runtime.js";
 import { loadSupabaseSessionResolver } from "./auth/supabase-session-resolver.js";
 import { loadStaffInvitationOnboardingService } from "./auth/staff-invitation-onboarding.js";
+import { loadStaffChatService } from "./chat/chat-service.js";
 import { loadApiEnv } from "./config/env.js";
 import { loadDocumentRequestDependencies } from "./document-requests/runtime.js";
 import { loadDocumentAccessDependencies } from "./documents/runtime.js";
@@ -28,6 +29,13 @@ const orchestrator = loadOrchestratorRuntime(process.env, {
     ? {}
     : { emailWorkflows: emailRuntime.emailWorkflows }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
+});
+const staffChat = loadStaffChatService(process.env, {
+  ...(emailRuntime.emailWorkflows === undefined
+    ? {}
+    : { emailWorkflows: emailRuntime.emailWorkflows }),
+  ...(emailRuntime.smsWorkflows === undefined ? {} : { smsWorkflows: emailRuntime.smsWorkflows }),
+  ...(orchestrator === undefined ? {} : { orchestrator }),
 });
 const documentRequests = loadDocumentRequestDependencies(process.env, {
   ...(orchestrator === undefined
@@ -61,6 +69,7 @@ const app = buildApp({
   ...(relay === undefined ? {} : { relay }),
   ...(emailRuntime.authEmails === undefined ? {} : { emailAuth: emailRuntime.authEmails }),
   ...(staffInvitationOnboarding === undefined ? {} : { staffInvitationOnboarding }),
+  ...(staffChat === undefined ? {} : { staffChat }),
   ...(emailRuntime.otpService === undefined ? {} : { otpService: emailRuntime.otpService }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),

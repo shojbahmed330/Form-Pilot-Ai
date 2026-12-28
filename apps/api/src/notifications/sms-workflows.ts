@@ -13,6 +13,7 @@ export const SMS_WORKFLOW_PURPOSES = [
   "consent_update",
   "application_status",
   "business_notification",
+  "connect_otp",
 ] as const;
 export type SmsWorkflowPurpose = (typeof SMS_WORKFLOW_PURPOSES)[number];
 
@@ -81,6 +82,10 @@ const TEMPLATES: Record<SmsWorkflowPurpose, { templateKey: string; body: string 
   business_notification: {
     templateKey: "business_notification",
     body: "FormPilot business notice: {{notification_title}}. {{notification_summary}}",
+  },
+  connect_otp: {
+    templateKey: "connect_otp",
+    body: "FormPilot: {{code}} is your customer connection code. It expires in {{expires_minutes}} minutes. Do not share this code.",
   },
 };
 

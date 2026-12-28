@@ -65,9 +65,11 @@ import {
   type StaffWorkspace,
 } from "./api";
 import { TextField } from "../portal/components/TextField";
+import { StaffChatPanel } from "./StaffChatPanel";
 import { WebsiteRegistryPanel } from "./WebsiteRegistryPanel";
 
 type StaffPage =
+  | "chat"
   | "overview"
   | "staff"
   | "customers"
@@ -340,6 +342,12 @@ const NAV_ITEMS: Array<{
   roles: readonly StaffWorkspace["role"][];
 }> = [
   {
+    id: "chat",
+    href: "/app/chat",
+    label: "Chat",
+    roles: ["owner", "admin", "operator"],
+  },
+  {
     id: "overview",
     href: "/app",
     label: "Overview",
@@ -382,6 +390,7 @@ const NAV_ITEMS: Array<{
 function resolvePage(pathname: string): StaffPage {
   const normalized = pathname.replace(/\/+$/, "") || "/app";
   if (normalized === "/app" || normalized === "/app/overview") return "overview";
+  if (normalized === "/app/chat") return "chat";
   if (normalized === "/app/staff") return "staff";
   if (normalized === "/app/customers") return "customers";
   if (normalized === "/app/applications") return "applications";
@@ -1539,6 +1548,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
             {notice.message}
           </Alert>
         )}
+
+        {page === "chat" ? <StaffChatPanel /> : null}
 
         {page === "overview" ? (
           <>

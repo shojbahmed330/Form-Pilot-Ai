@@ -1,0 +1,453 @@
+import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "../app.js";
+import type { Principal, StaffPrincipal } from "../auth/principal.js";
+import type { EmailWorkflowService } from "../notifications/email-workflows.js";
+import type { SmsWorkflowService } from "../notifications/sms-workflows.js";
+import type { AutomationOrchestratorService } from "../orchestrator/engine.js";
+import { StaffChatService } from "./chat-service.js";
+
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const memberId = "22222222-2222-4222-8222-222222222222";
+const customerId = "33333333-3333-4333-8333-333333333333";
+const authUserId = "44444444-4444-4444-8444-444444444444";
+const shopId = "55555555-5555-4555-8555-555555555555";
+const sessionId = "66666666-6666-4666-8666-666666666666";
+const jobId = "77777777-7777-4777-8777-777777777777";
+const applicationId = "88888888-8888-4888-8888-888888888888";
+const challengeId = "99999999-9999-4999-8999-999999999999";
+const sessionExpiresAt = "2026-12-29T10:30:00.000Z";
+const now = () => new Date("2026-12-29T10:00:00.000Z");
+const accessToken = "operator-access-token";
+
+const operator: StaffPrincipal = {
+  type: "staff",
+  userId: authUserId,
+  memberId,
+  tenantId,
+  role: "operator",
+};
+const customer: Principal = { type: "customer", userId: authUserId, tenantId, customerId };
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function createFakeBackend(options: { candidates?: unknown[] } = {}) {
+  const calls: Array<{
+    method: string;
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+  }> = [];
+  let activeSession: Record<string, unknown> | null = null;
+  const fetchImpl = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    const method = init.method ?? "GET";
+    const headers = Object.fromEntries(
+      Object.entries(init.headers ?? {}).map(([key, value]) => [key.toLowerCase(), String(value)]),
+    );
+    let body: Record<string, unknown> = {};
+    if (typeof init.body === "string" && init.body.length > 0) {
+      try {
+        body = JSON.parse(init.body) as Record<string, unknown>;
+      } catch {
+        body = {};
+      }
+    }
+    calls.push({ method, url: `${url.pathname}${url.search}`, headers, body });
+
+    if (url.pathname === "/rest/v1/rpc/staff_chat_find_customer") {
+      if (headers.authorization !== `Bearer ${accessToken}`) {
+        return jsonResponse({ message: "staff_auth_required" }, 400);
+      }
+      return jsonResponse(
+        options.candidates ?? [
+          {
+            customer_id: customerId,
+            display_name: "Shojib Ahmed",
+            email: "rajshahi.jibon@gmail.com",
+            phone: "+8801700000000",
+          },
+        ],
+      );
+    }
+    if (url.pathname === "/rest/v1/shops") {
+      return jsonResponse([{ id: shopId }]);
+    }
+    if (url.pathname === "/rest/v1/organizations") {
+      return jsonResponse([{ name: "Unique" }]);
+    }
+    if (url.pathname === "/rest/v1/rpc/chat_connect_challenge_register") {
+      return jsonResponse({
+        challenge_id: body.p_challenge_id,
+        expires_at: body.p_expires_at,
+        channel: body.p_channel,
+        destination_masked: body.p_destination_masked,
+      });
+    }
+    if (url.pathname === "/rest/v1/rpc/chat_connect_challenge_verify") {
+      return jsonResponse({
+        ok: true,
+        session_id: sessionId,
+        organization_id: tenantId,
+        customer_id: customerId,
+        expires_at: sessionExpiresAt,
+      });
+    }
+    if (url.pathname === "/rest/v1/rpc/staff_link_customer_by_email") {
+      if (headers.authorization !== `Bearer ${accessToken}`) {
+        return jsonResponse({ message: "staff_auth_required" }, 400);
+      }
+      return jsonResponse({
+        customer_id: customerId,
+        link_id: "link-1",
+        grant_id: "grant-1",
+        shop_id: shopId,
+        shop_name: "Main Shop",
+        purposes: body.p_purposes,
+        local_customer_number: null,
+        email: body.p_email,
+        assignment_id: "assignment-1",
+      });
+    }
+    if (url.pathname === "/rest/v1/customer_auth_identities") {
+      return jsonResponse([{ auth_user_id: authUserId }]);
+    }
+    if (url.pathname === `/auth/v1/admin/users/${authUserId}`) {
+      return jsonResponse({
+        id: authUserId,
+        email: "rajshahi.jibon@gmail.com",
+        user_metadata: { full_name: "Shojib Ahmed" },
+      });
+    }
+    if (url.pathname === "/rest/v1/customer_profile_versions") {
+      return jsonResponse([{ id: "profile-version-1" }]);
+    }
+    if (url.pathname === "/rest/v1/customer_profile_fields") {
+      return jsonResponse([
+        { field_name: "phone", field_value: "+8801700000000", status: "verified" },
+        { field_name: "full_name", field_value: "Shojib Ahmed", status: "verified" },
+      ]);
+    }
+    if (url.pathname === "/rest/v1/operator_customer_sessions" && method === "GET") {
+      return jsonResponse(activeSession === null ? [] : [activeSession]);
+    }
+    if (url.pathname === "/rest/v1/operator_customer_sessions" && method === "PATCH") {
+      return new Response("", { status: 200 });
+    }
+    return jsonResponse({ message: `unhandled ${method} ${url.pathname}` }, 404);
+  };
+
+  return {
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+    calls,
+    setActiveSession: (row: Record<string, unknown> | null) => {
+      activeSession = row;
+    },
+  };
+}
+
+function stubEmail(live: boolean) {
+  const deliver = vi.fn(async (input: { purpose: string; data?: Record<string, string> }) => ({
+    deliveryId: "email-1",
+    purpose: input.purpose,
+    status: live ? ("sent" as const) : ("manual_required" as const),
+  }));
+  return {
+    service: { liveDeliveryEnabled: live, deliver } as unknown as EmailWorkflowService,
+    deliver,
+  };
+}
+
+function stubSms(live: boolean) {
+  const deliver = vi.fn(async (input: { purpose: string; data?: Record<string, string> }) => ({
+    deliveryId: "sms-1",
+    purpose: input.purpose,
+    status: live ? ("sent" as const) : ("failed" as const),
+  }));
+  return {
+    service: { liveDeliveryEnabled: live, deliver } as unknown as SmsWorkflowService,
+    deliver,
+  };
+}
+
+function stubOrchestrator() {
+  const job = {
+    id: jobId,
+    tenantId,
+    customerId,
+    applicationId,
+    operatorMemberId: memberId,
+    status: "instruction_received",
+    instructionText: "",
+    instructionHash: "a".repeat(64),
+    idempotencyKey: "chat-test",
+    plan: null,
+    integrationId: null,
+    integrationRevisionId: null,
+    requirementSetId: null,
+    gapReportId: null,
+    documentRequestId: null,
+    snapshotId: null,
+    snapshotHash: null,
+    receiptReference: null,
+    attempt: 0,
+    maxAttempts: 5,
+    costBudgetCents: 500,
+    costSpentCents: 0,
+    approvalRequired: false,
+    approvalGrantedAt: null,
+    approvalGrantedByMemberId: null,
+    pauseReason: null,
+    resumeStatus: null,
+    errorCode: null,
+    cancelRequestedAt: null,
+    leaseId: null,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    nextRunAt: "2026-12-29T10:00:00.000Z",
+    createdAt: "2026-12-29T10:00:00.000Z",
+    updatedAt: "2026-12-29T10:00:00.000Z",
+  };
+  const createJob = vi.fn(async (_principal: Principal | null, input: { instruction: string }) => ({
+    job: { ...job, instructionText: input.instruction },
+    created: true,
+  }));
+  const advanceJob = vi.fn(async () => ({ ...job, status: "ai_processing" }));
+  return {
+    service: { createJob, advanceJob } as unknown as AutomationOrchestratorService,
+    createJob,
+    advanceJob,
+  };
+}
+
+function createService(
+  fake: ReturnType<typeof createFakeBackend>,
+  options: {
+    email?: ReturnType<typeof stubEmail>;
+    sms?: ReturnType<typeof stubSms>;
+    orchestrator?: ReturnType<typeof stubOrchestrator>;
+  } = {},
+) {
+  return new StaffChatService({
+    supabase: {
+      url: "https://project.supabase.test",
+      serviceRoleKey: "s".repeat(40),
+      fetchImpl: fake.fetchImpl,
+    },
+    ...(options.email === undefined ? {} : { emailWorkflows: options.email.service }),
+    ...(options.sms === undefined ? {} : { smsWorkflows: options.sms.service }),
+    ...(options.orchestrator === undefined ? {} : { orchestrator: options.orchestrator.service }),
+    codeSecret: "chat-test-secret-at-least-sixteen-chars",
+    now,
+    randomIntImpl: () => 123456,
+    randomUuid: () => challengeId,
+  });
+}
+
+describe("staff chat service", () => {
+  it("connects a customer by email with OTP and then creates/advances an autopilot job", async () => {
+    const fake = createFakeBackend();
+    const email = stubEmail(true);
+    const sms = stubSms(true);
+    const orchestrator = stubOrchestrator();
+    const service = createService(fake, { email, sms, orchestrator });
+
+    const connectReply = await service.handleMessage(operator, accessToken, {
+      message: "connect customer rajshahi.jibon@gmail.com",
+    });
+    expect(connectReply.kind).toBe("otp_required");
+    expect(connectReply.challenge).toMatchObject({
+      id: challengeId,
+      channel: "email",
+      maskedDestination: "r***@gmail.com",
+    });
+    expect(email.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: "connect_otp",
+        recipientEmail: "rajshahi.jibon@gmail.com",
+        organizationId: tenantId,
+        data: expect.objectContaining({ code: "123456", organization_name: "Unique" }),
+      }),
+    );
+    expect(JSON.stringify(connectReply)).not.toContain("123456");
+
+    const verifyReply = await service.handleMessage(operator, accessToken, {
+      message: "123456",
+      challengeId,
+    });
+    expect(verifyReply.kind).toBe("connected");
+    expect(verifyReply.session).toMatchObject({
+      id: sessionId,
+      customerId,
+      displayName: "Shojib Ahmed",
+      email: "rajshahi.jibon@gmail.com",
+      expiresAt: sessionExpiresAt,
+      expiresInSeconds: 1800,
+    });
+    const linkCall = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_link_customer_by_email",
+    );
+    expect(linkCall?.headers.authorization).toBe(`Bearer ${accessToken}`);
+    expect(linkCall?.body).toMatchObject({
+      p_email: "rajshahi.jibon@gmail.com",
+      p_shop_id: shopId,
+      p_purposes: [
+        "profile.read",
+        "profile.write",
+        "documents.read",
+        "documents.write",
+        "applications.manage",
+      ],
+    });
+
+    fake.setActiveSession({
+      id: sessionId,
+      customer_id: customerId,
+      status: "active",
+      expires_at: sessionExpiresAt,
+    });
+    const applyReply = await service.handleMessage(operator, accessToken, {
+      message: "apply for computer operator at https://example.com/apply",
+      sessionId,
+    });
+    expect(applyReply.kind).toBe("job_created");
+    expect(applyReply.job).toMatchObject({
+      id: jobId,
+      applicationId,
+      status: "ai_processing",
+    });
+    expect(orchestrator.createJob).toHaveBeenCalledWith(
+      operator,
+      expect.objectContaining({
+        customerId,
+        instruction:
+          "Apply for Shojib Ahmed to computer operator at example.com by 2027-01-12 https://example.com/apply",
+        maxAttempts: 5,
+        costBudgetCents: 500,
+      }),
+    );
+    expect(orchestrator.advanceJob).toHaveBeenCalledWith(operator, jobId);
+  });
+
+  it("uses SMS when the customer is connected by phone number", async () => {
+    const fake = createFakeBackend({
+      candidates: [
+        {
+          customer_id: customerId,
+          display_name: "Shojib Ahmed",
+          email: "rajshahi.jibon@gmail.com",
+          phone: "01700000000",
+        },
+      ],
+    });
+    const email = stubEmail(false);
+    const sms = stubSms(true);
+    const service = createService(fake, { email, sms });
+
+    const reply = await service.handleMessage(operator, accessToken, {
+      message: "connect customer 01700000000",
+    });
+    expect(reply.kind).toBe("otp_required");
+    expect(reply.challenge).toMatchObject({
+      channel: "sms",
+      maskedDestination: "+8801****000",
+    });
+    expect(sms.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: "connect_otp",
+        recipientPhone: "+8801700000000",
+        data: expect.objectContaining({ code: "123456" }),
+      }),
+    );
+    expect(email.deliver).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when no email/SMS delivery is configured", async () => {
+    const fake = createFakeBackend();
+    const service = createService(fake, { email: stubEmail(false), sms: stubSms(false) });
+    await expect(
+      service.handleMessage(operator, accessToken, {
+        message: "connect customer rajshahi.jibon@gmail.com",
+      }),
+    ).rejects.toMatchObject({
+      code: "dependency_unavailable",
+      message: expect.stringContaining("Email/SMS delivery is not configured"),
+    });
+    expect(fake.calls.some((call) => call.url.includes("chat_connect_challenge_register"))).toBe(
+      false,
+    );
+  });
+
+  it("requires a connected customer before apply commands", async () => {
+    const fake = createFakeBackend();
+    const service = createService(fake, {
+      email: stubEmail(true),
+      orchestrator: stubOrchestrator(),
+    });
+    const reply = await service.handleMessage(operator, accessToken, {
+      message: "apply for computer operator at https://example.com/apply",
+    });
+    expect(reply.kind).toBe("info");
+    expect(reply.reply).toContain("Connect a customer first");
+  });
+
+  it("rejects expired operator sessions", async () => {
+    const fake = createFakeBackend();
+    fake.setActiveSession({
+      id: sessionId,
+      customer_id: customerId,
+      status: "active",
+      expires_at: "2026-12-29T09:59:00.000Z",
+    });
+    const service = createService(fake, {
+      email: stubEmail(true),
+      orchestrator: stubOrchestrator(),
+    });
+    await expect(
+      service.handleMessage(operator, accessToken, {
+        message: "apply for computer operator at https://example.com/apply",
+        sessionId,
+      }),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("30-minute customer connection has expired"),
+    });
+  });
+
+  it("exposes the chat route with staff authorization and no raw OTP", async () => {
+    const fake = createFakeBackend();
+    const email = stubEmail(true);
+    const service = createService(fake, { email, orchestrator: stubOrchestrator() });
+    let principal: Principal | null = operator;
+    const app = buildApp({
+      logger: false,
+      sessionResolver: async () => principal,
+      staffChat: service,
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/staff/chat/message",
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { message: "connect customer rajshahi.jibon@gmail.com" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ kind: "otp_required" });
+    expect(response.body).not.toContain("123456");
+
+    principal = customer;
+    const denied = await app.inject({
+      method: "POST",
+      url: "/v1/staff/chat/message",
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { message: "connect customer rajshahi.jibon@gmail.com" },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    await app.close();
+  });
+});

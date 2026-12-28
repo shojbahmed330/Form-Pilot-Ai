@@ -20,6 +20,8 @@ import type { HandoffService } from "./handoffs/service.js";
 import type { DocumentUploadService } from "./documents/upload-service.js";
 import type { StaffInvitationOnboardingService } from "./auth/staff-invitation-onboarding.js";
 import { registerStaffInvitationRoutes } from "./auth/staff-invitation-routes.js";
+import { registerChatRoutes } from "./chat/chat-routes.js";
+import type { StaffChatService } from "./chat/chat-service.js";
 import type { AuthEmailWorkflowService } from "./notifications/auth-email-workflows.js";
 import { registerEmailWorkflowRoutes } from "./notifications/email-routes.js";
 import type { ApplicationApprovalOtpService } from "./notifications/otp-service.js";
@@ -53,6 +55,7 @@ export type AppDependencies = {
   relay?: BrowserRelayService;
   emailAuth?: AuthEmailWorkflowService;
   staffInvitationOnboarding?: StaffInvitationOnboardingService;
+  staffChat?: StaffChatService;
   otpService?: ApplicationApprovalOtpService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
@@ -153,6 +156,13 @@ export function buildApp(deps: AppDependencies = {}) {
 
   if (deps.staffInvitationOnboarding !== undefined) {
     registerStaffInvitationRoutes(app, { service: deps.staffInvitationOnboarding });
+  }
+
+  if (deps.staffChat !== undefined) {
+    registerChatRoutes(app, {
+      service: deps.staffChat,
+      sessionResolver: app.services.sessionResolver,
+    });
   }
 
   if (deps.otpService !== undefined) {

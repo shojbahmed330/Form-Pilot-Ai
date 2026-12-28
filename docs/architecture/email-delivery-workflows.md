@@ -47,6 +47,13 @@
   - Applications `awaiting_customer_approval`: Owner/Admin/Operator can choose **Code delivery** (Auto/Email/SMS), **Send approval code**, enter the customer's 6-digit code, and **Verify code & record approval**; assisted operator-attested approval remains available as fallback.
 - `apps/web/src/staff/api.ts` wraps these API calls with session bearer token and safe error mapping.
 
+## Chat-style operator workspace (Phase 1)
+
+- `apps/api/src/chat/chat-service.ts` + `chat-routes.ts` (`POST /v1/staff/chat/message`): plain-language `connect customer <email|phone>` → `staff_chat_find_customer` lookup → `connect_otp` via Resend (email) or SMS Bangladesh (phone; SMS preferred for phone queries) → 6-digit OTP verification (`chat_connect_challenge_verify`, HMAC-only hash, cooldown/lockout/expiry) → link/grant via `staff_link_customer_by_email` and active 30-minute `operator_customer_sessions` row. With an active session, `apply for <role> at https://...` builds a valid autopilot instruction (default deadline now+14 days or `by YYYY-MM-DD`) and creates+advances the autopilot job.
+- Web `apps/web/src/staff/StaffChatPanel.tsx` at `/app/chat` (**Chat** nav for owner/admin/operator): chat bubbles, OTP prompt, connected customer/session timer card, job card with Open Autopilot link.
+- Migration `20261215750000_chat_operator_sessions.sql` adds the chat tables/RPCs, `connect_otp` outbox purposes and `staff_chat_find_customer`; all browser roles are denied direct table access.
+- Tests: `apps/api/src/chat/chat-service.test.ts` (connect email, SMS-by-phone, disabled fail-closed, apply job, expired session, route auth/no raw OTP), `apps/web/src/staff/StaffChatPanel.test.tsx`, `supabase/tests/chat_operator_sessions.sql`.
+
 ## Configuration
 
 - Email: `EMAIL_PROVIDER=resend`, `EMAIL_ENABLED=true`, `EMAIL_DOMAIN_VERIFIED=true` (after domain SPF/DKIM/DMARC setup), `EMAIL_API_KEY`/`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_BASE_URL`, `EMAIL_TIMEOUT_MS`, `EMAIL_MANUAL_TOKEN_TTL_SECONDS=900`.

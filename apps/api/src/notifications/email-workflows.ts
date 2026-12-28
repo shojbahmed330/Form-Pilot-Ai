@@ -17,6 +17,7 @@ export const EMAIL_WORKFLOW_PURPOSES = [
   "application_status",
   "business_notification",
   "approval_otp",
+  "connect_otp",
 ] as const;
 export type EmailWorkflowPurpose = (typeof EMAIL_WORKFLOW_PURPOSES)[number];
 
@@ -301,6 +302,17 @@ const TEMPLATES: Record<EmailWorkflowPurpose, EmailTemplate> = {
       "{{code}}",
       "This code expires in {{expires_minutes}} minutes. Do not share it with anyone.",
       "If you did not expect this request, contact the business that requested your approval.",
+    ],
+    requiresActionLink: false,
+  },
+  connect_otp: {
+    templateKey: "connect_otp",
+    subject: "Your FormPilot customer connection code",
+    body: [
+      "Hello {{recipient_name}},",
+      "Use this one-time code to connect your customer account to {{organization_name}} for {{expires_minutes}} minutes:",
+      "{{code}}",
+      "Do not share this code. If you did not expect this request, contact the business.",
     ],
     requiresActionLink: false,
   },

@@ -1,0 +1,823 @@
+import { createHmac, randomInt, randomUUID } from "node:crypto";
+import { isUuid } from "@formpilot/shared/ids";
+import { requireStaff } from "../auth/guards.js";
+import type { Principal, StaffPrincipal } from "../auth/principal.js";
+import {
+  normalizeSupabaseUrl,
+  requireServiceRoleKey,
+  SupabaseRestClient,
+  type SupabaseServerConfig,
+} from "../documents/supabase-rest.js";
+import { ApiError } from "../http/errors.js";
+import type { EmailWorkflowService } from "../notifications/email-workflows.js";
+import { maskPhoneNumber, normalizePhoneNumber } from "../notifications/sms-transport.js";
+import type { SmsWorkflowService } from "../notifications/sms-workflows.js";
+import type { AutomationOrchestratorService } from "../orchestrator/engine.js";
+
+export type StaffChatServiceOptions = {
+  supabase: SupabaseServerConfig;
+  emailWorkflows?: EmailWorkflowService;
+  smsWorkflows?: SmsWorkflowService;
+  orchestrator?: AutomationOrchestratorService;
+  codeSecret: string;
+  now?: () => Date;
+  randomIntImpl?: (min: number, max: number) => number;
+  randomUuid?: () => string;
+};
+
+export type ChatReply = {
+  reply: string;
+  kind: "info" | "otp_required" | "connected" | "job_created";
+  challenge?: {
+    id: string;
+    channel: "email" | "sms";
+    maskedDestination: string;
+    expiresAt: string;
+    expiresInSeconds: number;
+  };
+  session?: {
+    id: string;
+    customerId: string;
+    displayName: string;
+    email: string | null;
+    phone: string | null;
+    expiresAt: string;
+    expiresInSeconds: number;
+  };
+  job?: {
+    id: string;
+    applicationId: string;
+    title: string;
+    status: string;
+    instruction: string;
+  };
+};
+
+type CustomerCandidate = {
+  customer_id: string;
+  display_name: string;
+  email: string | null;
+  phone: string | null;
+};
+
+type ChatSessionRow = {
+  id: string;
+  customer_id: string;
+  status: string;
+  expires_at: string;
+};
+
+const CHAT_LOGOUT_PURPOSES = [
+  "profile.read",
+  "profile.write",
+  "documents.read",
+  "documents.write",
+  "applications.manage",
+] as const;
+const OTP_TTL_SECONDS = 600;
+const OTP_MAX_ATTEMPTS = 5;
+const SESSION_TTL_SECONDS = 1800;
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
+
+function hasControlCharacter(value: string): boolean {
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (codePoint < 32 && codePoint !== 10 && codePoint !== 9) return true;
+    if (codePoint === 127) return true;
+  }
+  return false;
+}
+
+function maskEmail(email: string): string {
+  const at = email.indexOf("@");
+  if (at <= 0) return "***";
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
+
+function parseErrorMessage(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      for (const key of ["message", "error_description", "error", "msg"]) {
+        if (typeof record[key] === "string" && record[key].trim().length > 0) {
+          return record[key].trim();
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return text.trim();
+}
+
+function localDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export class StaffChatService {
+  private readonly client: SupabaseRestClient;
+  private readonly baseUrl: string;
+  private readonly serviceRoleKey: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly emailWorkflows: EmailWorkflowService | undefined;
+  private readonly smsWorkflows: SmsWorkflowService | undefined;
+  private readonly orchestrator: AutomationOrchestratorService | undefined;
+  private readonly codeSecret: string;
+  private readonly now: () => Date;
+  private readonly randomIntImpl: (min: number, max: number) => number;
+  private readonly randomUuid: () => string;
+
+  constructor(options: StaffChatServiceOptions) {
+    if (options.codeSecret.trim().length < 16) {
+      throw new Error("Chat OTP secret must be at least 16 characters.");
+    }
+    this.client = new SupabaseRestClient(options.supabase);
+    this.baseUrl = normalizeSupabaseUrl(options.supabase.url);
+    this.serviceRoleKey = requireServiceRoleKey(options.supabase.serviceRoleKey);
+    this.fetchImpl = options.supabase.fetchImpl ?? fetch;
+    this.emailWorkflows = options.emailWorkflows;
+    this.smsWorkflows = options.smsWorkflows;
+    this.orchestrator = options.orchestrator;
+    this.codeSecret = options.codeSecret;
+    this.now = options.now ?? (() => new Date());
+    this.randomIntImpl = options.randomIntImpl ?? ((min, max) => randomInt(min, max));
+    this.randomUuid = options.randomUuid ?? (() => randomUUID());
+  }
+
+  async handleMessage(
+    principal: Principal | null,
+    accessToken: string,
+    input: { message: unknown; challengeId?: unknown; sessionId?: unknown },
+  ): Promise<ChatReply> {
+    const staff = requireChatStaff(principal);
+    const memberId = requireMemberId(staff);
+    if (typeof input.message !== "string") {
+      throw new ApiError("validation_error", "Message is required.");
+    }
+    const message = input.message.trim();
+    if (message.length === 0 || message.length > 2000 || hasControlCharacter(message)) {
+      throw new ApiError("validation_error", "Message must be between 1 and 2000 characters.");
+    }
+
+    const challengeId =
+      typeof input.challengeId === "string" && isUuid(input.challengeId)
+        ? input.challengeId
+        : undefined;
+    if (challengeId !== undefined && /^\d{6}$/.test(message)) {
+      return await this.handleOtpVerification(staff, memberId, accessToken, challengeId, message);
+    }
+
+    const emailMatch = EMAIL_PATTERN.exec(message);
+    const phoneDigits = message.replace(/\D/g, "");
+    const looksLikeConnectPhone =
+      /\b(connect|link|customer)\b/i.test(message) && /^\+?[0-9]{10,15}$/.test(phoneDigits);
+    if (emailMatch !== null || looksLikeConnectPhone) {
+      const identifier = emailMatch !== null ? emailMatch[0].toLowerCase() : phoneDigits;
+      return await this.handleConnectRequest(staff, memberId, accessToken, identifier);
+    }
+
+    if (/\bapply\b/i.test(message)) {
+      return await this.handleApplyCommand(staff, memberId, input.sessionId, message);
+    }
+
+    return {
+      kind: "info",
+      reply:
+        "I can connect a customer by email/phone and then apply for them. Try: `connect customer rajshahi.jibon@gmail.com` or `connect customer 01700000000`. After OTP verification, try: `apply for Computer Operator at https://example.com/apply`.",
+    };
+  }
+
+  private async handleConnectRequest(
+    staff: StaffPrincipal,
+    memberId: string,
+    accessToken: string,
+    identifier: string,
+  ): Promise<ChatReply> {
+    let candidates: CustomerCandidate[];
+    try {
+      const raw = await this.postRpcWithUserToken(
+        "staff_chat_find_customer",
+        { p_query: identifier },
+        accessToken,
+      );
+      candidates = Array.isArray(raw) ? (raw as CustomerCandidate[]) : [];
+    } catch {
+      throw new ApiError("dependency_unavailable", "Customer lookup failed. Please try again.");
+    }
+    if (candidates.length === 0) {
+      return {
+        kind: "info",
+        reply: `No customer account was found for "${identifier}". Make sure the customer has a portal account with this email/phone.`,
+      };
+    }
+    if (candidates.length > 1) {
+      return {
+        kind: "info",
+        reply:
+          "Multiple customers matched that phone number. Please connect using the customer's login email instead.",
+      };
+    }
+    const candidate = candidates[0]!;
+    const email =
+      typeof candidate.email === "string" && candidate.email.includes("@")
+        ? candidate.email.trim().toLowerCase()
+        : undefined;
+    let phone: string | undefined;
+    if (typeof candidate.phone === "string" && candidate.phone.trim().length > 0) {
+      try {
+        phone = normalizePhoneNumber(candidate.phone);
+      } catch {
+        phone = undefined;
+      }
+    }
+
+    const emailLive = this.emailWorkflows?.liveDeliveryEnabled === true;
+    const smsLive = this.smsWorkflows?.liveDeliveryEnabled === true;
+    let channel: "email" | "sms" | undefined;
+    const prefersSms = !identifier.includes("@");
+    if (prefersSms && phone !== undefined && smsLive) {
+      channel = "sms";
+    } else if (email !== undefined && emailLive) {
+      channel = "email";
+    } else if (phone !== undefined && smsLive) {
+      channel = "sms";
+    }
+    if (channel === undefined) {
+      if (emailLive === false && smsLive === false) {
+        throw new ApiError(
+          "dependency_unavailable",
+          "Email/SMS delivery is not configured yet. Add Resend and SMS Bangladesh credentials to send OTP codes.",
+        );
+      }
+      throw new ApiError(
+        "dependency_unavailable",
+        "This customer has no usable contact for the configured delivery channel.",
+      );
+    }
+
+    const shop = await this.findActiveShop(staff.tenantId);
+    if (shop === undefined) {
+      throw new ApiError(
+        "conflict",
+        "No active shop exists in this workspace. Ask the Owner/Admin to create a shop first.",
+      );
+    }
+
+    const challengeId = this.randomUuid();
+    const code = String(this.randomIntImpl(0, 1_000_000)).padStart(6, "0");
+    const expiresAt = new Date(this.now().getTime() + OTP_TTL_SECONDS * 1000).toISOString();
+    const codeHash = this.hashCode(challengeId, code);
+    const destinationMasked =
+      channel === "email" && email !== undefined ? maskEmail(email) : maskPhoneNumber(phone ?? "");
+
+    try {
+      await this.callRpc("chat_connect_challenge_register", {
+        p_challenge_id: challengeId,
+        p_organization_id: staff.tenantId,
+        p_operator_member_id: memberId,
+        p_customer_id: candidate.customer_id,
+        p_channel: channel,
+        p_destination_masked: destinationMasked,
+        p_code_hash: codeHash,
+        p_expires_at: expiresAt,
+        p_max_attempts: OTP_MAX_ATTEMPTS,
+      });
+    } catch (error) {
+      throw this.mapRpcError(error);
+    }
+
+    const organizationName = await this.resolveOrganizationName(staff.tenantId);
+    let delivered = false;
+    try {
+      if (channel === "email" && email !== undefined) {
+        const result = await this.emailWorkflows!.deliver({
+          purpose: "connect_otp",
+          recipientEmail: email,
+          recipientName: candidate.display_name,
+          organizationId: staff.tenantId,
+          organizationMemberId: memberId,
+          templateKey: "connect_otp",
+          data: {
+            code,
+            organization_name: organizationName.slice(0, 120),
+            expires_minutes: String(Math.round(OTP_TTL_SECONDS / 60)),
+          },
+        });
+        delivered = result.status === "sent";
+      } else if (channel === "sms" && phone !== undefined) {
+        const result = await this.smsWorkflows!.deliver({
+          purpose: "connect_otp",
+          recipientPhone: phone,
+          organizationId: staff.tenantId,
+          templateKey: "connect_otp",
+          data: { code, expires_minutes: String(Math.round(OTP_TTL_SECONDS / 60)) },
+        });
+        delivered = result.status === "sent";
+      }
+    } catch {
+      delivered = false;
+    }
+    if (!delivered) {
+      throw new ApiError(
+        "dependency_unavailable",
+        "OTP could not be delivered. Check email/SMS provider configuration and try again.",
+      );
+    }
+
+    return {
+      kind: "otp_required",
+      reply: `OTP sent to ${candidate.display_name} via ${channel} (${destinationMasked}). Ask the customer for the 6-digit code and send it here.`,
+      challenge: {
+        id: challengeId,
+        channel,
+        maskedDestination: destinationMasked,
+        expiresAt,
+        expiresInSeconds: OTP_TTL_SECONDS,
+      },
+    };
+  }
+
+  private async handleOtpVerification(
+    staff: StaffPrincipal,
+    memberId: string,
+    accessToken: string,
+    challengeId: string,
+    code: string,
+  ): Promise<ChatReply> {
+    const codeHash = this.hashCode(challengeId, code);
+    let result: unknown;
+    try {
+      result = await this.callRpc("chat_connect_challenge_verify", {
+        p_challenge_id: challengeId,
+        p_operator_member_id: memberId,
+        p_code_hash: codeHash,
+      });
+    } catch (error) {
+      throw this.mapRpcError(error);
+    }
+    if (typeof result !== "object" || result === null || Array.isArray(result)) {
+      throw new ApiError("dependency_unavailable", "OTP verification response was invalid.");
+    }
+    const record = result as Record<string, unknown>;
+    if (record.ok === false && typeof record.error === "string") {
+      throw this.mapRpcError(new ChatRpcError(record.error));
+    }
+    const sessionId = record.session_id;
+    const customerId = record.customer_id;
+    const expiresAt = record.expires_at;
+    if (
+      record.ok !== true ||
+      typeof sessionId !== "string" ||
+      !isUuid(sessionId) ||
+      typeof customerId !== "string" ||
+      !isUuid(customerId) ||
+      typeof expiresAt !== "string"
+    ) {
+      throw new ApiError("dependency_unavailable", "OTP verification response was invalid.");
+    }
+
+    const contact = await this.resolveCustomerContact(customerId);
+    let linkWarning = "";
+    const shop = await this.findActiveShop(staff.tenantId);
+    if (shop === undefined) {
+      linkWarning = " No active shop was found, so the customer was not linked yet.";
+    } else if (contact.email === undefined) {
+      linkWarning = " Customer has no login email on file, so linking was skipped.";
+    } else {
+      try {
+        await this.postRpcWithUserToken(
+          "staff_link_customer_by_email",
+          {
+            p_email: contact.email,
+            p_shop_id: shop.id,
+            p_purposes: [...CHAT_LOGOUT_PURPOSES],
+            p_local_customer_number: null,
+          },
+          accessToken,
+        );
+      } catch {
+        linkWarning =
+          " Customer access grant could not be refreshed automatically; check Customers page.";
+      }
+    }
+
+    const expiresMs = Date.parse(expiresAt);
+    const expiresInSeconds = Number.isFinite(expiresMs)
+      ? Math.max(0, Math.round((expiresMs - this.now().getTime()) / 1000))
+      : SESSION_TTL_SECONDS;
+    return {
+      kind: "connected",
+      reply: `${contact.name} is connected for ${Math.round(expiresInSeconds / 60)} minutes. You can now type e.g. "apply for Computer Operator at https://example.com/apply".${linkWarning}`,
+      session: {
+        id: sessionId,
+        customerId,
+        displayName: contact.name,
+        email: contact.email ?? null,
+        phone: contact.phone ?? null,
+        expiresAt,
+        expiresInSeconds,
+      },
+    };
+  }
+
+  private async handleApplyCommand(
+    staff: StaffPrincipal,
+    memberId: string,
+    sessionIdInput: unknown,
+    message: string,
+  ): Promise<ChatReply> {
+    if (typeof sessionIdInput !== "string" || !isUuid(sessionIdInput)) {
+      return {
+        kind: "info",
+        reply:
+          "Connect a customer first: type `connect customer <email or phone>` and verify the OTP. Then send your apply command.",
+      };
+    }
+    const session = await this.requireActiveSession(staff, memberId, sessionIdInput);
+    const urlMatch = URL_PATTERN.exec(message);
+    if (urlMatch === null) {
+      return {
+        kind: "info",
+        reply: "Please include the application page URL starting with https://",
+      };
+    }
+    const url = urlMatch[0].replace(/[.,;:!?)]+$/, "");
+    const beforeUrl = message
+      .slice(0, urlMatch.index)
+      .replace(/\s+at\s*$/i, "")
+      .trim();
+    const programMatch = /apply\s+for\s+(.+)$/i.exec(beforeUrl);
+    const program = programMatch?.[1]?.trim();
+    if (program === undefined || program.length === 0) {
+      return {
+        kind: "info",
+        reply: "Tell me the role/program: e.g. `apply for Computer Operator at https://...`",
+      };
+    }
+    const deadlineMatch = /\bby\s+(\d{4}-\d{2}-\d{2})\b/i.exec(message);
+    const deadline =
+      deadlineMatch?.[1] ?? localDate(new Date(this.now().getTime() + 14 * 86_400_000));
+    const contact = await this.resolveCustomerContact(session.customer_id);
+    let hostname = "Application Site";
+    try {
+      hostname = new URL(url).hostname;
+    } catch {
+      // URL_PATTERN already restricts to https://; fall through to default label.
+    }
+    const instruction =
+      `Apply for ${contact.name} to ${program.replace(/\s+/g, " ")} at ${hostname} by ${deadline} ${url}`.slice(
+        0,
+        2000,
+      );
+    if (this.orchestrator === undefined) {
+      throw new ApiError("dependency_unavailable", "Autopilot service is not configured.");
+    }
+    let created;
+    try {
+      created = await this.orchestrator.createJob(staff, {
+        customerId: session.customer_id,
+        instruction,
+        idempotencyKey: `chat-${this.randomUuid()}`,
+        maxAttempts: 5,
+        costBudgetCents: 500,
+      });
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Autopilot could not create the job. Check that the customer is linked, assigned and has granted consents.",
+      );
+    }
+    let job = created.job;
+    try {
+      const advanced = await this.orchestrator.advanceJob(staff, job.id);
+      job = advanced;
+    } catch {
+      // Job still exists in its current state; operator can open Autopilot to continue.
+    }
+    const title = `Apply for ${program}`;
+    return {
+      kind: "job_created",
+      reply: `Started application for ${contact.name}: ${program} at ${hostname}. Job status: ${job.status.replace(/_/g, " ")}. Open Autopilot for full progress, QR document requests and approval.`,
+      job: {
+        id: job.id,
+        applicationId: job.applicationId,
+        title,
+        status: job.status,
+        instruction,
+      },
+    };
+  }
+
+  private async requireActiveSession(
+    staff: StaffPrincipal,
+    memberId: string,
+    sessionId: string,
+  ): Promise<ChatSessionRow> {
+    let rows: ChatSessionRow[];
+    try {
+      rows = await this.client.json<ChatSessionRow[]>(
+        `/rest/v1/operator_customer_sessions?${new URLSearchParams({
+          id: `eq.${sessionId}`,
+          organization_id: `eq.${staff.tenantId}`,
+          operator_member_id: `eq.${memberId}`,
+          select: "id,customer_id,status,expires_at",
+          limit: "1",
+        }).toString()}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Customer session lookup failed.");
+    }
+    const row = rows[0];
+    if (
+      row === undefined ||
+      row.status !== "active" ||
+      Date.parse(row.expires_at) <= this.now().getTime()
+    ) {
+      if (row !== undefined && row.status === "active") {
+        try {
+          await this.client.request(
+            `/rest/v1/operator_customer_sessions?id=eq.${encodeURIComponent(row.id)}`,
+            {
+              method: "PATCH",
+              headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+              body: JSON.stringify({ status: "expired", ended_at: this.now().toISOString() }),
+            },
+          );
+        } catch {
+          // best effort
+        }
+      }
+      throw new ApiError(
+        "conflict",
+        "Your 30-minute customer connection has expired. Connect the customer again with OTP.",
+      );
+    }
+    return row;
+  }
+
+  private async findActiveShop(organizationId: string): Promise<{ id: string } | undefined> {
+    try {
+      const rows = await this.client.json<Array<{ id?: unknown }>>(
+        `/rest/v1/shops?organization_id=eq.${encodeURIComponent(
+          organizationId,
+        )}&status=eq.active&select=id&order=created_at.asc&limit=1`,
+      );
+      const id = rows[0]?.id;
+      return typeof id === "string" && isUuid(id) ? { id } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async resolveOrganizationName(organizationId: string): Promise<string> {
+    try {
+      const rows = await this.client.json<Array<{ name?: unknown }>>(
+        `/rest/v1/organizations?id=eq.${encodeURIComponent(organizationId)}&select=name&limit=1`,
+      );
+      if (typeof rows[0]?.name === "string" && rows[0].name.trim().length > 0) {
+        return rows[0].name.trim();
+      }
+    } catch {
+      // ignore
+    }
+    return "your organization";
+  }
+
+  private async resolveCustomerContact(customerId: string): Promise<{
+    name: string;
+    email?: string;
+    phone?: string;
+  }> {
+    let email: string | undefined;
+    let metadataName: string | undefined;
+    try {
+      const identities = await this.client.json<Array<{ auth_user_id?: unknown }>>(
+        `/rest/v1/customer_auth_identities?customer_id=eq.${encodeURIComponent(
+          customerId,
+        )}&select=auth_user_id&limit=1`,
+      );
+      const authUserId = identities[0]?.auth_user_id;
+      if (typeof authUserId === "string" && isUuid(authUserId)) {
+        try {
+          const raw = await this.client.json<unknown>(
+            `/auth/v1/admin/users/${encodeURIComponent(authUserId)}`,
+          );
+          if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+            const record = raw as Record<string, unknown>;
+            if (typeof record.email === "string" && record.email.trim().length > 0) {
+              email = record.email.trim().toLowerCase();
+            }
+            const meta = record.user_metadata;
+            if (typeof meta === "object" && meta !== null && !Array.isArray(meta)) {
+              const name = (meta as Record<string, unknown>).full_name;
+              if (typeof name === "string" && name.trim().length > 0) metadataName = name.trim();
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    let profileName: string | undefined;
+    let phone: string | undefined;
+    try {
+      const versions = await this.client.json<Array<{ id?: unknown }>>(
+        `/rest/v1/customer_profile_versions?customer_id=eq.${encodeURIComponent(
+          customerId,
+        )}&select=id&order=version.desc&limit=1`,
+      );
+      const versionId = versions[0]?.id;
+      if (typeof versionId === "string") {
+        const fields = await this.client.json<
+          Array<{ field_name?: unknown; field_value?: unknown; status?: unknown }>
+        >(
+          `/rest/v1/customer_profile_fields?profile_version_id=eq.${encodeURIComponent(
+            versionId,
+          )}&select=field_name,field_value,status&order=created_at.desc`,
+        );
+        for (const field of fields) {
+          if (field.status === "rejected" || field.status === "superseded") continue;
+          if (typeof field.field_value !== "string") continue;
+          const value = field.field_value.trim();
+          if (value.length === 0) continue;
+          if (field.field_name === "phone" && phone === undefined) phone = value;
+          if (
+            profileName === undefined &&
+            typeof field.field_name === "string" &&
+            ["full_name", "legal_name", "display_name"].includes(field.field_name)
+          ) {
+            profileName = value;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    if (phone !== undefined) {
+      try {
+        phone = normalizePhoneNumber(phone);
+      } catch {
+        phone = undefined;
+      }
+    }
+    return {
+      name: profileName ?? metadataName ?? "Customer",
+      ...(email === undefined ? {} : { email }),
+      ...(phone === undefined ? {} : { phone }),
+    };
+  }
+
+  private hashCode(challengeId: string, code: string): string {
+    return createHmac("sha256", this.codeSecret)
+      .update(`chat_connect:${challengeId}:${code}`)
+      .digest("hex");
+  }
+
+  private mapRpcError(error: unknown): ApiError {
+    if (error instanceof ApiError) return error;
+    const code = error instanceof ChatRpcError ? error.code.toLowerCase() : "";
+    if (code.includes("otp_resend_too_soon")) {
+      return new ApiError("rate_limited", "Please wait a moment before sending another OTP.");
+    }
+    if (code.includes("otp_rate_limited")) {
+      return new ApiError("rate_limited", "Too many OTP requests. Try again later.");
+    }
+    if (code.includes("otp_expired")) {
+      return new ApiError("validation_error", "The OTP has expired. Connect the customer again.");
+    }
+    if (code.includes("otp_locked")) {
+      return new ApiError("rate_limited", "Too many incorrect attempts. Send a new OTP.");
+    }
+    if (code.includes("otp_already_used")) {
+      return new ApiError("conflict", "This OTP was already used. Send a new OTP.");
+    }
+    if (code.includes("otp_invalid")) {
+      return new ApiError(
+        "validation_error",
+        "The OTP is incorrect. Check the 6-digit code and try again.",
+      );
+    }
+    if (code.includes("chat_operator_not_permitted")) {
+      return new ApiError("forbidden", "Only Owners, Admins and Operators can use this chat.");
+    }
+    if (code.includes("customer_not_found")) {
+      return new ApiError("not_found", "Customer account was not found.");
+    }
+    if (code.includes("customer_not_active") || code.includes("customer_deletion_pending")) {
+      return new ApiError("conflict", "Customer account is not active.");
+    }
+    return new ApiError("dependency_unavailable", "Chat service is unavailable. Please try again.");
+  }
+
+  private async callRpc(path: string, body: Record<string, unknown>): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.client.request(
+        `/rest/v1/rpc/${path}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        true,
+      );
+    } catch {
+      throw new ChatRpcError("dependency_unavailable");
+    }
+    const text = await response.text();
+    if (!response.ok) {
+      throw new ChatRpcError(parseErrorMessage(text));
+    }
+    if (text.trim().length === 0) return null;
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new ChatRpcError("invalid_response");
+    }
+  }
+
+  private async postRpcWithUserToken(
+    path: string,
+    body: Record<string, unknown>,
+    accessToken: string,
+  ): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}/rest/v1/rpc/${path}`, {
+        method: "POST",
+        headers: {
+          apikey: this.serviceRoleKey,
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw new ApiError("dependency_unavailable", "Chat service is unavailable.");
+    }
+    const text = await response.text();
+    if (!response.ok) {
+      throw new ApiError("dependency_unavailable", parseErrorMessage(text));
+    }
+    if (text.trim().length === 0) return null;
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new ApiError("dependency_unavailable", "Chat service response was invalid.");
+    }
+  }
+}
+
+class ChatRpcError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.name = "ChatRpcError";
+    this.code = code;
+  }
+}
+
+function requireChatStaff(principal: Principal | null): StaffPrincipal {
+  const staff = requireStaff(principal);
+  if (staff.role !== "owner" && staff.role !== "admin" && staff.role !== "operator") {
+    throw new ApiError("forbidden", "Only Owners, Admins and Operators can use staff chat.");
+  }
+  return staff;
+}
+
+function requireMemberId(staff: StaffPrincipal): string {
+  if (staff.memberId === undefined || !isUuid(staff.memberId)) {
+    throw new ApiError("forbidden", "Staff member context is missing.");
+  }
+  return staff.memberId;
+}
+
+export function loadStaffChatService(
+  env: Record<string, string | undefined>,
+  deps: {
+    emailWorkflows?: EmailWorkflowService;
+    smsWorkflows?: SmsWorkflowService;
+    orchestrator?: AutomationOrchestratorService;
+  },
+): StaffChatService | undefined {
+  const url = env.SUPABASE_URL?.trim() ?? "";
+  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  if (url.length === 0 || serviceRoleKey.length === 0) return undefined;
+  return new StaffChatService({
+    supabase: {
+      url,
+      serviceRoleKey,
+    },
+    ...(deps.emailWorkflows === undefined ? {} : { emailWorkflows: deps.emailWorkflows }),
+    ...(deps.smsWorkflows === undefined ? {} : { smsWorkflows: deps.smsWorkflows }),
+    ...(deps.orchestrator === undefined ? {} : { orchestrator: deps.orchestrator }),
+    codeSecret: env.OTP_HASH_SECRET?.trim() || serviceRoleKey,
+  });
+}
