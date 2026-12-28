@@ -92,7 +92,7 @@ const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_SECONDS = 1800;
 const HELP_MESSAGE =
-  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• advance — advance the current job to its next step\n• approve — record customer approval and submit the current job (when awaiting approval)\n• site check <url or domain> — verify Website Registry / ToS / hostname status (read-only)\n• site request <url or domain> [reason] — ask Platform Super Admin to review a site\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
+  "Here is what I can do:\n• connect customer <email or phone> — send OTP and connect for 30 minutes\n• apply for <role> at https://... — start an AI application (optional: by YYYY-MM-DD)\n• status — check the current job and get a QR/link for missing documents\n• advance — advance the current job to its next step\n• approve — record customer approval and submit the current job (when awaiting approval)\n• site check <url or domain> — verify Website Registry / ToS / hostname status (read-only)\n• site request <url or domain> [reason] — ask Platform Super Admin to review a site\n• site approve <url or domain> [reason] — approve a verified registry entry/hostname (Platform Super Admin only)\n• invite <email> as owner|admin|operator|reviewer (Owner/Admin)\n• create shop <name> (Owner/Admin)\n\nType `help` anytime to see this list.";
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
 
@@ -225,6 +225,9 @@ export class StaffChatService {
     }
     if (/^(site request|request site)\b/i.test(message)) {
       return await this.handleSiteRequest(accessToken, message);
+    }
+    if (/^(site approve|approve site)\b/i.test(message)) {
+      return await this.handleSiteApprove(accessToken, message);
     }
     if (/^(advance|approve|approve & submit|approve and submit)$/i.test(message)) {
       return await this.handleJobAction(
@@ -548,6 +551,168 @@ export class StaffChatService {
     return {
       kind: "info",
       reply: `Website review request submitted for ${target.host} (status: pending). This does not enable automation — the Platform Super Admin must verify ownership, HTTPS, ToS/robots and approve exact hostnames.`,
+    };
+  }
+
+  private async handleSiteApprove(accessToken: string, message: string): Promise<ChatReply> {
+    let isSuperAdmin = false;
+    try {
+      const raw = await this.postRpcWithUserToken("platform_current_super_admin", {}, accessToken);
+      isSuperAdmin = raw === true;
+    } catch {
+      isSuperAdmin = false;
+    }
+    if (!isSuperAdmin) {
+      throw new ApiError(
+        "forbidden",
+        "Only the Platform Super Admin can approve websites from chat.",
+      );
+    }
+    const target = extractSiteTarget(message);
+    if (target === null) {
+      return {
+        kind: "info",
+        reply: "Send a site URL or domain, e.g. `site approve https://example.com/apply`.",
+      };
+    }
+    const host = target.host;
+    const fallbackHost = host.startsWith("www.") ? host.slice(4) : host;
+    let hostnameRow:
+      | { id?: unknown; entry_id?: unknown; status?: unknown; https_verified?: unknown }
+      | undefined;
+    try {
+      const rows = await this.client.json<
+        Array<{ id?: unknown; entry_id?: unknown; status?: unknown; https_verified?: unknown }>
+      >(
+        `/rest/v1/website_registry_hostnames?hostname=eq.${encodeURIComponent(
+          host,
+        )}&select=id,entry_id,status,https_verified&limit=1`,
+      );
+      hostnameRow = rows[0];
+    } catch {
+      hostnameRow = undefined;
+    }
+    let entry:
+      | {
+          id?: unknown;
+          canonical_domain?: unknown;
+          status?: unknown;
+          ownership_verified?: unknown;
+          https_verified?: unknown;
+          tos_status?: unknown;
+        }
+      | undefined;
+    try {
+      if (typeof hostnameRow?.entry_id === "string") {
+        const rows = await this.client.json<
+          Array<{
+            id?: unknown;
+            canonical_domain?: unknown;
+            status?: unknown;
+            ownership_verified?: unknown;
+            https_verified?: unknown;
+            tos_status?: unknown;
+          }>
+        >(
+          `/rest/v1/website_registry_entries?id=eq.${encodeURIComponent(
+            hostnameRow.entry_id,
+          )}&select=id,canonical_domain,status,ownership_verified,https_verified,tos_status&limit=1`,
+        );
+        entry = rows[0];
+      } else {
+        for (const candidate of [host, fallbackHost]) {
+          const rows = await this.client.json<
+            Array<{
+              id?: unknown;
+              canonical_domain?: unknown;
+              status?: unknown;
+              ownership_verified?: unknown;
+              https_verified?: unknown;
+              tos_status?: unknown;
+            }>
+          >(
+            `/rest/v1/website_registry_entries?canonical_domain=eq.${encodeURIComponent(
+              candidate,
+            )}&select=id,canonical_domain,status,ownership_verified,https_verified,tos_status&limit=1`,
+          );
+          if (rows[0] !== undefined) {
+            entry = rows[0];
+            break;
+          }
+        }
+      }
+    } catch {
+      entry = undefined;
+    }
+    if (entry === undefined || typeof entry.id !== "string") {
+      return {
+        kind: "info",
+        reply: `❌ ${host} is not in the Website Registry yet. Add/verify the entry in More tools → Website registry first (or send site request ${host}), then run site approve again.`,
+      };
+    }
+    if (hostnameRow === undefined && typeof entry.id === "string") {
+      try {
+        const rows = await this.client.json<
+          Array<{ id?: unknown; hostname?: unknown; status?: unknown; https_verified?: unknown }>
+        >(
+          `/rest/v1/website_registry_hostnames?entry_id=eq.${encodeURIComponent(
+            entry.id,
+          )}&select=id,hostname,status,https_verified&is_primary=eq.true&limit=1`,
+        );
+        hostnameRow = rows[0];
+      } catch {
+        hostnameRow = undefined;
+      }
+    }
+    const missing: string[] = [];
+    if (entry.ownership_verified !== true) missing.push("ownership verification");
+    if (entry.https_verified !== true) missing.push("entry HTTPS verification");
+    if (entry.tos_status !== "approved") missing.push("ToS/robots approval");
+    if (hostnameRow === undefined || typeof hostnameRow.id !== "string") {
+      missing.push("exact hostname entry");
+    } else if (hostnameRow.https_verified !== true) {
+      missing.push("hostname HTTPS verification");
+    }
+    if (missing.length > 0) {
+      return {
+        kind: "info",
+        reply: `⚠️ Cannot approve ${host} yet. Missing: ${missing.join(", ")}. Complete verification in More tools → Website registry first (legal/ToS and ownership must be verified before approval); then run \`site approve ${host}\` again.`,
+      };
+    }
+    const hostnameApproved = hostnameRow?.status === "approved";
+    const entryApproved = entry.status === "approved";
+    if (hostnameApproved && entryApproved) {
+      return { kind: "info", reply: `✅ ${host} is already approved in the Website Registry.` };
+    }
+    const afterHost = message.split(host).slice(1).join(host).trim();
+    const reason = (
+      afterHost.length > 0 ? afterHost : "Approved via chat after verification checks"
+    ).slice(0, 500);
+    try {
+      if (!hostnameApproved && hostnameRow !== undefined && typeof hostnameRow.id === "string") {
+        await this.postRpcWithUserToken(
+          "staff_website_registry_set_hostname_status_reasoned",
+          { p_hostname_id: hostnameRow.id, p_status: "approved", p_reason: reason },
+          accessToken,
+        );
+      }
+      if (!entryApproved && typeof entry.id === "string") {
+        await this.postRpcWithUserToken(
+          "staff_website_registry_set_entry_status_reasoned",
+          { p_entry_id: entry.id, p_status: "approved", p_reason: reason },
+          accessToken,
+        );
+      }
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Website could not be approved. Verify all checks in Website registry and try again.",
+      );
+    }
+    const domain = typeof entry.canonical_domain === "string" ? entry.canonical_domain : host;
+    return {
+      kind: "info",
+      reply: `✅ Approved ${domain} / ${host} in the Global Website Registry. Global auto-enable will apply to all active and future businesses; audit log recorded.`,
     };
   }
 

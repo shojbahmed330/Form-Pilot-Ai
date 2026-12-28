@@ -36,7 +36,13 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createFakeBackend(options: { candidates?: unknown[] } = {}) {
+function createFakeBackend(
+  options: {
+    candidates?: unknown[];
+    entryStatus?: string;
+    hostnameStatus?: string;
+  } = {},
+) {
   const calls: Array<{
     method: string;
     url: string;
@@ -101,9 +107,10 @@ function createFakeBackend(options: { candidates?: unknown[] } = {}) {
     if (url.pathname === "/rest/v1/website_registry_hostnames") {
       return jsonResponse([
         {
+          id: "hostname-1",
           entry_id: "entry-1",
           hostname: "httpbingo.org",
-          status: "approved",
+          status: options.hostnameStatus ?? "approved",
           https_verified: true,
         },
       ]);
@@ -114,7 +121,7 @@ function createFakeBackend(options: { candidates?: unknown[] } = {}) {
           id: "entry-1",
           canonical_domain: "httpbingo.org",
           display_name: "HTTPBingo",
-          status: "approved",
+          status: options.entryStatus ?? "approved",
           ownership_verified: true,
           https_verified: true,
           tos_status: "approved",
@@ -125,6 +132,15 @@ function createFakeBackend(options: { candidates?: unknown[] } = {}) {
     }
     if (url.pathname === "/rest/v1/rpc/staff_website_registry_request") {
       return jsonResponse({ ok: true, request_id: "req-1", status: "pending" });
+    }
+    if (url.pathname === "/rest/v1/rpc/platform_current_super_admin") {
+      return jsonResponse(true);
+    }
+    if (
+      url.pathname === "/rest/v1/rpc/staff_website_registry_set_hostname_status_reasoned" ||
+      url.pathname === "/rest/v1/rpc/staff_website_registry_set_entry_status_reasoned"
+    ) {
+      return jsonResponse({ ok: true });
     }
     if (url.pathname === "/rest/v1/rpc/staff_create_shop") {
       return jsonResponse({ shop_id: shopId, name: body.p_name, status: "active" });
@@ -517,6 +533,35 @@ describe("staff chat service", () => {
       p_url: "https://example.com/apply",
       p_reason: "because we need job applications",
     });
+  });
+
+  it("lets the platform Super Admin approve a verified registry entry from chat", async () => {
+    const fake = createFakeBackend({ entryStatus: "in_review", hostnameStatus: "pending" });
+    const service = createService(fake, { email: stubEmail(true) });
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+
+    const reply = await service.handleMessage(owner, accessToken, {
+      message: "site approve httpbingo.org approved after manual verification",
+    });
+    expect(reply.reply).toContain("Approved httpbingo.org / httpbingo.org");
+    expect(reply.reply).toContain("Global auto-enable");
+    const hostnameCall = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_website_registry_set_hostname_status_reasoned",
+    );
+    expect(hostnameCall?.headers.authorization).toBe(`Bearer ${accessToken}`);
+    expect(hostnameCall?.body).toMatchObject({
+      p_hostname_id: "hostname-1",
+      p_status: "approved",
+    });
+    const entryCall = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_website_registry_set_entry_status_reasoned",
+    );
+    expect(entryCall?.body).toMatchObject({ p_entry_id: "entry-1", p_status: "approved" });
+
+    const already = await service.handleMessage(owner, accessToken, {
+      message: "site check httpbingo.org",
+    });
+    expect(already.reply).toContain("Registry entry");
   });
 
   it("lets an owner create a shop from chat and blocks operators from admin commands", async () => {
