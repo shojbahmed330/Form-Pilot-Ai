@@ -25,6 +25,7 @@ import {
   createStaffAutomationJob,
   createStaffDocumentUploadToken,
   createStaffInvitation,
+  getStaffDocumentSignedUrl,
   loadStaffAutomationJobs,
   loadStaffWorkspace,
   loadStaffIntegrationRegistry,
@@ -34,6 +35,7 @@ import {
   deleteStaffApplicationField,
   recordStaffApplicationReview,
   recordStaffAssistedApproval,
+  recordStaffManualSubmission,
   setStaffApplicationField,
   setStaffIntegrationEnablement,
   setStaffIntegrationKillSwitch,
@@ -314,6 +316,286 @@ function ApplicationFieldsPanel({
   );
 }
 
+function manualSnapshotFields(
+  snapshot: StaffWorkspace["applicationSnapshots"][number] | undefined,
+): Array<{ key: string; value: string }> {
+  if (snapshot === undefined) return [];
+  const mapped: Array<{ key: string; value: string }> = [];
+  for (const entry of snapshot.fields) {
+    if (entry.kind !== undefined && entry.kind !== "field") continue;
+    const key =
+      typeof entry.fieldKey === "string"
+        ? entry.fieldKey
+        : typeof entry.field_key === "string"
+          ? entry.field_key
+          : null;
+    const value =
+      typeof entry.value === "string"
+        ? entry.value
+        : typeof entry.field_value === "string"
+          ? entry.field_value
+          : null;
+    if (key !== null && value !== null) mapped.push({ key, value });
+  }
+  return mapped;
+}
+
+function ManualAssistedPanel({
+  application,
+  fields,
+  snapshot,
+  documents,
+  statusHistory,
+  deadline,
+  busy,
+  onRecord,
+}: {
+  application: StaffWorkspace["applications"][number];
+  fields: StaffWorkspace["applicationFields"];
+  snapshot: StaffWorkspace["applicationSnapshots"][number] | undefined;
+  documents: StaffWorkspace["customerDocuments"];
+  statusHistory: StaffWorkspace["applicationStatusHistory"];
+  deadline: string | null;
+  busy: boolean;
+  onRecord: (receiptReference: string, note: string) => Promise<boolean>;
+}) {
+  const [receiptReference, setReceiptReference] = useState("");
+  const [note, setNote] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [documentLinks, setDocumentLinks] = useState<
+    Record<string, { url: string; expiresAt: string }>
+  >({});
+  const [documentBusyId, setDocumentBusyId] = useState<string | null>(null);
+
+  const snapshotFields = manualSnapshotFields(snapshot);
+  const copyFields =
+    snapshotFields.length > 0
+      ? snapshotFields
+      : fields.map((field) => ({ key: field.fieldKey, value: field.fieldValue }));
+  const documentsForCustomer = documents.filter(
+    (document) => document.customerId === application.customerId,
+  );
+  const activeDocuments = documentsForCustomer.filter((document) => document.status === "active");
+  const manualRecord =
+    statusHistory.find(
+      (history) =>
+        history.applicationId === application.id &&
+        history.toStatus === "submitted" &&
+        history.note?.startsWith("Manual-assisted submission"),
+    ) ?? null;
+
+  const copyValue = async (key: string, value: string) => {
+    setLocalError(null);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText !== undefined) {
+        await navigator.clipboard.writeText(value);
+        setCopiedKey(key);
+      } else {
+        setLocalError("Clipboard is unavailable. Select the value and copy it manually.");
+      }
+    } catch {
+      setLocalError("Could not copy automatically. Select the value and copy it manually.");
+    }
+  };
+
+  const loadDocumentLink = async (documentId: string) => {
+    if (documentBusyId !== null) return;
+    setDocumentBusyId(documentId);
+    setLocalError(null);
+    try {
+      const signed = await getStaffDocumentSignedUrl(documentId);
+      setDocumentLinks((current) => ({
+        ...current,
+        [documentId]: { url: signed.url, expiresAt: signed.expiresAt },
+      }));
+    } catch (error) {
+      setLocalError(
+        error instanceof StaffDataError ? error.message : "The document link could not be created.",
+      );
+    } finally {
+      setDocumentBusyId(null);
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs text-slate-700">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Manual-assisted mode</h3>
+          <p className="mt-1 leading-5">
+            No browser worker is used for this filing. Open the destination site yourself, complete
+            login/OTP/CAPTCHA/payment manually, copy the prepared values below, and record the
+            receipt after submitting.
+          </p>
+        </div>
+        <Badge tone="info">No site automation</Badge>
+      </div>
+
+      <ul
+        className="mt-3 list-disc space-y-1 pl-4 leading-5"
+        aria-label={`Manual checklist for ${application.title}`}
+      >
+        <li>
+          {application.status === "approved" || application.status === "submitted"
+            ? "Customer approval recorded."
+            : "Record Customer approved (assisted) before the final manual submission entry."}
+        </li>
+        <li>{copyFields.length} prepared field(s) ready to copy.</li>
+        <li>{activeDocuments.length} active vault document(s) available.</li>
+        <li>Deadline: {deadline ?? "Check the destination site (not recorded here)."}</li>
+        <li>Complete login, OTP, CAPTCHA, payment and final declaration yourself on the site.</li>
+      </ul>
+
+      <div className="mt-3">
+        <h4 className="font-semibold text-slate-900">Copy-ready values</h4>
+        {copyFields.length === 0 ? (
+          <p className="mt-1 text-slate-600">No prepared fields or snapshot values yet.</p>
+        ) : (
+          <ul className="mt-2 space-y-2" aria-label={`Manual copy values for ${application.title}`}>
+            {copyFields.map((field, index) => (
+              <li key={`${field.key}-${index}`} className="grid gap-1 sm:grid-cols-[1fr_auto]">
+                <label className="block">
+                  <span className="font-mono text-[11px] font-semibold text-slate-900">
+                    {field.key}
+                  </span>
+                  <input
+                    readOnly
+                    aria-label={`Copy value ${field.key} for ${application.title}`}
+                    value={field.value}
+                    onFocus={(event) => event.currentTarget.select()}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-800"
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void copyValue(`${field.key}-${index}`, field.value)}
+                >
+                  {copiedKey === `${field.key}-${index}` ? "Copied" : `Copy ${field.key}`}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="mt-3">
+        <h4 className="font-semibold text-slate-900">Vault documents</h4>
+        {documentsForCustomer.length === 0 ? (
+          <p className="mt-1 text-slate-600">No vault documents are visible for this customer.</p>
+        ) : (
+          <ul
+            className="mt-2 space-y-2"
+            aria-label={`Manual vault documents for ${application.title}`}
+          >
+            {documentsForCustomer.map((document) => (
+              <li
+                key={document.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2"
+              >
+                <span>
+                  <span className="font-semibold">{document.category}</span> · {document.status}
+                  {document.expiresAt === null ? null : (
+                    <> · expires {formatPortalDate(document.expiresAt)}</>
+                  )}
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {document.status === "active" ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={documentBusyId === document.id}
+                      disabled={documentBusyId !== null}
+                      onClick={() => void loadDocumentLink(document.id)}
+                    >
+                      Get document link
+                    </Button>
+                  ) : null}
+                  {documentLinks[document.id] === undefined ? null : (
+                    <a
+                      className="font-semibold text-sky-700 underline"
+                      href={documentLinks[document.id]!.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open document
+                    </a>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {localError === null ? null : (
+        <p role="alert" className="mt-2 text-rose-700">
+          {localError}
+        </p>
+      )}
+
+      <div className="mt-3 border-t border-amber-200 pt-3">
+        {manualRecord === null ? (
+          application.status === "approved" ? (
+            <form
+              className="space-y-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const trimmed = receiptReference.trim();
+                if (trimmed.length === 0) return;
+                void onRecord(trimmed, note).then((recorded) => {
+                  if (recorded) {
+                    setReceiptReference("");
+                    setNote("");
+                  }
+                });
+              }}
+            >
+              <h4 className="font-semibold text-slate-900">Record manual submission</h4>
+              <TextField
+                label={`Receipt or reference for ${application.title}`}
+                value={receiptReference}
+                onChange={(event) => setReceiptReference(event.target.value)}
+                placeholder="Receipt / confirmation number"
+                disabled={busy}
+                required
+              />
+              <TextField
+                label={`Manual submission note for ${application.title}`}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="Optional note"
+                disabled={busy}
+              />
+              <Button
+                type="submit"
+                variant="portal"
+                loading={busy}
+                disabled={busy || receiptReference.trim().length === 0}
+              >
+                Record manual submission
+              </Button>
+            </form>
+          ) : (
+            <p className="leading-5">
+              {application.status === "submitted"
+                ? "This application is marked submitted."
+                : "Customer approval (assisted) is required before recording the manual submission."}
+            </p>
+          )
+        ) : (
+          <div className="leading-5">
+            <h4 className="font-semibold text-slate-900">Manual submission recorded</h4>
+            <p className="mt-1">{manualRecord.note}</p>
+            <p className="mt-1 text-slate-600">{formatPortalDate(manualRecord.createdAt)}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const NAV_ITEMS: Array<{
   id: Exclude<StaffPage, "not-found">;
   href: string;
@@ -505,7 +787,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
     if (
       !configured ||
       status !== "authenticated" ||
-      page !== "autopilot" ||
+      (page !== "autopilot" && page !== "applications") ||
       workspace === null ||
       !["owner", "admin", "operator"].includes(workspace.role)
     ) {
@@ -516,7 +798,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
     setAutomationError(null);
 
     try {
-      setAutomationJobs(await loadStaffAutomationJobs());
+      setAutomationJobs((await loadStaffAutomationJobs()) ?? []);
     } catch (loadError) {
       setAutomationError(staffError(loadError));
     } finally {
@@ -969,6 +1251,33 @@ export function StaffApp({ pathname }: { pathname: string }) {
       setNotice({ variant: "error", message: staffError(linkError) });
     } finally {
       setDocumentLinkBusyId(null);
+    }
+  };
+
+  const handleRecordManualSubmission = async (
+    applicationId: string,
+    receiptReference: string,
+    note: string,
+  ): Promise<boolean> => {
+    if (busyId !== null) return false;
+    setBusyId(applicationId);
+    setNotice(null);
+    try {
+      await recordStaffManualSubmission(applicationId, receiptReference, note);
+      setNotice({ variant: "success", message: "Manual submission recorded." });
+      await loadWorkspace();
+      return true;
+    } catch (actionError) {
+      setNotice({
+        variant: "error",
+        message:
+          actionError instanceof StaffDataError
+            ? actionError.message
+            : "Manual submission could not be recorded.",
+      });
+      return false;
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -1670,6 +1979,32 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           )
                         }
                       />
+                      {workspace.role !== "reviewer" ? (
+                        <ManualAssistedPanel
+                          application={application}
+                          fields={(workspace.applicationFields ?? []).filter(
+                            (field) => field.applicationId === application.id,
+                          )}
+                          snapshot={(workspace.applicationSnapshots ?? []).find(
+                            (entry) => entry.applicationId === application.id,
+                          )}
+                          documents={workspace.customerDocuments ?? []}
+                          statusHistory={(workspace.applicationStatusHistory ?? []).filter(
+                            (entry) => entry.applicationId === application.id,
+                          )}
+                          deadline={(() => {
+                            const job = (automationJobs ?? []).find(
+                              (entry) => entry.applicationId === application.id,
+                            );
+                            const raw = job?.plan?.deadline;
+                            return typeof raw === "string" && raw.trim().length > 0 ? raw : null;
+                          })()}
+                          busy={busyId !== null}
+                          onRecord={(receiptReference, note) =>
+                            handleRecordManualSubmission(application.id, receiptReference, note)
+                          }
+                        />
+                      ) : null}
                       {workspace.role !== "reviewer" &&
                       ["draft", "in_preparation", "changes_requested"].includes(
                         application.status,

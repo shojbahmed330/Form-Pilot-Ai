@@ -1,5 +1,7 @@
 import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
 import type { OpenRouterProvider } from "./ai/openrouter-provider.js";
+import type { ManualSubmissionService } from "./applications/manual-submission.js";
+import { registerManualSubmissionRoutes } from "./applications/routes.js";
 import { registerAuditArchiveRoutes } from "./audit/routes.js";
 import type { AuditArchiveService } from "./audit/service.js";
 import { requireStaff } from "./auth/guards.js";
@@ -50,6 +52,7 @@ export type AppDependencies = {
   emailAuth?: AuthEmailWorkflowService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
+  manualSubmission?: ManualSubmissionService;
   workerApi?: WorkerRouteDeps;
   corsAllowedOrigins?: readonly string[];
 };
@@ -143,6 +146,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.auditArchives !== undefined) {
     registerAuditArchiveRoutes(app, {
       service: deps.auditArchives,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.manualSubmission !== undefined) {
+    registerManualSubmissionRoutes(app, {
+      service: deps.manualSubmission,
       sessionResolver: app.services.sessionResolver,
     });
   }

@@ -65,6 +65,34 @@ export type StaffWorkspace = {
     note: string | null;
     createdAt: string;
   }>;
+  applicationSnapshots: Array<{
+    id: string;
+    applicationId: string;
+    customerId: string;
+    title: string;
+    destinationName: string;
+    fields: Array<Record<string, unknown>>;
+    createdAt: string;
+  }>;
+  applicationStatusHistory: Array<{
+    id: string;
+    applicationId: string;
+    fromStatus: string | null;
+    toStatus: string;
+    note: string | null;
+    actorType: string;
+    createdAt: string;
+  }>;
+  customerDocuments: Array<{
+    id: string;
+    customerId: string;
+    category: string;
+    scope: string;
+    status: string;
+    currentVersionId: string | null;
+    expiresAt: string | null;
+    updatedAt: string;
+  }>;
   organizationSettings: {
     invitationsEnabled: boolean;
     invitationMaxExpiryDays: number;
@@ -1063,6 +1091,157 @@ export async function createStaffDocumentUploadToken(
   };
 }
 
+export type StaffManualSubmissionResult = {
+  applicationId: string;
+  customerId: string;
+  status: "submitted";
+  submittedAt: string;
+  receiptReference: string;
+  note: string | null;
+};
+
+async function staffApiBase(): Promise<URL> {
+  const apiBaseRaw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (apiBaseRaw.length === 0) {
+    throw new StaffDataError("The staff API is not configured for this environment.");
+  }
+  let apiBase: URL;
+  try {
+    apiBase = new URL(apiBaseRaw);
+  } catch {
+    throw new StaffDataError("The staff API URL is invalid.");
+  }
+  if (
+    apiBase.protocol !== "https:" &&
+    !(apiBase.protocol === "http:" && ["localhost", "127.0.0.1"].includes(apiBase.hostname))
+  ) {
+    throw new StaffDataError("The staff API must use HTTPS.");
+  }
+  return apiBase;
+}
+
+async function staffSessionToken(): Promise<string> {
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+  return sessionData.session.access_token;
+}
+
+async function staffApiJson(
+  path: string,
+  init: { method: string; body?: unknown; fallbackError: string },
+): Promise<unknown> {
+  const apiBase = await staffApiBase();
+  const token = await staffSessionToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase.toString().replace(/\/+$/, "")}${path}`, {
+      method: init.method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    });
+  } catch {
+    throw new StaffDataError("We could not reach the staff API. Please try again.");
+  }
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const message =
+      body !== null &&
+      typeof body === "object" &&
+      "error" in body &&
+      typeof (body as { error?: { message?: unknown } }).error?.message === "string"
+        ? String((body as { error: { message: string } }).error.message)
+        : "";
+    if (response.status === 401 || response.status === 403) {
+      throw new StaffDataError("Your staff role is not authorized for this action.");
+    }
+    throw new StaffDataError(message.length > 0 ? mapStaffRpcError(message) : init.fallbackError);
+  }
+  return body;
+}
+
+export async function recordStaffManualSubmission(
+  applicationId: string,
+  receiptReference: string,
+  note: string,
+): Promise<StaffManualSubmissionResult> {
+  const body = await staffApiJson(
+    `/v1/applications/${encodeURIComponent(applicationId)}/manual-submission`,
+    {
+      method: "POST",
+      body: {
+        receiptReference,
+        ...(note.trim().length > 0 ? { note: note.trim() } : {}),
+      },
+      fallbackError: "The manual submission could not be recorded.",
+    },
+  );
+  const submission =
+    body !== null && typeof body === "object" && "submission" in body
+      ? (body as { submission?: unknown }).submission
+      : null;
+  if (submission === null || typeof submission !== "object" || Array.isArray(submission)) {
+    throw new StaffDataError("The manual submission response was invalid.");
+  }
+  const record = submission as Record<string, unknown>;
+  if (
+    record.status !== "submitted" ||
+    typeof record.applicationId !== "string" ||
+    typeof record.customerId !== "string" ||
+    typeof record.submittedAt !== "string" ||
+    typeof record.receiptReference !== "string"
+  ) {
+    throw new StaffDataError("The manual submission response was invalid.");
+  }
+  return {
+    applicationId: record.applicationId,
+    customerId: record.customerId,
+    status: "submitted",
+    submittedAt: record.submittedAt,
+    receiptReference: record.receiptReference,
+    note: typeof record.note === "string" ? record.note : null,
+  };
+}
+
+export type StaffDocumentSignedUrl = {
+  documentId: string;
+  url: string;
+  expiresAt: string;
+};
+
+export async function getStaffDocumentSignedUrl(
+  documentId: string,
+): Promise<StaffDocumentSignedUrl> {
+  const body = await staffApiJson(`/v1/documents/${encodeURIComponent(documentId)}/signed-url`, {
+    method: "POST",
+    body: { expiresInSeconds: 300 },
+    fallbackError: "The document link could not be created.",
+  });
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    throw new StaffDataError("The document link response was invalid.");
+  }
+  const record = body as Record<string, unknown>;
+  if (
+    typeof record.documentId !== "string" ||
+    typeof record.url !== "string" ||
+    typeof record.expiresAt !== "string"
+  ) {
+    throw new StaffDataError("The document link response was invalid.");
+  }
+  return { documentId: record.documentId, url: record.url, expiresAt: record.expiresAt };
+}
+
 function mapStaffRpcError(message: string): string {
   const normalized = message.toLowerCase();
 
@@ -1164,6 +1343,18 @@ function mapStaffRpcError(message: string): string {
   }
   if (normalized.includes("application_snapshot_required")) {
     return "A final snapshot is required before recording customer approval.";
+  }
+  if (normalized.includes("customer-approved (assisted)")) {
+    return "Record customer approval (assisted) before recording a manual submission.";
+  }
+  if (normalized.includes("already submitted")) {
+    return "This application is already submitted.";
+  }
+  if (
+    normalized.includes("outside your organization") ||
+    normalized.includes("not authorized for this application")
+  ) {
+    return "You are not authorized to record this manual submission.";
   }
   if (normalized.includes("application_not_found")) {
     return "Application was not found.";
@@ -1277,6 +1468,9 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
     applicationsResult,
     fieldsResult,
     reviewsResult,
+    snapshotsResult,
+    statusHistoryResult,
+    customerDocumentsResult,
     settingsResult,
     auditResult,
   ] = await Promise.all([
@@ -1319,6 +1513,20 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
       .select("id,application_id,reviewer_member_id,decision,note,created_at")
       .order("created_at", { ascending: false }),
     client
+      .from("application_snapshots")
+      .select("id,application_id,customer_id,title,destination_name,fields,created_at")
+      .order("created_at", { ascending: false }),
+    client
+      .from("application_status_history")
+      .select("id,application_id,from_status,to_status,note,actor_type,created_at")
+      .order("created_at", { ascending: false })
+      .limit(500),
+    client
+      .from("customer_documents")
+      .select("id,customer_id,category,scope,status,current_version_id,expires_at,updated_at")
+      .order("updated_at", { ascending: false })
+      .limit(200),
+    client
       .from("organization_settings")
       .select("invitations_enabled,invitation_max_expiry_days,audit_retention_days,updated_at")
       .eq("organization_id", organizationId)
@@ -1341,6 +1549,9 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
     applicationsResult.error !== null ||
     fieldsResult.error !== null ||
     reviewsResult.error !== null ||
+    snapshotsResult.error !== null ||
+    statusHistoryResult.error !== null ||
+    customerDocumentsResult.error !== null ||
     settingsResult.error !== null ||
     auditResult.error !== null
   ) {
@@ -1405,6 +1616,36 @@ export async function loadStaffWorkspace(): Promise<StaffWorkspace | null> {
       decision: review.decision,
       note: review.note ?? null,
       createdAt: review.created_at,
+    })),
+    applicationSnapshots: (snapshotsResult.data ?? []).map((snapshot) => ({
+      id: snapshot.id,
+      applicationId: snapshot.application_id,
+      customerId: snapshot.customer_id,
+      title: snapshot.title,
+      destinationName: snapshot.destination_name,
+      fields: Array.isArray(snapshot.fields)
+        ? (snapshot.fields as Array<Record<string, unknown>>)
+        : [],
+      createdAt: snapshot.created_at,
+    })),
+    applicationStatusHistory: (statusHistoryResult.data ?? []).map((history) => ({
+      id: history.id,
+      applicationId: history.application_id,
+      fromStatus: history.from_status ?? null,
+      toStatus: history.to_status,
+      note: history.note ?? null,
+      actorType: history.actor_type,
+      createdAt: history.created_at,
+    })),
+    customerDocuments: (customerDocumentsResult.data ?? []).map((document) => ({
+      id: document.id,
+      customerId: document.customer_id,
+      category: document.category,
+      scope: document.scope,
+      status: document.status,
+      currentVersionId: document.current_version_id ?? null,
+      expiresAt: document.expires_at ?? null,
+      updatedAt: document.updated_at,
     })),
     organizationSettings:
       settingsResult.data === null
