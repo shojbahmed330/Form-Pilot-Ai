@@ -84,6 +84,22 @@ function createFakeBackend(options: { generateStatus?: number; existingUser?: bo
     if (url.includes("/rest/v1/email_delivery_events")) {
       return new Response("", { status: 201 });
     }
+    if (url.includes("/rest/v1/rpc/service_customer_invitation_recipient")) {
+      if (body.p_email === "unlinked@example.test") {
+        return jsonResponse({ message: "customer_not_linked" }, 400);
+      }
+      return jsonResponse({
+        customer_id: customerId,
+        auth_user_id: authUserId,
+        display_name: "Customer Person",
+        organization_name: "Example Business",
+        inviter_name: "Owner Person",
+        email: body.p_email,
+      });
+    }
+    if (url.includes("/rest/v1/organization_audit_events") && method === "POST") {
+      return new Response("", { status: 201 });
+    }
     return jsonResponse({ message: "unhandled" }, 404);
   };
   return { fetchImpl: fetchImpl as unknown as typeof fetch, calls };
@@ -285,6 +301,65 @@ describe("auth email workflows integration", () => {
     ).rejects.toMatchObject({ code: "forbidden" });
   });
 
+  it("emails a linked customer a magic access invitation and fails closed when unlinked or disabled", async () => {
+    const fake = createFakeBackend();
+    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    const emailWorkflows = baseEmailWorkflows(fake, {
+      live: true,
+      send: async (message) => {
+        sent.push(message);
+        return { provider: "resend", providerMessageId: "customer-invite-email-1" };
+      },
+    });
+    const service = authService(fake, emailWorkflows);
+
+    const result = await service.sendCustomerInvitationEmail(owner, {
+      email: "linked@example.test",
+    });
+    expect(result).toEqual({ status: "sent", providerMessageId: "customer-invite-email-1" });
+    expect(JSON.stringify(result)).not.toContain("action_link");
+
+    const linkCall = fake.calls.find((call) => call.url.includes("/auth/v1/admin/generate_link"));
+    expect(linkCall?.body).toMatchObject({
+      type: "magiclink",
+      email: "linked@example.test",
+      redirect_to: "https://app.formpilot.test/portal/access",
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      to: "linked@example.test",
+      subject: "Your FormPilot customer portal invitation",
+    });
+    expect(sent[0]!.text).toContain("Example Business");
+    expect(sent[0]!.text).toContain("Owner Person");
+    expect(sent[0]!.text).toContain("type=magiclink");
+    expect(
+      fake.calls.some(
+        (call) =>
+          call.url.includes("/rest/v1/organization_audit_events") &&
+          call.method === "POST" &&
+          call.body.action === "customer.invitation_emailed" &&
+          call.body.target_id === customerId,
+      ),
+    ).toBe(true);
+
+    await expect(
+      service.sendCustomerInvitationEmail(owner, { email: "unlinked@example.test" }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      service.sendCustomerInvitationEmail(customer, { email: "linked@example.test" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    const disabledFake = createFakeBackend();
+    const disabled = authService(disabledFake, baseEmailWorkflows(disabledFake, { live: false }));
+    await expect(
+      disabled.sendCustomerInvitationEmail(owner, { email: "linked@example.test" }),
+    ).rejects.toMatchObject({ code: "dependency_unavailable" });
+    expect(
+      disabledFake.calls.some((call) => call.url.includes("/auth/v1/admin/generate_link")),
+    ).toBe(false);
+  });
+
   it("exposes status/auth email routes with generic password-reset responses", async () => {
     const fake = createFakeBackend();
     const emailWorkflows = baseEmailWorkflows(fake, { live: true });
@@ -335,7 +410,22 @@ describe("auth email workflows integration", () => {
     expect(invitation.statusCode).toBe(201);
     expect(invitation.json()).toMatchObject({ ok: true, status: "sent" });
 
+    const customerInvitation = await app.inject({
+      method: "POST",
+      url: "/v1/customers/invitations/email",
+      payload: { email: "linked@example.test" },
+    });
+    expect(customerInvitation.statusCode).toBe(201);
+    expect(customerInvitation.json()).toMatchObject({ ok: true, status: "sent" });
+    expect(customerInvitation.body).not.toContain("hashed-token");
+
     principal = customer;
+    const customerInvitationDenied = await app.inject({
+      method: "POST",
+      url: "/v1/customers/invitations/email",
+      payload: { email: "linked@example.test" },
+    });
+    expect(customerInvitationDenied.statusCode).toBe(403);
     const denied = await app.inject({
       method: "POST",
       url: "/v1/staff/invitations/email",

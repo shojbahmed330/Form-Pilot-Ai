@@ -108,4 +108,30 @@ export function registerEmailWorkflowRoutes(
       reply.status(201).send({ ok: true, ...result });
     },
   );
+
+  app.post(
+    "/v1/customers/invitations/email",
+    {
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["email"],
+          properties: {
+            email: { type: "string", minLength: 3, maxLength: 320 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = request.body as Record<string, unknown>;
+      const principal = await deps.sessionResolver({
+        headers: { authorization: request.headers.authorization },
+      });
+      const result = await deps.service.sendCustomerInvitationEmail(principal, {
+        email: body.email,
+      });
+      reply.status(201).send({ ok: true, ...result });
+    },
+  );
 }

@@ -345,6 +345,177 @@ export async function sendStaffInvitationEmail(input: {
   };
 }
 
+function readStaffApiBaseUrl(): string | null {
+  const raw = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  if (raw.length === 0) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" &&
+    !(parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname))
+  ) {
+    return null;
+  }
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+async function postStaffApi(
+  path: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const apiBase = readStaffApiBaseUrl();
+  if (apiBase === null) {
+    throw new StaffDataError("Backend API is not configured for this environment.");
+  }
+  const client = requireClient();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${sessionData.session.access_token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new StaffDataError("We could not reach the notification service. Please try again.");
+  }
+  let parsed: unknown = null;
+  try {
+    parsed = await response.json();
+  } catch {
+    parsed = null;
+  }
+  const record =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  if (!response.ok) {
+    const errorRecord =
+      record !== null &&
+      typeof record.error === "object" &&
+      record.error !== null &&
+      !Array.isArray(record.error)
+        ? (record.error as Record<string, unknown>)
+        : null;
+    if (typeof errorRecord?.message === "string" && errorRecord.message.trim().length > 0) {
+      throw new StaffDataError(errorRecord.message);
+    }
+    if (response.status === 403) {
+      throw new StaffDataError("You do not have permission to perform this action.");
+    }
+    if (response.status === 429) {
+      throw new StaffDataError("Too many requests. Please wait and try again.");
+    }
+    throw new StaffDataError("The notification request could not be completed.");
+  }
+  if (record === null) {
+    throw new StaffDataError("The notification response was invalid.");
+  }
+  return record;
+}
+
+export type CustomerInvitationEmailResult = {
+  status: string;
+  sent: boolean;
+  providerMessageId?: string;
+};
+
+export async function sendCustomerInvitationEmail(
+  email: string,
+): Promise<CustomerInvitationEmailResult> {
+  const record = await postStaffApi("/v1/customers/invitations/email", { email });
+  const status = typeof record.status === "string" ? record.status : "unknown";
+  return {
+    status,
+    sent: status === "sent",
+    ...(typeof record.providerMessageId === "string"
+      ? { providerMessageId: record.providerMessageId }
+      : {}),
+  };
+}
+
+export type StaffApprovalOtpChannel = "any" | "email" | "sms";
+
+export type StaffApprovalOtpSendResult = {
+  challengeId: string;
+  applicationId: string;
+  expiresAt: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+  channels: Array<{
+    channel: string;
+    maskedDestination: string;
+    sent: boolean;
+  }>;
+};
+
+export async function sendStaffApprovalCode(
+  applicationId: string,
+  channel: StaffApprovalOtpChannel,
+): Promise<StaffApprovalOtpSendResult> {
+  const record = await postStaffApi(
+    `/v1/applications/${encodeURIComponent(applicationId)}/customer-approval-otp`,
+    { channel },
+  );
+  const channels = Array.isArray(record.channels)
+    ? record.channels.flatMap((entry) => {
+        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+        const item = entry as Record<string, unknown>;
+        if (typeof item.channel !== "string") return [];
+        return [
+          {
+            channel: item.channel,
+            maskedDestination:
+              typeof item.maskedDestination === "string" ? item.maskedDestination : "***",
+            sent: item.sent === true,
+          },
+        ];
+      })
+    : [];
+  if (typeof record.challengeId !== "string" || typeof record.expiresAt !== "string") {
+    throw new StaffDataError("The approval code response was invalid.");
+  }
+  return {
+    challengeId: record.challengeId,
+    applicationId: typeof record.applicationId === "string" ? record.applicationId : applicationId,
+    expiresAt: record.expiresAt,
+    expiresInSeconds: typeof record.expiresInSeconds === "number" ? record.expiresInSeconds : 600,
+    resendAfterSeconds:
+      typeof record.resendAfterSeconds === "number" ? record.resendAfterSeconds : 45,
+    channels,
+  };
+}
+
+export async function verifyStaffApprovalCode(
+  applicationId: string,
+  challengeId: string,
+  code: string,
+): Promise<{ approvalId: string; applicationId: string; status: string }> {
+  const record = await postStaffApi(
+    `/v1/applications/${encodeURIComponent(applicationId)}/customer-approval-otp/verify`,
+    { challengeId, code },
+  );
+  if (typeof record.approvalId !== "string" || record.status !== "approved") {
+    throw new StaffDataError("The approval code response was invalid.");
+  }
+  return {
+    approvalId: record.approvalId,
+    applicationId: typeof record.applicationId === "string" ? record.applicationId : applicationId,
+    status: record.status,
+  };
+}
+
 export async function revokeStaffInvitation(invitationId: string): Promise<void> {
   const client = requireClient();
   const { error } = await client.rpc("staff_revoke_invitation", {

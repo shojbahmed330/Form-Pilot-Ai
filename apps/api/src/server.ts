@@ -58,6 +58,7 @@ const app = buildApp({
   ...(handoffs === undefined ? {} : { handoffs }),
   ...(relay === undefined ? {} : { relay }),
   ...(emailRuntime.authEmails === undefined ? {} : { emailAuth: emailRuntime.authEmails }),
+  ...(emailRuntime.otpService === undefined ? {} : { otpService: emailRuntime.otpService }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),
   ...(workerApi === undefined ? {} : { workerApi }),

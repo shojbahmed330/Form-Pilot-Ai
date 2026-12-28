@@ -20,6 +20,8 @@ import type { HandoffService } from "./handoffs/service.js";
 import type { DocumentUploadService } from "./documents/upload-service.js";
 import type { AuthEmailWorkflowService } from "./notifications/auth-email-workflows.js";
 import { registerEmailWorkflowRoutes } from "./notifications/email-routes.js";
+import type { ApplicationApprovalOtpService } from "./notifications/otp-service.js";
+import { registerOtpRoutes } from "./notifications/otp-routes.js";
 import { registerAutomationRoutes } from "./orchestrator/routes.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import { registerWorkerApiRoutes, type WorkerRouteDeps } from "./workers/routes.js";
@@ -48,6 +50,7 @@ export type AppDependencies = {
   handoffs?: HandoffService;
   relay?: BrowserRelayService;
   emailAuth?: AuthEmailWorkflowService;
+  otpService?: ApplicationApprovalOtpService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
   workerApi?: WorkerRouteDeps;
@@ -141,6 +144,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.emailAuth !== undefined) {
     registerEmailWorkflowRoutes(app, {
       service: deps.emailAuth,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.otpService !== undefined) {
+    registerOtpRoutes(app, {
+      service: deps.otpService,
       sessionResolver: app.services.sessionResolver,
     });
   }

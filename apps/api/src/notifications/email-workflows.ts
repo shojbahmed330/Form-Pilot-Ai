@@ -16,6 +16,7 @@ export const EMAIL_WORKFLOW_PURPOSES = [
   "consent_update",
   "application_status",
   "business_notification",
+  "approval_otp",
 ] as const;
 export type EmailWorkflowPurpose = (typeof EMAIL_WORKFLOW_PURPOSES)[number];
 
@@ -218,7 +219,7 @@ const TEMPLATES: Record<EmailWorkflowPurpose, EmailTemplate> = {
     subject: "Your FormPilot customer portal invitation",
     body: [
       "Hello {{recipient_name}},",
-      "{{organization_name}} invited you to access your customer portal on FormPilot.",
+      "{{inviter_name}} from {{organization_name}} invited you to access your customer portal on FormPilot.",
       "Open this single-use invitation link before it expires:",
       "{{action_url}}",
       "Only use this link if you recognize the business.",
@@ -288,6 +289,18 @@ const TEMPLATES: Record<EmailWorkflowPurpose, EmailTemplate> = {
       "{{notification_title}}",
       "{{notification_summary}}",
       "This message was sent to business staff based on notification settings.",
+    ],
+    requiresActionLink: false,
+  },
+  approval_otp: {
+    templateKey: "approval_otp",
+    subject: "Your FormPilot approval code",
+    body: [
+      "Hello {{recipient_name}},",
+      "Use this one-time code to approve {{application_title}}:",
+      "{{code}}",
+      "This code expires in {{expires_minutes}} minutes. Do not share it with anyone.",
+      "If you did not expect this request, contact the business that requested your approval.",
     ],
     requiresActionLink: false,
   },

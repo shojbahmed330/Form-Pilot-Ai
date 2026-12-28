@@ -39,6 +39,11 @@ export type StaffInvitationEmailResult = {
   providerMessageId?: string;
 };
 
+export type CustomerInvitationEmailResult = {
+  status: "sent";
+  providerMessageId?: string;
+};
+
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const INVITATION_TOKEN_PATTERN = /^[0-9a-f]{64}$/i;
 
@@ -332,6 +337,154 @@ export class AuthEmailWorkflowService {
     };
   }
 
+  async sendCustomerInvitationEmail(
+    principal: Principal | null,
+    input: { email: unknown },
+  ): Promise<CustomerInvitationEmailResult> {
+    const staff = requireStaff(principal);
+    if (staff.role !== "owner" && staff.role !== "admin") {
+      throw new ApiError("forbidden", "Only Owners and Admins can email customer invitations.");
+    }
+    if (!isUuid(staff.tenantId) || staff.memberId === undefined || !isUuid(staff.memberId)) {
+      throw new ApiError("forbidden", "Staff member context is missing.");
+    }
+    if (!this.emailWorkflows.liveDeliveryEnabled) {
+      throw new ApiError(
+        "dependency_unavailable",
+        "Email delivery is not enabled yet. Configure email delivery to send invitations.",
+      );
+    }
+    const email = normalizeEmail(input.email);
+    this.checkRateLimit(`customer_invitation:${staff.tenantId}:${email}`);
+
+    let response: Response;
+    try {
+      response = await this.client.request(
+        "/rest/v1/rpc/service_customer_invitation_recipient",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            p_organization_id: staff.tenantId,
+            p_actor_member_id: staff.memberId,
+            p_email: email,
+          }),
+        },
+        true,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Customer records are unavailable.");
+    }
+    const rawText = await response.text();
+    if (!response.ok) {
+      const lowered = rawText.toLowerCase();
+      if (lowered.includes("customer_not_linked")) {
+        throw new ApiError(
+          "not_found",
+          "Link this customer to the organization before sending an access invitation.",
+        );
+      }
+      if (
+        lowered.includes("customer_not_active") ||
+        lowered.includes("customer_deletion_pending")
+      ) {
+        throw new ApiError("conflict", "This customer account is not active.");
+      }
+      if (lowered.includes("staff_admin_required") || lowered.includes("staff_auth_required")) {
+        throw new ApiError("forbidden", "Only Owners and Admins can email customer invitations.");
+      }
+      if (lowered.includes("customer_not_found")) {
+        throw new ApiError("not_found", "Customer account was not found.");
+      }
+      throw new ApiError("dependency_unavailable", "Customer records are unavailable.");
+    }
+    let recipient: unknown;
+    try {
+      recipient = JSON.parse(rawText) as unknown;
+    } catch {
+      throw new ApiError("dependency_unavailable", "Customer records response was invalid.");
+    }
+    if (typeof recipient !== "object" || recipient === null || Array.isArray(recipient)) {
+      throw new ApiError("dependency_unavailable", "Customer records response was invalid.");
+    }
+    const record = recipient as Record<string, unknown>;
+    const customerId = record.customer_id;
+    const displayName =
+      typeof record.display_name === "string" && record.display_name.trim().length > 0
+        ? record.display_name.trim()
+        : "Customer";
+    const organizationName =
+      typeof record.organization_name === "string" && record.organization_name.trim().length > 0
+        ? record.organization_name.trim()
+        : "your organization";
+    const inviterName =
+      typeof record.inviter_name === "string" && record.inviter_name.trim().length > 0
+        ? record.inviter_name.trim()
+        : "Business Owner";
+    if (typeof customerId !== "string" || !isUuid(customerId)) {
+      throw new ApiError("dependency_unavailable", "Customer records response was invalid.");
+    }
+
+    let link: { actionLink: string; userId: string | null };
+    try {
+      link = await this.generateAdminLink({
+        type: "magiclink",
+        email,
+        redirectTo: `${this.appBaseUrl}/portal/access`,
+      });
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError("dependency_unavailable", "Authentication service is unavailable.");
+    }
+
+    let delivered;
+    try {
+      delivered = await this.emailWorkflows.deliver({
+        purpose: "customer_invitation",
+        recipientEmail: email,
+        recipientName: displayName,
+        organizationId: staff.tenantId,
+        organizationMemberId: staff.memberId,
+        templateKey: "customer_invitation",
+        data: {
+          organization_name: organizationName.slice(0, 200),
+          inviter_name: inviterName.slice(0, 200),
+        },
+        actionUrl: link.actionLink,
+      });
+    } catch {
+      throw new ApiError("dependency_unavailable", "Invitation email could not be sent.");
+    }
+    if (delivered.status !== "sent") {
+      throw new ApiError("dependency_unavailable", "Invitation email could not be sent.");
+    }
+
+    try {
+      await this.client.request("/rest/v1/organization_audit_events", {
+        method: "POST",
+        headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organization_id: staff.tenantId,
+          actor_member_id: staff.memberId,
+          actor_type: "staff",
+          action: "customer.invitation_emailed",
+          target_type: "customer",
+          target_id: customerId,
+          metadata: { delivery_id: delivered.deliveryId },
+        }),
+      });
+    } catch {
+      // Invitation delivery succeeded; audit write failure must not fail the request.
+    }
+
+    return {
+      status: "sent",
+      ...(delivered.providerMessageId === undefined
+        ? {}
+        : { providerMessageId: delivered.providerMessageId }),
+    };
+  }
+
   private checkRateLimit(key: string): void {
     const nowMs = this.now().getTime();
     const recent = (this.rateEvents.get(key) ?? []).filter(
@@ -350,7 +503,7 @@ export class AuthEmailWorkflowService {
   }
 
   private async generateAdminLink(input: {
-    type: "signup" | "recovery";
+    type: "signup" | "recovery" | "magiclink";
     email: string;
     password?: string;
     data?: Record<string, unknown>;

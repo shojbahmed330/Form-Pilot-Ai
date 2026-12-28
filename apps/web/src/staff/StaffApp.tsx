@@ -37,6 +37,9 @@ import {
   resumeStaffAutomationJob,
   retryStaffAutomationJob,
   revokeStaffCustomerGrant,
+  sendCustomerInvitationEmail,
+  sendStaffApprovalCode,
+  verifyStaffApprovalCode,
   deleteStaffApplicationField,
   recordStaffApplicationReview,
   recordStaffAssistedApproval,
@@ -54,6 +57,7 @@ import {
   updateOrganization,
   updateOrganizationSettings,
   updateStaffMemberRole,
+  type StaffApprovalOtpChannel,
   type StaffAutomationJob,
   type StaffDocumentUploadLink,
   type StaffIntegrationEntry,
@@ -511,6 +515,23 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [appBusy, setAppBusy] = useState(false);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [assistedApprovalNotes, setAssistedApprovalNotes] = useState<Record<string, string>>({});
+  const [customerInviteBusyEmail, setCustomerInviteBusyEmail] = useState<string | null>(null);
+  const [approvalOtps, setApprovalOtps] = useState<
+    Record<
+      string,
+      {
+        challengeId: string;
+        expiresAt: string;
+        channel: StaffApprovalOtpChannel;
+        code: string;
+        channels: Array<{ channel: string; maskedDestination: string; sent: boolean }>;
+      }
+    >
+  >({});
+  const [otpBusy, setOtpBusy] = useState<{
+    applicationId: string;
+    action: "send" | "verify";
+  } | null>(null);
   const page = resolvePage(pathname);
 
   const loadWorkspace = useCallback(async () => {
@@ -753,6 +774,116 @@ export function StaffApp({ pathname }: { pathname: string }) {
     }
   };
 
+  const handleSendCustomerInvite = async (email: string) => {
+    if (customerInviteBusyEmail !== null) return;
+    setCustomerInviteBusyEmail(email);
+    setNotice(null);
+    try {
+      const result = await sendCustomerInvitationEmail(email);
+      setNotice({
+        variant: "success",
+        message: result.sent
+          ? `Access invitation emailed to ${email}.`
+          : `Customer invitation status: ${result.status}.`,
+      });
+    } catch (inviteError) {
+      setNotice({
+        variant: "error",
+        message:
+          inviteError instanceof StaffDataError
+            ? inviteError.message
+            : "Customer invitation email could not be sent.",
+      });
+    } finally {
+      setCustomerInviteBusyEmail(null);
+    }
+  };
+
+  const handleSendApprovalCode = async (applicationId: string) => {
+    if (otpBusy !== null) return;
+    const channel = approvalOtps[applicationId]?.channel ?? "any";
+    setOtpBusy({ applicationId, action: "send" });
+    setNotice(null);
+    try {
+      const sent = await sendStaffApprovalCode(applicationId, channel);
+      setApprovalOtps((current) => ({
+        ...current,
+        [applicationId]: {
+          challengeId: sent.challengeId,
+          expiresAt: sent.expiresAt,
+          channel,
+          code: "",
+          channels: sent.channels,
+        },
+      }));
+      const destinations = sent.channels
+        .filter((entry) => entry.sent)
+        .map(
+          (entry) => `${entry.channel === "email" ? "email" : "SMS"} (${entry.maskedDestination})`,
+        )
+        .join(", ");
+      setNotice({
+        variant: "success",
+        message:
+          destinations.length > 0
+            ? `Approval code sent to ${destinations}. Ask the customer for the code.`
+            : "Approval code sent to the customer.",
+      });
+    } catch (otpError) {
+      setNotice({
+        variant: "error",
+        message:
+          otpError instanceof StaffDataError
+            ? otpError.message
+            : "Approval code could not be sent.",
+      });
+    } finally {
+      setOtpBusy(null);
+    }
+  };
+
+  const handleVerifyApprovalCode = async (applicationId: string) => {
+    if (otpBusy !== null) return;
+    const otp = approvalOtps[applicationId];
+    if (otp === undefined) {
+      setNotice({
+        variant: "error",
+        message: "Send an approval code to the customer first.",
+      });
+      return;
+    }
+    const code = otp.code.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setNotice({ variant: "error", message: "Enter the 6-digit approval code." });
+      return;
+    }
+    setOtpBusy({ applicationId, action: "verify" });
+    setNotice(null);
+    try {
+      await verifyStaffApprovalCode(applicationId, otp.challengeId, code);
+      setApprovalOtps((current) => {
+        const next = { ...current };
+        delete next[applicationId];
+        return next;
+      });
+      setNotice({
+        variant: "success",
+        message: "Customer approval recorded after one-time code verification.",
+      });
+      await loadWorkspace();
+    } catch (otpError) {
+      setNotice({
+        variant: "error",
+        message:
+          otpError instanceof StaffDataError
+            ? otpError.message
+            : "Approval code could not be verified.",
+      });
+    } finally {
+      setOtpBusy(null);
+    }
+  };
+
   const handleCreateInvitation = async () => {
     if (inviteBusy) return;
     setInviteBusy(true);
@@ -762,7 +893,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
 
     try {
       const created = await createStaffInvitation(inviteEmail, inviteRole);
-      setInviteToken(created.token);
       setInviteEmail("");
 
       let notice: { variant: "success" | "error"; message: string } = {
@@ -781,22 +911,26 @@ export function StaffApp({ pathname }: { pathname: string }) {
             variant: "success",
             message: `Invitation created and emailed to ${created.email}.`,
           };
-        } else if (emailed?.manualText !== undefined) {
-          setInviteManualText(emailed.manualText);
-          notice = {
-            variant: "success",
-            message:
-              "Invitation created. Email delivery is not connected; copy and share the message securely.",
-          };
-        } else if (emailed !== null && emailed !== undefined) {
-          setInviteManualText(emailed.manualText ?? null);
-          notice = {
-            variant: "success",
-            message:
-              "Invitation created. Share the token securely; email delivery is not connected.",
-          };
+        } else {
+          setInviteToken(created.token);
+          if (emailed?.manualText !== undefined) {
+            setInviteManualText(emailed.manualText);
+            notice = {
+              variant: "success",
+              message:
+                "Invitation created. Email delivery is not connected; copy and share the message securely.",
+            };
+          } else if (emailed !== null && emailed !== undefined) {
+            setInviteManualText(emailed.manualText ?? null);
+            notice = {
+              variant: "success",
+              message:
+                "Invitation created. Share the token securely; email delivery is not connected.",
+            };
+          }
         }
       } catch {
+        setInviteToken(created.token);
         notice = {
           variant: "error",
           message: "Invitation created, but the email could not be sent. Share the token securely.",
@@ -1692,6 +1826,19 @@ export function StaffApp({ pathname }: { pathname: string }) {
                               : "Copy customer ID"}
                           </Button>
                           {(workspace.role === "owner" || workspace.role === "admin") &&
+                          customer.email !== null ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              loading={customerInviteBusyEmail === customer.email}
+                              disabled={customerInviteBusyEmail !== null}
+                              onClick={() => void handleSendCustomerInvite(customer.email!)}
+                              aria-label={`Email access invite to ${customer.displayName}`}
+                            >
+                              Email access invite
+                            </Button>
+                          ) : null}
+                          {(workspace.role === "owner" || workspace.role === "admin") &&
                           customer.grantId !== null ? (
                             <Button
                               type="button"
@@ -2091,6 +2238,103 @@ export function StaffApp({ pathname }: { pathname: string }) {
                             Show the final application to the customer. When the customer approves,
                             record their assisted approval here to enable submission.
                           </p>
+                          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                            <p className="text-xs leading-5 text-slate-600">
+                              Send a one-time approval code to the customer&apos;s email or mobile.
+                              The customer reads the code to you; enter it here to record verified
+                              approval.
+                            </p>
+                            <div className="flex flex-wrap items-end gap-2">
+                              <div className="min-w-[160px]">
+                                <label
+                                  htmlFor={`otp-channel-${application.id}`}
+                                  className="block text-xs font-medium text-slate-700"
+                                >
+                                  Code delivery
+                                </label>
+                                <select
+                                  id={`otp-channel-${application.id}`}
+                                  value={approvalOtps[application.id]?.channel ?? "any"}
+                                  onChange={(event) => {
+                                    const channel = event.target.value as StaffApprovalOtpChannel;
+                                    setApprovalOtps((current) => {
+                                      const existing = current[application.id];
+                                      return {
+                                        ...current,
+                                        [application.id]: {
+                                          challengeId: existing?.challengeId ?? "",
+                                          expiresAt: existing?.expiresAt ?? "",
+                                          channels: existing?.channels ?? [],
+                                          code: existing?.code ?? "",
+                                          channel,
+                                        },
+                                      };
+                                    });
+                                  }}
+                                  disabled={otpBusy !== null}
+                                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                >
+                                  <option value="any">Auto (email/SMS)</option>
+                                  <option value="email">Email</option>
+                                  <option value="sms">SMS</option>
+                                </select>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                loading={
+                                  otpBusy?.applicationId === application.id &&
+                                  otpBusy.action === "send"
+                                }
+                                disabled={otpBusy !== null}
+                                onClick={() => void handleSendApprovalCode(application.id)}
+                              >
+                                Send approval code
+                              </Button>
+                            </div>
+                            {approvalOtps[application.id]?.challengeId ? (
+                              <div className="space-y-2 border-t border-slate-200 pt-2">
+                                <p className="text-xs leading-5 text-slate-600">
+                                  Code sent to{" "}
+                                  {approvalOtps[application.id]!.channels.filter(
+                                    (entry) => entry.sent,
+                                  )
+                                    .map((entry) => `${entry.channel} (${entry.maskedDestination})`)
+                                    .join(", ") || "the customer"}
+                                  . Expires{" "}
+                                  {formatPortalDate(approvalOtps[application.id]!.expiresAt)}.
+                                </p>
+                                <TextField
+                                  label={`Approval code for ${application.title}`}
+                                  value={approvalOtps[application.id]!.code}
+                                  onChange={(event) => {
+                                    const value = event.target.value;
+                                    setApprovalOtps((current) => {
+                                      const existing = current[application.id];
+                                      if (existing === undefined) return current;
+                                      return {
+                                        ...current,
+                                        [application.id]: { ...existing, code: value },
+                                      };
+                                    });
+                                  }}
+                                  disabled={otpBusy !== null}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="portal"
+                                  loading={
+                                    otpBusy?.applicationId === application.id &&
+                                    otpBusy.action === "verify"
+                                  }
+                                  disabled={otpBusy !== null}
+                                  onClick={() => void handleVerifyApprovalCode(application.id)}
+                                >
+                                  Verify code &amp; record approval
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
                           <TextField
                             label={`Assisted approval note for ${application.title}`}
                             value={assistedApprovalNotes[application.id] ?? ""}

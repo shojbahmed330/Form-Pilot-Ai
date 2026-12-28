@@ -35,6 +35,9 @@ const createStaffShop = vi.fn();
 const createOrganizationWithShop = vi.fn();
 const linkStaffCustomerByEmail = vi.fn();
 const revokeStaffCustomerGrant = vi.fn();
+const sendCustomerInvitationEmail = vi.fn();
+const sendStaffApprovalCode = vi.fn();
+const verifyStaffApprovalCode = vi.fn();
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
@@ -55,6 +58,9 @@ vi.mock("./api", () => ({
   createOrganizationWithShop: (...args: unknown[]) => createOrganizationWithShop(...args),
   linkStaffCustomerByEmail: (...args: unknown[]) => linkStaffCustomerByEmail(...args),
   revokeStaffCustomerGrant: (...args: unknown[]) => revokeStaffCustomerGrant(...args),
+  sendCustomerInvitationEmail: (...args: unknown[]) => sendCustomerInvitationEmail(...args),
+  sendStaffApprovalCode: (...args: unknown[]) => sendStaffApprovalCode(...args),
+  verifyStaffApprovalCode: (...args: unknown[]) => verifyStaffApprovalCode(...args),
   CUSTOMER_GRANT_PURPOSES: [
     "profile.read",
     "profile.write",
@@ -377,6 +383,9 @@ beforeEach(() => {
   createOrganizationWithShop.mockReset();
   linkStaffCustomerByEmail.mockReset();
   revokeStaffCustomerGrant.mockReset();
+  sendCustomerInvitationEmail.mockReset();
+  sendStaffApprovalCode.mockReset();
+  verifyStaffApprovalCode.mockReset();
 });
 
 describe("StaffApp", () => {
@@ -499,6 +508,7 @@ describe("StaffApp", () => {
       email: linkedCustomer.email,
     });
     revokeStaffCustomerGrant.mockResolvedValue(undefined);
+    sendCustomerInvitationEmail.mockResolvedValue({ status: "sent", sent: true });
 
     renderApp("/app/customers");
 
@@ -529,6 +539,14 @@ describe("StaffApp", () => {
       await screen.findByText(/Customer linked \(new\.customer@example\.test\)/),
     ).toBeInTheDocument();
     expect(await screen.findByText("New Customer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Email access invite to New Customer" }));
+    await waitFor(() =>
+      expect(sendCustomerInvitationEmail).toHaveBeenCalledWith("new.customer@example.test"),
+    );
+    expect(
+      await screen.findByText("Access invitation emailed to new.customer@example.test."),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke access for New Customer" }));
     await waitFor(() => expect(revokeStaffCustomerGrant).toHaveBeenCalledWith("grant-linked-1"));
@@ -682,7 +700,7 @@ describe("StaffApp", () => {
     expect(await screen.findByText("Organization settings saved.")).toBeInTheDocument();
   });
 
-  it("creates an invitation, emails it, and shows the one-time token", async () => {
+  it("creates an invitation, emails it, and hides the one-time token when delivered", async () => {
     loadStaffWorkspace.mockResolvedValue(workspace);
     createStaffInvitation.mockResolvedValue({
       invitationId: "i-2",
@@ -714,7 +732,7 @@ describe("StaffApp", () => {
         expiresAt: "2026-12-22T10:00:00.000Z",
       });
     });
-    expect(await screen.findByText("one-time-token-value")).toBeInTheDocument();
+    expect(screen.queryByText("one-time-token-value")).not.toBeInTheDocument();
     expect(
       await screen.findByText("Invitation created and emailed to invitee@example.test."),
     ).toBeInTheDocument();
@@ -884,6 +902,61 @@ describe("StaffApp", () => {
     });
     expect(
       await screen.findByText("Customer approval recorded (operator-attested)."),
+    ).toBeInTheDocument();
+  });
+
+  it("sends a one-time approval code and records customer approval after verification", async () => {
+    loadStaffWorkspace.mockResolvedValue({
+      ...workspace,
+      role: "operator",
+      applications: [
+        {
+          id: "app-otp",
+          customerId: "11111111-1111-4111-8111-111111111111",
+          title: "OTP approval app",
+          destinationName: "Example University",
+          status: "awaiting_customer_approval",
+          updatedAt: "2026-12-27T10:00:00.000Z",
+        },
+      ],
+      invitations: [],
+    });
+    sendStaffApprovalCode.mockResolvedValue({
+      challengeId: "challenge-1",
+      applicationId: "app-otp",
+      expiresAt: "2026-12-29T10:10:00.000Z",
+      expiresInSeconds: 600,
+      resendAfterSeconds: 45,
+      channels: [{ channel: "email", maskedDestination: "r***@example.test", sent: true }],
+    });
+    verifyStaffApprovalCode.mockResolvedValue({
+      approvalId: "approval-1",
+      applicationId: "app-otp",
+      status: "approved",
+    });
+
+    renderApp("/app/applications");
+
+    fireEvent.change(await screen.findByLabelText("Code delivery"), {
+      target: { value: "email" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send approval code" }));
+
+    await waitFor(() => expect(sendStaffApprovalCode).toHaveBeenCalledWith("app-otp", "email"));
+    expect(
+      await screen.findByText(/Approval code sent to email \(r\*\*\*@example\.test\)/),
+    ).toBeInTheDocument();
+
+    fireEvent.change(await screen.findByLabelText("Approval code for OTP approval app"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Verify code & record approval/i }));
+
+    await waitFor(() =>
+      expect(verifyStaffApprovalCode).toHaveBeenCalledWith("app-otp", "challenge-1", "123456"),
+    );
+    expect(
+      await screen.findByText("Customer approval recorded after one-time code verification."),
     ).toBeInTheDocument();
   });
 

@@ -309,4 +309,49 @@ describe("email workflows (Resend backend-only, manual token fallback)", () => {
     expect(workflows.liveDeliveryEnabled).toBe(false);
     expect(parseEmailTransportEnv({ EMAIL_PROVIDER: "disabled" })).toBeUndefined();
   });
+
+  it("sends approval OTP codes by email without storing the code in outbox rows", async () => {
+    const fake = createFakeSupabase();
+    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    const workflows = service(fake, {
+      transport: liveTransport(async (message) => {
+        sent.push(message);
+        return { provider: "resend", providerMessageId: "email-otp-1" };
+      }),
+      domainVerified: true,
+      liveDeliveryEnabled: true,
+    });
+
+    const delivered = await workflows.deliver({
+      purpose: "approval_otp",
+      recipientEmail: "customer@example.test",
+      recipientName: "Customer Person",
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      data: {
+        code: "123456",
+        application_title: "University application",
+        expires_minutes: "10",
+      },
+    });
+
+    expect(delivered).toMatchObject({
+      purpose: "approval_otp",
+      status: "sent",
+      providerMessageId: "email-otp-1",
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      to: "customer@example.test",
+      subject: "Your FormPilot approval code",
+    });
+    expect(sent[0]!.text).toContain("123456");
+    expect(sent[0]!.text).toContain("University application");
+    expect(JSON.stringify(fake.outbox)).not.toContain("123456");
+    expect(JSON.stringify(fake.outbox)).not.toContain("customer@example.test");
+    expect(fake.outbox[0]).toMatchObject({
+      purpose: "approval_otp",
+      status: "sent",
+      manual_token_required: false,
+    });
+  });
 });

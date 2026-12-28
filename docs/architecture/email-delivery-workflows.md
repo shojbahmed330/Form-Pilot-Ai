@@ -1,47 +1,67 @@
-# Email delivery workflows (Owner Decision #6)
+# Email + SMS delivery workflows, invites and OTP (Owner Decision #6)
 
-**Status:** Backend module/outbox/manual-token foundation implemented and wired into registration, password recovery, staff invitations and orchestrator notification emails locally; migration `20261215570000_email_delivery_and_manual_tokens.sql` is **not hosted-approved**. Live provider delivery remains disabled by default and requires an existing owner-approved domain/subdomain with SPF/DKIM/DMARC verification; no sender domain is purchased or assumed (`formpilot.ai` is not assumed). Live Resend domain/account inspection is pending owner-provided domain/API credentials or dashboard access and a designated test recipient; no live email has been sent yet.
+**Status:** Full provider-neutral email/SMS delivery layer, outbox/audit, one-time approval codes (OTP) and customer access invitations implemented. Migrations: `20261215570000_email_delivery_and_manual_tokens.sql` and `20261215730000_email_sms_otp_delivery.sql` (hosted status noted below). Live delivery stays disabled by default until provider credentials and a verified sender domain are configured; manual invitation-token fallback remains available only when live email is unavailable. No secrets, raw OTP codes or raw recipient phone numbers are stored or logged.
 
-## Backend module
+## Backend modules
 
-`apps/api/src/notifications/email-workflows.ts` builds on the existing Resend-compatible HTTP transport (`email-transport.ts`):
+- `apps/api/src/notifications/email-transport.ts` — Resend-compatible HTTP transport with HTTPS/localhost validation, timeout, retryable/safe error codes; disabled by default.
+- `apps/api/src/notifications/email-workflows.ts` — `EmailWorkflowService`: purposes `staff_invitation`, `customer_invitation`, `email_verification`, `password_reset`, `security_alert`, `consent_update`, `application_status`, `business_notification`, `approval_otp`. Live delivery requires `EMAIL_ENABLED=true` + `EMAIL_DOMAIN_VERIFIED=true` + configured Resend transport. Writes `email_delivery_outbox` + `email_delivery_events` with recipient email hash/domain only (never raw email/body/token). Action-link workflows in non-live mode issue single-use 32-byte base64url tokens stored as SHA-256 hashes in `manual_action_tokens` (900s default TTL, max uses 1, atomic consume/revoke).
+- `apps/api/src/notifications/sms-transport.ts` — `SmsTransport` supporting `SMS_PROVIDER=twilio` (Basic auth, form-encoded Twilio Messages API) or `SMS_PROVIDER=http` (generic gateway: POST JSON `{to, from, text}` with Bearer `SMS_API_KEY`), HTTPS/localhost validation, timeout, retryable error codes. `normalizePhoneNumber` accepts E.164 plus Bangladesh local mobile formats (`01XXXXXXXXX` / `8801XXXXXXXXX`) and outputs E.164. `maskPhoneNumber` masks destinations for UI/audit.
+- `apps/api/src/notifications/sms-workflows.ts` — `SmsWorkflowService`: purposes `approval_otp`, `security_alert`, `consent_update`, `application_status`, `business_notification`; writes `sms_delivery_outbox` (`recipient_phone_hash` + `recipient_last4` only) + `sms_delivery_events`; retries retryable transport errors up to 3 attempts.
+- `apps/api/src/notifications/otp-service.ts` — `ApplicationApprovalOtpService`: 6-digit codes generated with `crypto.randomInt`, hashed with HMAC-SHA256 (secret `OTP_HASH_SECRET`, fallback to `SUPABASE_SERVICE_ROLE_KEY`), stored only as `code_hash` in `otp_challenges`; 10-minute default TTL (300–1800s), 5 default max attempts (3–10), 45-second resend cooldown + hourly cap enforced in SQL. Only Owner/Admin/Operator (operator must be assigned to the customer) can request or verify; codes are delivered to the customer's login email via Resend email and/or profile mobile via SMS. API never returns or logs the code. Verification atomically consumes the challenge and records a `customer_otp` approval bound to the latest immutable snapshot + audit event.
 
-- **Purposes/templates:** `staff_invitation`, `customer_invitation`, `email_verification`, `password_reset`, `security_alert`, `consent_update`, `application_status`, `business_notification`. Templates are plain text; untrusted template variable values are validated (length/control chars) and links only allow HTTPS (localhost development exception).
-- **Live delivery gate:** `EmailWorkflowService.liveDeliveryEnabled` is true only when `EMAIL_ENABLED=true` **and** `EMAIL_DOMAIN_VERIFIED=true` **and** a Resend transport is configured and enabled. With no transport or unverified domain, delivery records `manual_required` or `blocked_domain_unverified`; Resend is never called. Partial/unverified configuration fails closed.
-- **Manual single-use expiring tokens:** action-link workflows (`staff_invitation`, `customer_invitation`, `email_verification`, `password_reset`) in non-live mode issue a 32-byte base64url token (43 chars), store only SHA-256 hash in `manual_action_tokens`, default 900s TTL (300–604800s allowed; DB enforces max 7 days), max uses 1. The token/link is returned only in the authenticated service result/UI payload for manual delivery; it is never logged, never stored in outbox/events/audit, and never written to URLs in server logs. Tokens support atomic single-use consumption (`manual_action_token_consume`), purpose binding, expiry, revocation (`manual_action_token_revoke`) and optional recipient email hash/org/creator binding.
-- **Outbox and audit:** `email_delivery_outbox` stores purpose, template key, recipient email hash + domain, status (`queued|sent|failed|manual_required|blocked_domain_unverified|cancelled`), provider/message ID, attempt count and safe error code — never raw recipient email, raw token or body. `email_delivery_events` is an append-only per-delivery event log with safe metadata.
-- **Retries/failures:** live sends retry retryable `EmailTransportError` failures up to 3 attempts with bounded exponential backoff; final failures record safe codes and status without exposing provider messages or credentials.
+## SQL tables/RPCs
 
-## SQL RPCs/tables
+- `20261215570000`: `email_delivery_outbox`, `email_delivery_events`, `manual_action_tokens`; service-role RPCs `manual_action_token_register/consume/revoke`.
+- `20261215730000`:
+  - Adds `approval_otp` to email outbox purposes.
+  - Adds `sms_delivery_outbox`, `sms_delivery_events` (RLS locked; service_role only).
+  - Adds `otp_challenges` (RLS locked; no browser privileges; service_role select only) with `code_hash` check, attempts bound, expiry/verified shape, FKs to application/customer/snapshot.
+  - Alters `application_customer_approvals`: allows `approval_method='customer_otp'` + `otp_challenge_id` linkage/shape check.
+  - Service-role RPCs: `application_approval_otp_register`, `application_approval_otp_record_delivery`, `application_approval_otp_cancel`, `application_approval_otp_verify` (expected verify failures return `{ok:false,error}` after persisting attempts/lock/expiry/cancel, so state changes commit), `service_customer_invitation_recipient` (validates active Owner/Admin actor + linked active customer with profile.read grant; returns safe recipient/org/inviter names).
+  - Browser roles (`anon`, `authenticated`) have no access to these tables/RPCs.
 
-Migration `20261215570000_email_delivery_and_manual_tokens.sql` adds `email_delivery_outbox`, `email_delivery_events`, `manual_action_tokens` (RLS enabled; no authenticated/anon privileges; service_role only) and service-role RPCs `manual_action_token_register`, `manual_action_token_consume`, `manual_action_token_revoke`.
+## API routes
 
-## API and web wiring
+- Existing `apps/api/src/notifications/email-routes.ts`:
+  - `GET /v1/notifications/email/status` — safe provider/domain/live flags.
+  - `POST /v1/auth/register` — Supabase admin signup link + verification email via Resend; deletes unconfirmed auth user if delivery fails; never returns link/token.
+  - `POST /v1/auth/password-reset` — rate-limited, generic response; recovery link sent only by email.
+  - `POST /v1/staff/invitations/email` — Owner/Admin only; validates pending invitation token hash server-side; sends invitation link; returns `manualDelivery` only when live email is unavailable.
+  - `POST /v1/customers/invitations/email` — Owner/Admin only; verifies linked active customer with active `profile.read` grant, generates a Supabase magic link server-side (`/portal/access`) and emails it via `customer_invitation` template; never returns the link/token; audits `customer.invitation_emailed` (delivery id only). Fails closed when email delivery is disabled.
+- New `apps/api/src/notifications/otp-routes.ts` (registered when `otpService` is available):
+  - `GET /v1/notifications/otp/status` — `{otpAvailable, emailDeliveryEnabled, smsDeliveryEnabled}`.
+  - `POST /v1/applications/:applicationId/customer-approval-otp` — body `{channel?: "any"|"email"|"sms"}`; returns `{challengeId, expiresAt, expiresInSeconds, resendAfterSeconds, channels:[{channel, maskedDestination, sent}]}`; never code.
+  - `POST /v1/applications/:applicationId/customer-approval-otp/verify` — body `{challengeId, code}`; returns approval id/status/snapshot/method.
 
-- `apps/api/src/notifications/runtime.ts` loads `EmailWorkflowService`, requires `APP_PUBLIC_URL` when email delivery/provider config is present, and creates `AuthEmailWorkflowService` when Supabase service-role config is available (`server.ts` injects it into Fastify).
-- Routes in `apps/api/src/notifications/email-routes.ts`:
-  - `GET /v1/notifications/email/status` — safe delivery status (provider, domain-verified/live flags, from-domain only; no secrets).
-  - `POST /v1/auth/register` — rate-limited, validates input, generates a Supabase signup link via `/auth/v1/admin/generate_link` (service-role server-side only), sends verification through `EmailWorkflowService`, deletes the unconfirmed auth user if delivery fails, and never returns the action link/token.
-  - `POST /v1/auth/password-reset` — rate-limited and always returns a generic response to avoid account enumeration; recovery link is sent only by email.
-  - `POST /v1/staff/invitations/email` — requires authenticated Owner/Admin, validates the pending invitation token hash server-side, and emails the invitation action link; returns `manualDelivery` only when live delivery is unavailable, for the authenticated staff member to copy/send securely.
-- `apps/api/src/orchestrator/live-adapters.ts` sends best-effort email copies of orchestrator notifications via `transactional-email.ts` for customer and/or operator audiences; in-app/job/audit state remains authoritative.
-- `apps/web/src/auth/email-auth-api.ts` probes `/v1/notifications/email/status`; `AuthProvider` uses backend registration/password-reset only when live delivery is confirmed enabled (`liveDeliveryEnabled === true`), otherwise keeps the existing Supabase Auth flow. `StaffApp` calls the invitation email route after creating an invitation, shows sent/manual/failure notices and always retains the one-time token for secure manual sharing.
+## Web wiring
+
+- `AuthProvider` probes `/v1/notifications/email/status`; uses backend registration/password-reset only when live email delivery is enabled, otherwise keeps Supabase Auth flows.
+- `StaffApp`:
+  - Staff invitations: after `POST /v1/staff/invitations/email`, if `status=sent`, shows “Invitation created and emailed …” and hides the raw token; manual token/text fallback shown only when delivery is unavailable or fails.
+  - Linked customers: Owner/Admin sees **Email access invite** per linked customer with email (`POST /v1/customers/invitations/email`).
+  - Applications `awaiting_customer_approval`: Owner/Admin/Operator can choose **Code delivery** (Auto/Email/SMS), **Send approval code**, enter the customer's 6-digit code, and **Verify code & record approval**; assisted operator-attested approval remains available as fallback.
+- `apps/web/src/staff/api.ts` wraps these API calls with session bearer token and safe error mapping.
 
 ## Configuration
 
-- Transport: `EMAIL_PROVIDER=resend` or `disabled`, `EMAIL_ENABLED=false` default, `EMAIL_API_KEY`/`RESEND_API_KEY`, `EMAIL_FROM` (configurable sender; existing domain/subdomain must be verified before live use), `EMAIL_BASE_URL`, `EMAIL_TIMEOUT_MS`, `EMAIL_DOMAIN_VERIFIED=false` default.
-- Gate: `EMAIL_MANUAL_TOKEN_TTL_SECONDS=900`; `APP_PUBLIC_URL` for action links (HTTPS except localhost development). Auth email registration/recovery also require server-side `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; `POST /v1/auth/register` fails closed if live email delivery is disabled.
+- Email: `EMAIL_PROVIDER=resend`, `EMAIL_ENABLED=true`, `EMAIL_DOMAIN_VERIFIED=true` (after domain SPF/DKIM/DMARC setup), `EMAIL_API_KEY`/`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_BASE_URL`, `EMAIL_TIMEOUT_MS`, `EMAIL_MANUAL_TOKEN_TTL_SECONDS=900`.
+- SMS: `SMS_PROVIDER=twilio|http`, `SMS_ENABLED=true`, `SMS_FROM`; Twilio uses `SMS_ACCOUNT_SID` + `SMS_AUTH_TOKEN` (optional `SMS_BASE_URL`); HTTP gateway uses `SMS_API_URL` + `SMS_API_KEY`.
+- OTP: `OTP_HASH_SECRET` (recommended 32+ chars; fallback service-role key), `OTP_TTL_SECONDS=600`, `OTP_MAX_ATTEMPTS=5`.
+- Links: `APP_PUBLIC_URL` (HTTPS; localhost development allowed) required for email action/magic links and auth email routes; `VITE_API_BASE_URL` on web.
+- Local `.env.local` has `APP_PUBLIC_URL=http://127.0.0.1:5173`; email/SMS providers remain unset until credentials are supplied by the owner. `.env.example` and `deploy/azure/api.env.example` document all variables.
 
 ## Tests
 
-- `apps/api/src/notifications/email-workflows.test.ts` (manual token issue/consume/no raw storage, domain-unverified block, Resend retry/success/failure audit, config validation).
-- `apps/api/src/notifications/auth-email-workflows.test.ts` (registration/admin-link email, cleanup on failure, generic password reset, manual invitation fallback, route auth/status and no token leakage).
-- `apps/web/src/auth/email-auth-api.test.ts`, `apps/web/src/staff/StaffApp.test.tsx` (live-status gating fallback, conflict/rate-limit mapping, invitation email/manual/failure UI).
-- `supabase/tests/manual_action_tokens.sql` (RLS/privilege checks, hash/expiry/use limits, single-use, purpose mismatch, expiry, revoke, outbox no-raw-column assertion). No live email was sent in tests (fake transport only).
+- `apps/api/src/notifications/email-workflows.test.ts` — manual token issue/consume/no raw storage, domain-unverified block, Resend retry/success/failure audit, config validation.
+- `apps/api/src/notifications/auth-email-workflows.test.ts` — registration/admin-link email, cleanup on failure, generic password reset, staff invitation manual fallback, customer magic-link invitation (owner/admin only, linked-customer check, live-disabled fail closed, no token leakage), route tests.
+- `apps/api/src/notifications/sms-transport.test.ts` — Twilio/HTTP env config, phone normalization/masking, provider request shapes, retryable errors, SMS workflow outbox hash/last4-only storage, failed/disabled handling.
+- `apps/api/src/notifications/otp-service.test.ts` — send via email, SMS fallback/explicit SMS, missing contact/disabled fail-closed, HMAC hash/no raw code leakage, verify success, cooldown/expired/locked/snapshot error mapping, route auth/body.
+- `supabase/tests/email_sms_otp_delivery.sql` — privilege checks (anon/authenticated denied), register/cooldown/delivery metadata, wrong-code attempt persistence, verify creates `customer_otp` approval + status history + audit, replay rejected, lockout persisted, expiry persisted, snapshot-change cancel, validation, service-role invitation recipient helper (linked/unlinked/unknown/operator denied).
+- `apps/web/src/staff/StaffApp.test.tsx` — invitation email hides token when sent, manual fallback retains token, linked-customer invite email button, OTP send/verify UI; `apps/web/src/auth/email-auth-api.test.ts` — live-status fallback/error mapping.
 
-## Remaining owner/external actions for live Resend delivery
+## Remaining owner/external actions for live delivery
 
-- Provide/preserve the existing domain and a secure server-side Resend API key (`.env.local` or hosting secret; never commit/print), plus a designated test recipient email.
-- Inspect Resend account/domains; add a dedicated sending subdomain (`mail.<domain>` or `notify.<domain>` per owner preference), retrieve exact DNS records (SPF/return-path, DKIM, DMARC guidance), and give registrar instructions for DNS propagation.
-- Verify the subdomain in Resend, then set `EMAIL_PROVIDER=resend`, `EMAIL_ENABLED=true`, `EMAIL_DOMAIN_VERIFIED=true`, `EMAIL_FROM`, `EMAIL_API_KEY`/`RESEND_API_KEY`, `APP_PUBLIC_URL` and `VITE_API_BASE_URL` as appropriate; test actual delivery to the designated recipient before general customer delivery.
-- Hosted migration apply of `20261215570000` requires separate exact approval.
+- Provide a Resend API key + verified sender domain (SPF/DKIM/DMARC) and designated test recipient; set email env vars and `APP_PUBLIC_URL` in deployment secrets; send a real test to the designated recipient before general use.
+- Choose SMS provider (Twilio or a Bangladeshi HTTP gateway supporting the generic JSON contract) and provide endpoint/credentials/sender ID; verify a real SMS OTP to a designated test mobile.
+- Hosted migration status: `20261215570000` and `20261215730000_email_sms_otp_delivery.sql` are applied to hosted `rpxyaemdmcxwszulzhuw` (explicit owner approval); `supabase migration list` shows local/remote in sync and `db push` reports up to date. Email/SMS provider credentials and verified sender domain/SMS sender ID are still required before real messages can be sent; until then live delivery stays disabled and OTP send fails closed.
