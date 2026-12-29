@@ -1,32 +1,163 @@
 [
   { "id": "settings-english", "message": "show my settings", "expectedIntent": "show_settings" },
-  { "id": "settings-bangla", "message": "সেটিংসে কী কী আছে দেখাও", "expectedIntent": "show_settings" },
-  { "id": "disable-invites-bangla", "message": "আজ থেকে ইনভাইট বন্ধ করে দাও", "expectedIntent": "update_security", "fields": { "invitationsEnabled": false } },
-  { "id": "max-expiry-banglish", "message": "max invitation expiry 14 days kore dao", "expectedIntent": "update_security", "fields": { "maxExpiryDays": 14 } },
-  { "id": "audit-retention-banglish", "message": "audit retention 400 din rakho", "expectedIntent": "update_security", "fields": { "auditRetentionDays": 400 } },
-  { "id": "rename-org-banglish", "message": "organization er naam Unique Store kore dao", "expectedIntent": "update_org", "fields": { "name": "Unique Store" } },
-  { "id": "change-slug-english", "message": "change the organization slug to unique-store", "expectedIntent": "update_org", "fields": { "slug": "unique-store" } },
-  { "id": "list-shops-banglish", "message": "amar shop gulo dekhaw", "expectedIntent": "list_shops" },
-  { "id": "create-shop-english", "message": "create shop Uttara Branch", "expectedIntent": "create_shop", "fields": { "name": "Uttara Branch" } },
-  { "id": "create-shop-bangla", "message": "নতুন শপ খুলে দাও Gaza Branch নামে", "expectedIntent": "create_shop", "fields": { "name": "Gaza Branch" } },
-  { "id": "list-staff-banglish", "message": "staff der list dekhaw", "expectedIntent": "list_staff" },
-  { "id": "invite-staff-english", "message": "invite karim@example.com as operator", "expectedIntent": "invite_staff", "fields": { "email": "karim@example.com", "role": "operator" } },
-  { "id": "change-role-banglish", "message": "Rahim ke admin bana dao", "expectedIntent": "change_role", "fields": { "member": "Rahim", "role": "admin" } },
-  { "id": "change-role-bangla", "message": "রহিমের রোল অপারেটর করে দাও", "expectedIntent": "change_role", "fields": { "role": "operator" } },
-  { "id": "remove-staff-english", "message": "remove Rahim from the workspace", "expectedIntent": "remove_staff", "fields": { "member": "Rahim" } },
-  { "id": "connect-email", "message": "connect customer rajshahi.jibon@gmail.com", "expectedIntent": "connect_customer", "fields": { "identifier": "rajshahi.jibon@gmail.com" } },
-  { "id": "connect-phone-banglish", "message": "ei number ta connect koro 01700000000", "expectedIntent": "connect_customer", "fields": { "identifier": "01700000000" } },
-  { "id": "apply-english", "message": "apply for computer operator at https://example.com/apply", "expectedIntent": "apply", "fields": { "instruction": "https://example.com/apply" } },
-  { "id": "apply-banglish", "message": "oi site e computer operator er jonno apply koro https://qapractice.com/practice", "expectedIntent": "apply", "fields": { "instruction": "https://qapractice.com/practice" } },
+  {
+    "id": "settings-bangla",
+    "message": "সেটিংসে কী কী আছে দেখাও",
+    "expectedIntent": "show_settings"
+  },
+  {
+    "id": "disable-invites-bangla",
+    "message": "আজ থেকে ইনভাইট বন্ধ করে দাও",
+    "expectedIntent": "update_security",
+    "fields": { "invitationsEnabled": false }
+  },
+  {
+    "id": "max-expiry-banglish",
+    "message": "max invitation expiry 14 days kore dao",
+    "expectedIntent": "update_security",
+    "fields": { "maxExpiryDays": 14 }
+  },
+  {
+    "id": "audit-retention-banglish",
+    "message": "audit retention 400 din rakho",
+    "expectedIntent": "update_security",
+    "fields": { "auditRetentionDays": 400 }
+  },
+  {
+    "id": "rename-org-banglish",
+    "message": "organization er naam Unique Store kore dao",
+    "expectedIntent": "update_org",
+    "fields": { "name": "Unique Store" }
+  },
+  {
+    "id": "change-slug-english",
+    "message": "change the organization slug to unique-store",
+    "expectedIntent": "update_org",
+    "fields": { "slug": "unique-store" }
+  },
+  {
+    "id": "list-shops-banglish",
+    "message": "amar shop gulo dekhaw",
+    "expectedIntent": "list_shops"
+  },
+  {
+    "id": "create-shop-english",
+    "message": "create shop Uttara Branch",
+    "expectedIntent": "create_shop",
+    "fields": { "name": "Uttara Branch" }
+  },
+  {
+    "id": "create-shop-bangla",
+    "message": "নতুন শপ খুলে দাও Gaza Branch নামে",
+    "expectedIntent": "create_shop",
+    "fields": { "name": "Gaza Branch" }
+  },
+  {
+    "id": "list-staff-banglish",
+    "message": "staff der list dekhaw",
+    "expectedIntent": "list_staff"
+  },
+  {
+    "id": "invite-staff-english",
+    "message": "invite karim@example.com as operator",
+    "expectedIntent": "invite_staff",
+    "fields": { "email": "karim@example.com", "role": "operator" }
+  },
+  {
+    "id": "change-role-banglish",
+    "message": "Rahim ke admin bana dao",
+    "expectedIntent": "change_role",
+    "fields": { "member": "Rahim", "role": "admin" }
+  },
+  {
+    "id": "change-role-bangla",
+    "message": "রহিমের রোল অপারেটর করে দাও",
+    "expectedIntent": "change_role",
+    "fields": { "role": "operator" }
+  },
+  {
+    "id": "remove-staff-english",
+    "message": "remove Rahim from the workspace",
+    "expectedIntent": "remove_staff",
+    "fields": { "member": "Rahim" }
+  },
+  {
+    "id": "connect-email",
+    "message": "connect customer rajshahi.jibon@gmail.com",
+    "expectedIntent": "connect_customer",
+    "fields": { "identifier": "rajshahi.jibon@gmail.com" }
+  },
+  {
+    "id": "connect-phone-banglish",
+    "message": "ei number ta connect koro 01700000000",
+    "expectedIntent": "connect_customer",
+    "fields": { "identifier": "01700000000" }
+  },
+  {
+    "id": "apply-english",
+    "message": "apply for computer operator at https://example.com/apply",
+    "expectedIntent": "apply",
+    "fields": { "instruction": "https://example.com/apply" }
+  },
+  {
+    "id": "apply-banglish",
+    "message": "oi site e computer operator er jonno apply koro https://qapractice.com/practice",
+    "expectedIntent": "apply",
+    "fields": { "instruction": "https://qapractice.com/practice" }
+  },
   { "id": "status-banglish", "message": "job er status ki?", "expectedIntent": "status" },
-  { "id": "approve-english", "message": "approve and submit the application", "expectedIntent": "approve" },
+  {
+    "id": "approve-english",
+    "message": "approve and submit the application",
+    "expectedIntent": "approve"
+  },
   { "id": "advance-english", "message": "advance the job", "expectedIntent": "advance" },
-  { "id": "site-check", "message": "site check qapractice.com", "expectedIntent": "site_check", "fields": { "query": "qapractice.com" } },
-  { "id": "site-request", "message": "ei site ta review korte pathao https://example.com/apply", "expectedIntent": "site_request", "fields": { "query": "example.com" } },
-  { "id": "site-approve", "message": "site approve koro httpbingo.org", "expectedIntent": "site_approve", "fields": { "query": "httpbingo.org" } },
-  { "id": "disconnect-english", "message": "disconnect the customer", "expectedIntent": "disconnect" },
+  {
+    "id": "site-check",
+    "message": "site check qapractice.com",
+    "expectedIntent": "site_check",
+    "fields": { "query": "qapractice.com" }
+  },
+  {
+    "id": "site-request",
+    "message": "ei site ta review korte pathao https://example.com/apply",
+    "expectedIntent": "site_request",
+    "fields": { "query": "example.com" }
+  },
+  {
+    "id": "site-approve",
+    "message": "site approve koro httpbingo.org",
+    "expectedIntent": "site_approve",
+    "fields": { "query": "httpbingo.org" }
+  },
+  {
+    "id": "disconnect-english",
+    "message": "disconnect the customer",
+    "expectedIntent": "disconnect"
+  },
   { "id": "cancel-otp-banglish", "message": "otp cancel koro", "expectedIntent": "cancel_otp" },
-  { "id": "unknown-chat", "message": "tomar sathe kotha bolte chai", "expectedIntent": "unknown", "clarify": true },
-  { "id": "unknown-weather", "message": "what is the weather today?", "expectedIntent": "unknown", "clarify": true },
-  { "id": "followup-expiry", "message": "eta 14 din kore dao", "history": [{ "role": "assistant", "content": "Current max invitation expiry is 30 days. What would you like to change?" }], "expectedIntent": "update_security", "fields": { "maxExpiryDays": 14 } }
+  {
+    "id": "unknown-chat",
+    "message": "tomar sathe kotha bolte chai",
+    "expectedIntent": "unknown",
+    "clarify": true
+  },
+  {
+    "id": "unknown-weather",
+    "message": "what is the weather today?",
+    "expectedIntent": "unknown",
+    "clarify": true
+  },
+  {
+    "id": "followup-expiry",
+    "message": "eta 14 din kore dao",
+    "history": [
+      {
+        "role": "assistant",
+        "content": "Current max invitation expiry is 30 days. What would you like to change?"
+      }
+    ],
+    "expectedIntent": "update_security",
+    "fields": { "maxExpiryDays": 14 }
+  }
 ]
