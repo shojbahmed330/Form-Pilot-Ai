@@ -1459,6 +1459,47 @@ export function StaffApp({ pathname }: { pathname: string }) {
     (killSwitch) => killSwitch.scope === "tenant" && killSwitch.integrationId === null,
   );
 
+  if (effectivePage === "chat" && workspace.role !== "reviewer") {
+    const chatTools = visibleNav
+      .filter((item) => item.id !== "chat")
+      .map((item) => ({ label: item.label, href: item.href, active: false }));
+    const chatUserName =
+      workspace.members.find((member) => member.id === workspace.membershipId)?.displayName ??
+      "Staff";
+    return (
+      <div className="h-dvh overflow-hidden bg-[#f6f7f9] text-slate-900">
+        <a
+          href="#app-main"
+          className="sr-only z-50 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-blue-700 shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+        >
+          Skip to workspace content
+        </a>
+        <main id="app-main" tabIndex={-1} className="relative h-full outline-none">
+          {notice === null ? null : (
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-50 mx-auto w-full max-w-md px-4">
+              <div className="pointer-events-auto shadow-lg">
+                <Alert variant={notice.variant} title="Staff action">
+                  {notice.message}
+                </Alert>
+              </div>
+            </div>
+          )}
+          <StaffChatPanel
+            organizationName={workspace.organization.name}
+            roleLabel={ROLE_LABELS[workspace.role] ?? workspace.role}
+            userName={chatUserName}
+            workspaces={workspace.workspaces}
+            activeWorkspaceId={workspace.organization.id}
+            onSwitchWorkspace={(organizationId) => void handleSwitchWorkspace(organizationId)}
+            switchingWorkspace={switchingWorkspace}
+            tools={chatTools}
+            onSignOut={() => void handleSignOut()}
+          />
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f4f7fb] text-slate-900">
       <a
@@ -1594,17 +1635,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
             {notice.message}
           </Alert>
         )}
-
-        {effectivePage === "chat" ? (
-          <StaffChatPanel
-            organizationName={workspace.organization.name}
-            roleLabel={ROLE_LABELS[workspace.role] ?? workspace.role}
-            userName={
-              workspace.members.find((member) => member.id === workspace.membershipId)
-                ?.displayName ?? "Staff"
-            }
-          />
-        ) : null}
 
         {effectivePage === "overview" ? (
           <>

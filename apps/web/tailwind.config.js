@@ -24,6 +24,8 @@ export default {
       fontFamily: {
         sans: [
           "Inter",
+          "Noto Sans Bengali",
+          "Hind Siliguri",
           "ui-sans-serif",
           "system-ui",
           "-apple-system",

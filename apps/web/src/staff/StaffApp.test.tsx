@@ -611,16 +611,45 @@ describe("StaffApp", () => {
     expect(await screen.findByText("Operator Linked Customer")).toBeInTheDocument();
   });
 
-  it("opens on the chat interface by default with old tools tucked into More tools", async () => {
+  it("opens on the full-height chat shell by default with old tools tucked into More tools", async () => {
     loadStaffWorkspace.mockResolvedValue({ ...workspace, role: "operator" });
     loadStaffAutomationJobs.mockResolvedValue([]);
 
     renderApp("/app");
 
     expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
-    expect(screen.getByText("FormPilot Chat")).toBeInTheDocument();
-    expect(screen.getByText("More tools")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Chat" })).toHaveAttribute("href", "/app/chat");
+    expect(screen.getByRole("heading", { level: 1, name: "Alpha Agency" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Skip to workspace content" })).toHaveAttribute(
+      "href",
+      "#app-main",
+    );
+    expect(document.getElementById("app-main")).not.toBeNull();
+    // Chat is the whole workspace now; old pages are no longer top-level nav links.
+    expect(screen.queryByRole("link", { name: "Chat" })).not.toBeInTheDocument();
+    const moreTools = screen.getByText("More tools").closest("details");
+    expect(moreTools).not.toBeNull();
+    const scoped = within(moreTools as HTMLElement);
+    expect(scoped.getByRole("link", { name: "Overview", hidden: true })).toHaveAttribute(
+      "href",
+      "/app",
+    );
+    expect(scoped.getByRole("link", { name: "Customers", hidden: true })).toHaveAttribute(
+      "href",
+      "/app/customers",
+    );
+    expect(scoped.queryByRole("link", { name: "Staff", hidden: true })).toBeNull();
+    // Welcome screen with quick-start suggestion cards.
+    const chatLog = screen.getByRole("log", { name: "Chat messages" });
+    expect(
+      within(chatLog).getByRole("button", { name: /Connect a customer/i }),
+    ).toBeInTheDocument();
+    expect(within(chatLog).getByRole("button", { name: /Apply for a role/i })).toBeInTheDocument();
+
+    // Handy chat pieces live inside the shell.
+    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Search conversations")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open sidebar" })).toBeInTheDocument();
   });
 
   it("switches organization from the header workspace selector", async () => {
