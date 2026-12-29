@@ -36,7 +36,7 @@ export function ChatTopbar({
   menuButtonRef,
 }: ChatTopbarProps) {
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 bg-white/85 px-3 backdrop-blur sm:px-5">
+    <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 bg-white/85 px-3 backdrop-blur sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <button
           ref={menuButtonRef}
