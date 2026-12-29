@@ -1,0 +1,134 @@
+# Render-Only Deployment Guide (Static Site + API Web Service)
+
+**Scope:** Host FormPilot entirely on Render and stop using Vercel. Two Render services are required for the web app + API; background workers (browser/vault) can be added later as Render Background Workers.
+
+| Layer | Render service type | What it runs |
+|---|---|---|
+| Web app (`/`, `/app`, `/portal`) | **Static Site** | Vite build output from `apps/web/dist` |
+| FormPilot API (`apps/api`) | **Web Service (Docker)** | Fastify API, chat SSE, QR Print integration, webhook receiver |
+| Workers (optional, later) | Background Worker | `apps/worker/Dockerfile.browser` (Playwright), `Dockerfile.vault` (ClamAV scan), etc. |
+
+`vercel.json` can stay in the repository unused; nothing on Render reads it. The Vercel build preflight (`scripts/check-vercel-env.mjs`) skips itself outside Vercel; on Render the static build runs `scripts/check-render-env.mjs` instead.
+
+## 1. Create the API Web Service first
+
+Render Dashboard → **New → Web Service** → connect GitHub repo `shojbahmed330/Form-Pilot-Ai`.
+
+- **Name:** `formpilot-api` (or any name; the URL becomes `https://<name>.onrender.com`)
+- **Branch:** `main`
+- **Language / Runtime:** Docker
+- **Region:** Singapore (closest to Bangladesh)
+- **Root Directory:** leave blank (repository root)
+- **Dockerfile Path:** `apps/api/Dockerfile`
+- **Docker Context:** `.` (repository root — required because the Dockerfile copies `packages/shared` and workspace files)
+- **Health Check Path:** `/health`
+- **Plan:** Starter is recommended. The Free plan spins the service down after 15 minutes of inactivity: the next request takes ~30–60 seconds, the document-resume timer stops, and QR Print webhooks can be missed while asleep.
+
+Environment variables (Render → Environment):
+
+| Key | Value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `HOST` | `0.0.0.0` |
+| `LOG_LEVEL` | `info` |
+| `SUPABASE_URL` | `https://rpxyaemdmcxwszulzhuw.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | from local root `.env.local` (server secret) |
+| `OPENROUTER_API_KEY` | from local root `.env.local` |
+| `AI_PROVIDER_ENABLED` | `true` |
+| `AI_PROVIDER_BASE_URL` | `https://openrouter.ai/api/v1` |
+| `AI_PROVIDER_MODEL` | `deepseek/deepseek-v4.1-flash-1214` |
+| `AI_PROVIDER_PROMPT_VERSION` | `2026-12-20` (or the value used locally) |
+| `APP_PUBLIC_URL` | `https://<static-site>.onrender.com` (fill in after step 2) |
+| `DOCUMENT_REQUEST_QR_BASE_URL` | `https://<static-site>.onrender.com` |
+| `QRPRINT_BASE_URL` | `https://qr-print-cloud.onrender.com` |
+| `QRPRINT_ADMIN_TOKEN` | QR Print admin token (owner-provided) |
+| `QRPRINT_STORAGE_KEY` | QR Print storage key (same as local) |
+| `QRPRINT_WEBHOOK_BASE_URL` | `https://<formpilot-api>.onrender.com` (this API service's own URL) |
+| `OTP_HASH_SECRET` | optional (recommended) |
+| `EMAIL_*`, `SMS_*` | optional, only when email/SMS providers are configured |
+
+- Do **not** set `PORT`; Render provides it and the Dockerfile listens on it. The Dockerfile already defaults `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3000`.
+- Never put `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `QRPRINT_*`, or other server secrets in the static site's `VITE_*` variables.
+
+Deploy, then open `https://<formpilot-api>.onrender.com/health` — it must return `ok`. Keep this URL; it is the API origin.
+
+## 2. Create the Static Site
+
+Render Dashboard → **New → Static Site** → same GitHub repo.
+
+- **Name:** `formpilot-web` (the URL becomes `https://<name>.onrender.com`)
+- **Branch:** `main`
+- **Root Directory:** leave blank (repository root)
+- **Build Command:**
+
+  ```bash
+  corepack enable && node scripts/check-render-env.mjs && pnpm install --frozen-lockfile && pnpm --filter @formpilot/shared build && pnpm --filter @formpilot/web build
+  ```
+
+- **Publish Directory:** `apps/web/dist`
+- **Environment variables:**
+
+  | Key | Value |
+  |---|---|
+  | `VITE_APP_NAME` | `FormPilot AI` |
+  | `VITE_APP_ENV` | `production` |
+  | `VITE_SUPABASE_URL` | `https://rpxyaemdmcxwszulzhuw.supabase.co` |
+  | `VITE_SUPABASE_ANON_KEY` | public anon/publishable key from `apps/web/.env.local` |
+  | `VITE_API_BASE_URL` | `https://<formpilot-api>.onrender.com` (the API service URL from step 1; no trailing slash, no path) |
+
+  - Node version comes from the repo `.nvmrc` (`26.13.0`). If Render does not pick it up, add the env var `NODE_VERSION=26.13.0`.
+  - The build preflight fails fast with the missing variable names if `VITE_APP_ENV`, `VITE_SUPABASE_URL`, or `VITE_SUPABASE_ANON_KEY` are absent. A missing `VITE_API_BASE_URL` only warns (chat, QR Print, uploads would be disabled).
+
+- After the first deploy, add the SPA rewrite: **Settings → Redirects/Rewrites → Add Rule**
+  - Source: `/*`
+  - Destination: `/index.html`
+  - Action: **Rewrite**
+  This keeps `/app/chat`, `/app/qrprint`, `/portal/documents`, `/portal/accept-invite?token=...` working on refresh/direct open.
+
+- Optional headers (Settings → Headers):
+  - `/assets/*` → `Cache-Control: public, max-age=31536000, immutable`
+  - `/*` → `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+
+Deploy, then keep the static site URL (`https://<formpilot-web>.onrender.com`).
+
+## 3. Wire the two services together
+
+1. **API service → Environment:** set
+   - `APP_PUBLIC_URL=https://<formpilot-web>.onrender.com` (exact origin; production CORS allows only this origin)
+   - `DOCUMENT_REQUEST_QR_BASE_URL=https://<formpilot-web>.onrender.com`
+   - `QRPRINT_WEBHOOK_BASE_URL=https://<formpilot-api>.onrender.com`
+   Save → Render redeploys the API.
+2. **Static site → Environment:** confirm `VITE_API_BASE_URL=https://<formpilot-api>.onrender.com`, then **Manual Deploy → Deploy latest commit** (static site env changes apply only on a new build).
+3. **Supabase → Authentication → URL Configuration:**
+   - Site URL: `https://<formpilot-web>.onrender.com`
+   - Redirect URLs: `https://<formpilot-web>.onrender.com/**` (at minimum `/portal/login`, `/portal/reset-password`, `/portal/accept-invite`).
+4. **QR Print webhook:** open `https://<formpilot-web>.onrender.com/app/qrprint` as Owner/Admin → save price settings once (or reconnect the shop). The API sends `https://<formpilot-api>.onrender.com/hooks/qrprint` to QR Print and stores the returned `webhook_secret` encrypted. The connection badge should show `ওয়েবহুক সক্রিয়`.
+
+## 4. Verification checklist
+
+- [ ] `GET https://<formpilot-api>.onrender.com/health` returns 200 `ok`.
+- [ ] `GET https://<formpilot-web>.onrender.com/` shows the FormPilot AI landing page (not the old foundation placeholder).
+- [ ] Refresh on `/app/chat`, `/app/qrprint`, `/portal/documents` works (SPA rewrite rule added).
+- [ ] Staff login at `/portal/login?returnTo=%2Fapp` lands on `/app` chat.
+- [ ] Browser Network: API calls go to `https://<formpilot-api>.onrender.com`; no CORS errors; chat reply streams progressively.
+- [ ] `/app/qrprint` loads the shop overview; connect/summary/orders/price/print-link work when `QRPRINT_ADMIN_TOKEN` is set; webhook badge shows active after saving settings.
+- [ ] No API key, admin token, pairing token (after connect) or webhook secret appears in browser responses or page source.
+
+## 5. Honest limits and later steps
+
+- **Free plan sleep:** a sleeping API misses QR Print webhook retries and slows the first chat request. Use Starter for reliable chat/webhook use.
+- **Workers are separate:** without the browser worker (`apps/worker/Dockerfile.browser`), application submission via Playwright does not run; without the vault worker (`apps/worker/Dockerfile.vault`), uploaded documents are not ClamAV-scanned/cleaned. Add them later as Render Background Workers (browser needs a mounted worker API token file + `WORKER_API_BASE_URL`; see `docs/architecture/hybrid-deployment-vercel-azure-supabase.md` and `.env.example`).
+- **QR Print Render free instance:** same ephemeral-disk caveat as before; `qrprint_orders` in Supabase keeps the local order ledger from webhooks.
+- **Vercel:** no longer needed for Render-only hosting. The existing `vercel.json`, `scripts/check-vercel-env.mjs`, and `docs/architecture/vercel-deployment.md` stay in the repo as an optional alternative.
+
+## 6. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Static build fails with `Render environment is not ready` | Add the missing `VITE_*` variables in the static site Environment, then Manual Deploy. |
+| `pnpm: not found` in static build | Keep `corepack enable &&` at the start of the Build Command; confirm `NODE_VERSION=26.13.0`. |
+| API deploy fails on Docker `COPY` | Dockerfile Path must be `apps/api/Dockerfile` and Docker Context must be `.` (repo root). |
+| Browser shows CORS error | API `APP_PUBLIC_URL` must exactly equal the static site origin (`https://<formpilot-web>.onrender.com`). |
+| Deep links return 404 | Add the `/* → /index.html` **Rewrite** rule on the static site. |
+| QR Print says webhook not configured | Set API `QRPRINT_WEBHOOK_BASE_URL=https://<formpilot-api>.onrender.com`, redeploy API, then save price settings on `/app/qrprint`. |
+| First request after idle is slow | Render Free plan spin-down; upgrade the API service to Starter. |

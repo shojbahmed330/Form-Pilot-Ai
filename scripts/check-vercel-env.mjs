@@ -16,7 +16,7 @@ function validateHttpsUrl(key, value, errors, { allowPath = true } = {}) {
     return null;
   }
   if (parsed.protocol !== "https:") {
-    errors.push(`${key} must use https:// for Vercel deployments.`);
+    errors.push(`${key} must use https:// for hosted production deployments.`);
     return null;
   }
   if (isLocalHost(parsed.hostname)) {
@@ -69,7 +69,7 @@ export function validateVercelEnv(env) {
 
   const appEnv = String(env.VITE_APP_ENV ?? "").trim();
   if (appEnv.length > 0 && appEnv !== "production") {
-    errors.push("VITE_APP_ENV must be production on Vercel.");
+    errors.push("VITE_APP_ENV must be production for hosted builds.");
   }
 
   const supabaseUrl = String(env.VITE_SUPABASE_URL ?? "").trim();
