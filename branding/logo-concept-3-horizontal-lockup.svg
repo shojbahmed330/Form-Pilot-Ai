@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 260" width="840" height="260" role="img" aria-label="FormPilot AI horizontal logo lockup concept">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1220"/>
+      <stop offset="0.55" stop-color="#1E3A8A"/>
+      <stop offset="1" stop-color="#0F766E"/>
+    </linearGradient>
+    <radialGradient id="glow3" cx="0.22" cy="0.16" r="0.85">
+      <stop offset="0" stop-color="#60A5FA" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#60A5FA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wingTop3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E8FBF7"/>
+    </linearGradient>
+    <linearGradient id="wingBottom3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A7F3D0"/>
+      <stop offset="1" stop-color="#5EEAD4"/>
+    </linearGradient>
+    <linearGradient id="aiPill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <clipPath id="clip3">
+      <rect width="512" height="512" rx="116"/>
+    </clipPath>
+  </defs>
+
+  <rect width="840" height="260" fill="#FFFFFF"/>
+
+  <!-- icon -->
+  <g transform="translate(40 44) scale(0.336)">
+    <rect width="512" height="512" rx="116" fill="url(#bg3)"/>
+    <rect width="512" height="512" rx="116" fill="url(#glow3)"/>
+    <g clip-path="url(#clip3)">
+      <circle cx="420" cy="96" r="120" fill="#2DD4BF" opacity="0.10"/>
+    </g>
+    <path d="M402 116 L104 286 L238 308 Z" fill="url(#wingTop3)"/>
+    <path d="M402 116 L282 412 L238 308 Z" fill="url(#wingBottom3)"/>
+    <path d="M238 308 L282 412 L262 334 Z" fill="#0F766E" opacity="0.45"/>
+    <path d="M154 104 C158 140 172 154 208 160 C172 166 158 180 154 216 C150 180 136 166 100 160 C136 154 150 140 154 104 Z" fill="#FFFFFF"/>
+    <path d="M240 122 C242 136 248 142 262 144 C248 146 242 152 240 166 C238 152 232 146 218 144 C232 142 238 136 240 122 Z" fill="#93C5FD" opacity="0.95"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="228" y="146" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="92" font-weight="800" letter-spacing="-2.5" fill="#0F172A">FormPilot</text>
+
+  <!-- AI pill -->
+  <rect x="676" y="82" width="112" height="70" rx="35" fill="url(#aiPill)"/>
+  <text x="732" y="130" text-anchor="middle" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="40" font-weight="800" letter-spacing="1.5" fill="#FFFFFF">AI</text>
+
+  <!-- tagline -->
+  <text x="230" y="200" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="26" font-weight="500" letter-spacing="0.4" fill="#64748B">Customer applications on autopilot</text>
+</svg>

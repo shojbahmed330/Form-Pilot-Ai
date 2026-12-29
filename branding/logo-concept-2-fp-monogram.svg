@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="FormPilot AI FP monogram concept">
+  <defs>
+    <linearGradient id="fpGrad" gradientUnits="userSpaceOnUse" x1="136" y1="118" x2="376" y2="394">
+      <stop offset="0" stop-color="#0F172A"/>
+      <stop offset="0.58" stop-color="#1E40AF"/>
+      <stop offset="1" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="sparkGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.42" r="0.62">
+      <stop offset="0" stop-color="#DBEAFE" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#F8FAFC" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="116" fill="#F8FAFC"/>
+  <rect width="512" height="512" rx="116" fill="url(#halo)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" fill="none" stroke="#E2E8F0" stroke-width="3"/>
+
+  <!-- FP ligature: F and P share the middle bar and the P stem -->
+  <g fill="none" stroke="url(#fpGrad)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M158 140 V 372"/>
+    <path d="M158 140 H 268"/>
+    <path d="M158 256 H 268"/>
+    <path d="M268 140 V 372"/>
+    <path d="M268 140 H 300 C 374 140 374 256 300 256 H 268"/>
+  </g>
+
+  <!-- accent sparkle -->
+  <path d="M394 304 C398 334 410 346 440 350 C410 354 398 366 394 396 C390 366 378 354 348 350 C378 346 390 334 394 304 Z" fill="url(#sparkGrad)"/>
+</svg>
