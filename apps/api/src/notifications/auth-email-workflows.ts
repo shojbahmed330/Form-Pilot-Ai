@@ -117,7 +117,6 @@ function safeRoleLabel(role: string): string {
   if (role === "owner") return "Owner";
   if (role === "admin") return "Admin";
   if (role === "operator") return "Operator";
-  if (role === "reviewer") return "Reviewer";
   return role;
 }
 
@@ -256,7 +255,7 @@ export class AuthEmailWorkflowService {
     if (
       !isUuid(staff.tenantId) ||
       typeof input.role !== "string" ||
-      !["owner", "admin", "operator", "reviewer"].includes(input.role)
+      !["owner", "admin", "operator"].includes(input.role)
     ) {
       throw new ApiError("validation_error", "Invitation role is invalid.");
     }

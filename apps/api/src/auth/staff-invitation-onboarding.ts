@@ -40,7 +40,7 @@ type InvitationRow = {
 };
 
 const INVITATION_TOKEN_PATTERN = /^[0-9a-f]{64}$/i;
-const STAFF_ROLE_VALUES = new Set(["owner", "admin", "operator", "reviewer"]);
+const STAFF_ROLE_VALUES = new Set(["owner", "admin", "operator"]);
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");

@@ -95,7 +95,7 @@ const ROLE_LABELS: Record<string, string> = {
   reviewer: "Reviewer",
 };
 
-const ROLE_OPTIONS = ["owner", "admin", "operator", "reviewer"] as const;
+const ROLE_OPTIONS = ["owner", "admin", "operator"] as const;
 
 function StaffStateShell({
   maxWidth = "max-w-xl",
@@ -511,13 +511,13 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [inviteAcceptBusy, setInviteAcceptBusy] = useState(false);
   const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<StaffWorkspace["role"]>("reviewer");
+  const [inviteRole, setInviteRole] = useState<StaffWorkspace["role"]>("operator");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const [inviteManualText, setInviteManualText] = useState<string | null>(null);
   const [assignmentCustomerId, setAssignmentCustomerId] = useState("");
   const [assignmentMemberId, setAssignmentMemberId] = useState("");
-  const [assignmentRole, setAssignmentRole] = useState<"operator" | "reviewer">("operator");
+  const [assignmentRole, setAssignmentRole] = useState<"operator">("operator");
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [appCustomerId, setAppCustomerId] = useState("");
   const [appTitle, setAppTitle] = useState("");
@@ -2102,7 +2102,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           const memberId = event.target.value;
                           setAssignmentMemberId(memberId);
                           const member = workspace.members.find((item) => item.id === memberId);
-                          if (member?.role === "operator" || member?.role === "reviewer") {
+                          if (member?.role === "operator") {
                             setAssignmentRole(member.role);
                           }
                         }}
@@ -2113,9 +2113,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                         <option value="">Select member</option>
                         {workspace.members
                           .filter(
-                            (member) =>
-                              member.status === "active" &&
-                              (member.role === "operator" || member.role === "reviewer"),
+                            (member) => member.status === "active" && member.role === "operator",
                           )
                           .map((member) => (
                             <option key={member.id} value={member.id}>
@@ -2134,14 +2132,11 @@ export function StaffApp({ pathname }: { pathname: string }) {
                       <select
                         id="assignment-role"
                         value={assignmentRole}
-                        onChange={(event) =>
-                          setAssignmentRole(event.target.value as "operator" | "reviewer")
-                        }
+                        onChange={(event) => setAssignmentRole(event.target.value as "operator")}
                         disabled={assignmentBusy}
                         className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                       >
                         <option value="operator">Operator</option>
-                        <option value="reviewer">Reviewer</option>
                       </select>
                     </div>
                   </div>

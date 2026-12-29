@@ -748,12 +748,12 @@ describe("StaffApp", () => {
 
     expect(await screen.findByText("Oscar Operator")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Role for Oscar Operator"), {
-      target: { value: "reviewer" },
+      target: { value: "admin" },
     });
     fireEvent.click(screen.getAllByRole("button", { name: "Update role" })[1]!);
 
     await waitFor(() => {
-      expect(updateStaffMemberRole).toHaveBeenCalledWith("m-2", "reviewer");
+      expect(updateStaffMemberRole).toHaveBeenCalledWith("m-2", "admin");
     });
     expect(await screen.findByText("Staff role updated.")).toBeInTheDocument();
     unmount();
@@ -775,7 +775,7 @@ describe("StaffApp", () => {
     createStaffInvitation.mockResolvedValue({
       invitationId: "i-2",
       email: "invitee@example.test",
-      role: "reviewer",
+      role: "operator",
       expiresAt: "2026-12-22T10:00:00.000Z",
       token: "one-time-token-value",
     });
@@ -792,12 +792,12 @@ describe("StaffApp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create invitation" }));
 
     await waitFor(() => {
-      expect(createStaffInvitation).toHaveBeenCalledWith("invitee@example.test", "reviewer");
+      expect(createStaffInvitation).toHaveBeenCalledWith("invitee@example.test", "operator");
     });
     await waitFor(() => {
       expect(sendStaffInvitationEmail).toHaveBeenCalledWith({
         email: "invitee@example.test",
-        role: "reviewer",
+        role: "operator",
         token: "one-time-token-value",
         expiresAt: "2026-12-22T10:00:00.000Z",
       });
@@ -813,7 +813,7 @@ describe("StaffApp", () => {
     createStaffInvitation.mockResolvedValue({
       invitationId: "i-2",
       email: "invitee@example.test",
-      role: "reviewer",
+      role: "operator",
       expiresAt: "2026-12-22T10:00:00.000Z",
       token: "one-time-token-value",
     });

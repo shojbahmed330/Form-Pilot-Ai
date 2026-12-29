@@ -458,9 +458,7 @@ export class StaffChatService {
         message.toLowerCase(),
       );
     }
-    const inviteMatch = /^invite\s+(\S+@\S+)\s+as\s+(owner|admin|operator|reviewer)$/i.exec(
-      message,
-    );
+    const inviteMatch = /^invite\s+(\S+@\S+)\s+as\s+(owner|admin|operator)$/i.exec(message);
     if (inviteMatch !== null) {
       return await this.handleInviteStaff(
         staff,
@@ -1352,8 +1350,8 @@ export class StaffChatService {
     if (staff.role !== "owner" && staff.role !== "admin") {
       throw new ApiError("forbidden", "Only Owners and Admins can change staff roles.");
     }
-    if (!["owner", "admin", "operator", "reviewer"].includes(roleInput)) {
-      throw new ApiError("validation_error", "Role must be owner, admin, operator, or reviewer.");
+    if (!["owner", "admin", "operator"].includes(roleInput)) {
+      throw new ApiError("validation_error", "Role must be owner, admin, or operator.");
     }
     const member = await this.resolveMember(staff.tenantId, memberQuery);
     if (member === null) {

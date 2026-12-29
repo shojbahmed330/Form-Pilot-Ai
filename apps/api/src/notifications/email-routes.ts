@@ -88,12 +88,7 @@ export function registerEmailWorkflowRoutes(
     },
     async (request, reply) => {
       const body = request.body as Record<string, unknown>;
-      if (
-        body.role !== "owner" &&
-        body.role !== "admin" &&
-        body.role !== "operator" &&
-        body.role !== "reviewer"
-      ) {
+      if (body.role !== "owner" && body.role !== "admin" && body.role !== "operator") {
         throw new ApiError("validation_error", "Invitation role is invalid.");
       }
       const principal = await deps.sessionResolver({
