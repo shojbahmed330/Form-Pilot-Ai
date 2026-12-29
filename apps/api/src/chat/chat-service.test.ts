@@ -749,6 +749,44 @@ describe("staff chat service", () => {
     });
   });
 
+  it("asks a clarifying question when OpenRouter confidence is low", async () => {
+    const fake = createFakeBackend();
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+    const aiProvider: OpenRouterProvider = {
+      config: {
+        enabled: true,
+        provider: "openrouter",
+        model: "test-model",
+        baseUrl: "https://openrouter.test/v1",
+        apiKey: "test-key",
+        timeoutMs: 10_000,
+        maxResponseBytes: 1_000_000,
+        promptVersion: "v1",
+      },
+      invoke: vi.fn(async () => ({
+        provider: "openrouter" as const,
+        model: "test-model",
+        output: {
+          intent: "update_security",
+          confidence: 0.2,
+          reply: "Do you want to disable invitations or only change the expiry days?",
+        },
+        durationMs: 5,
+        responseHash: "b".repeat(64),
+      })),
+    };
+    const service = createService(fake, { email: stubEmail(true), aiProvider });
+
+    const reply = await service.handleMessage(owner, accessToken, {
+      message: "ওটা একটু কমিয়ে দাও",
+    });
+    expect(reply.kind).toBe("info");
+    expect(reply.reply).toBe("Do you want to disable invitations or only change the expiry days?");
+    expect(
+      fake.calls.some((call) => call.url === "/rest/v1/rpc/staff_update_organization_settings"),
+    ).toBe(false);
+  });
+
   it("lets an owner create a shop from chat and blocks operators from admin commands", async () => {
     const fake = createFakeBackend();
     const owner: StaffPrincipal = { ...operator, role: "owner" };

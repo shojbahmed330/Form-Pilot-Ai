@@ -366,9 +366,13 @@ export class StaffChatService {
       });
     }
 
+    const history =
+      conversationId === undefined
+        ? []
+        : await this.tryLoadRecentMessages(staff, memberId, conversationId);
     let reply: ChatReply;
     try {
-      reply = await this.processMessage(staff, memberId, accessToken, message, context);
+      reply = await this.processMessage(staff, memberId, accessToken, message, context, history);
     } catch (error) {
       const errorMessage =
         error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
@@ -406,6 +410,7 @@ export class StaffChatService {
     accessToken: string,
     message: string,
     context: ChatConversationContext,
+    history: Array<{ role: string; content: string }>,
   ): Promise<ChatReply> {
     const { challengeId, sessionId, jobId } = context;
     if (challengeId !== undefined && /^\d{6}$/.test(message)) {
@@ -483,6 +488,8 @@ export class StaffChatService {
         message,
         sessionId,
         jobId,
+        history,
+        challengeId,
       );
       if (natural !== undefined) return natural;
     }
@@ -916,6 +923,34 @@ export class StaffChatService {
       });
     } catch {
       // Persistence is best effort so a chat action reply is never lost.
+    }
+  }
+
+  private async tryLoadRecentMessages(
+    staff: StaffPrincipal,
+    memberId: string,
+    conversationId: string,
+  ): Promise<Array<{ role: string; content: string }>> {
+    try {
+      const rows = await this.client.json<Array<{ role?: unknown; content?: unknown }>>(
+        `/rest/v1/chat_messages?${new URLSearchParams({
+          conversation_id: `eq.${conversationId}`,
+          organization_id: `eq.${staff.tenantId}`,
+          member_id: `eq.${memberId}`,
+          select: "role,content",
+          order: "created_at.desc",
+          limit: "8",
+        }).toString()}`,
+      );
+      return rows
+        .filter(
+          (row) =>
+            (row.role === "user" || row.role === "assistant") && typeof row.content === "string",
+        )
+        .map((row) => ({ role: String(row.role), content: String(row.content) }))
+        .reverse();
+    } catch {
+      return [];
     }
   }
 
@@ -1426,30 +1461,62 @@ export class StaffChatService {
     message: string,
     sessionIdInput: unknown,
     jobIdInput: unknown,
+    history: Array<{ role: string; content: string }>,
+    challengeIdInput: string | undefined,
   ): Promise<ChatReply | undefined> {
     if (this.aiProvider === undefined) return undefined;
     const org = await this.getOrganization(staff.tenantId);
+    const historyText = history
+      .slice(-6)
+      .map(
+        (item) => `${item.role === "user" ? "User" : "Assistant"}: ${item.content.slice(0, 300)}`,
+      )
+      .join("\n");
     const prompt = [
       "You are an intent router for the FormPilot staff chat. Interpret the user's message (English, Banglish, or Bengali) and return ONLY one JSON object, no markdown.",
-      'JSON shape: {"intent":"...","reply":"...","name":"","slug":"","shopName":"","invitationsEnabled":null,"maxExpiryDays":null,"auditRetentionDays":null,"member":"","email":"","role":"","query":"","reason":"","identifier":"","instruction":""}',
-      "Allowed intents: help, show_settings, update_org (name, slug), update_security (invitationsEnabled boolean, maxExpiryDays 1-30, auditRetentionDays 30-3650), list_shops, create_shop (name), list_staff, invite_staff (email, role), change_role (member, role), remove_staff (member), create_workspace (name, slug, shopName), connect_customer (identifier email/phone), apply (instruction incl https URL), status, advance, approve, site_check (query), site_request (query, reason), site_approve (query, reason), unknown (reply).",
-      "Rules: extract exact values from the user's message; never invent an email, URL, role, or setting value. For unknown requests, set intent=unknown and write a short helpful reply in the same language; never claim an action was performed. Approval commands must map to site_approve/approve only if explicitly requested; permissions are enforced server-side.",
+      'JSON shape: {"intent":"...","confidence":0.0,"reply":"","clarification":"","name":"","slug":"","shopName":"","invitationsEnabled":null,"maxExpiryDays":null,"auditRetentionDays":null,"member":"","email":"","role":"","query":"","reason":"","identifier":"","instruction":""}',
+      "Allowed intents: help, show_settings, update_org (name, slug), update_security (invitationsEnabled boolean, maxExpiryDays 1-30, auditRetentionDays 30-3650), list_shops, create_shop (name), list_staff, invite_staff (email, role), change_role (member, role), remove_staff (member), create_workspace (name, slug, shopName), connect_customer (identifier email/phone), apply (instruction incl https URL), status, advance, approve, site_check (query), site_request (query, reason), site_approve (query, reason), disconnect, cancel_otp, unknown (reply).",
+      "Rules: extract exact values from the user's message; never invent an email, URL, role, or setting value. Set confidence 0..1 for how sure you are. If the request is ambiguous, incomplete, or could mean multiple actions, use intent=unknown with confidence low and put a short clarifying question in reply/clarification in the same language. Never claim an action was performed. Approval commands must map to site_approve/approve only if explicitly requested; permissions are enforced server-side. Use recent conversation context to resolve follow-ups (e.g. 'set it to 14' after discussing invitation expiry).",
+      historyText.length === 0
+        ? "Recent conversation: (none)"
+        : `Recent conversation:\n${historyText}`,
       `Context: staff role=${staff.role}; organization=${org.name ?? "unknown"}; slug=${org.slug ?? "unknown"}.`,
       `User message: ${message}`,
     ].join("\n");
     let output: unknown;
-    try {
-      const result = await this.aiProvider.invoke({
-        operation: "suggest_requirements",
-        prompt,
-      });
-      output = result.output;
-    } catch {
-      return undefined;
+    let attempt = 0;
+    while (attempt < 2) {
+      attempt += 1;
+      try {
+        const result = await this.aiProvider.invoke({
+          operation: "suggest_requirements",
+          prompt,
+        });
+        output = result.output;
+        break;
+      } catch {
+        if (attempt >= 2) return undefined;
+      }
     }
     const parsed = parseLooseJson(output);
     if (parsed === null || typeof parsed.intent !== "string") return undefined;
     const intent = parsed.intent.trim();
+    const confidence =
+      typeof parsed.confidence === "number" && Number.isFinite(parsed.confidence)
+        ? parsed.confidence
+        : 0.9;
+    const clarification = (): string =>
+      typeof parsed.reply === "string" && parsed.reply.trim().length > 0
+        ? parsed.reply.trim()
+        : typeof parsed.clarification === "string" && parsed.clarification.trim().length > 0
+          ? parsed.clarification.trim()
+          : "I'm not sure what you'd like to do. Could you rephrase or give one more detail?";
+    if (
+      confidence < 0.55 &&
+      !["help", "show_settings", "list_shops", "list_staff", "status"].includes(intent)
+    ) {
+      return { kind: "info", reply: clarification() };
+    }
     const str = (key: string): string | undefined => {
       const value = parsed[key];
       return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
@@ -1558,6 +1625,13 @@ export class StaffChatService {
           jobIdInput,
           "approve",
         );
+      case "disconnect": {
+        const sessionId =
+          typeof sessionIdInput === "string" && isUuid(sessionIdInput) ? sessionIdInput : undefined;
+        return this.handleDisconnect(staff, memberId, sessionId);
+      }
+      case "cancel_otp":
+        return this.handleCancelOtp(staff, memberId, challengeIdInput);
       case "site_check": {
         const query = str("query");
         if (query === undefined)
