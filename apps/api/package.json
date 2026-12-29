@@ -17,12 +17,12 @@
     "test:run": "vitest run"
   },
   "dependencies": {
+    "@formpilot/shared": "workspace:*",
     "fastify": "5.12.9",
     "pdf-to-img": "^7.0.2",
     "pdfjs-dist": "6.4.299"
   },
   "devDependencies": {
-    "@formpilot/shared": "workspace:*",
     "@types/node": "26.6.12",
     "typescript": "5.8.3",
     "vitest": "4.1.12"

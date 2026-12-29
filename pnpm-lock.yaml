@@ -181,6 +181,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  vite: 6.4.6
+
 importers:
 
   .:
@@ -218,6 +221,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@formpilot/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       fastify:
         specifier: 5.12.9
         version: 5.12.9
@@ -228,9 +234,6 @@ importers:
         specifier: 6.4.299
         version: 6.4.299
     devDependencies:
-      '@formpilot/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -1129,7 +1132,7 @@ packages:
     resolution: {integrity: sha512-gUu9hwfWvvEDBBmgtAowQCojwZmJ5mcLn3aufeCsitijs3+f2NsrPtlAWIR6OPiqljl96GVCUbLe0HyqIpVaoA==}
     engines: {node: ^14.18.0 || >=16.0.0}
     peerDependencies:
-      vite: ^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
+      vite: 6.4.6
 
   '@vitest/expect@4.1.12':
     resolution: {integrity: sha512-vFlTt+YEu9WBpNjdGayNmlMVzrWPi1+sv853/7t2FU7hpO5gAFBKHzQmkCq5Xjpr+evegF2994LQT3hF3mRlqQ==}
@@ -1138,7 +1141,7 @@ packages:
     resolution: {integrity: sha512-fKShNpKZzupWZuY0z7egydvL0sqW4INEZBEExMBMAa6izlENEVHwoXgdaTCaBZ5fwlr4xf2o1wXC83n9RpO+NA==}
     peerDependencies:
       msw: ^2.4.9
-      vite: ^6.0.0 || ^7.0.0 || ^8.0.0
+      vite: 6.4.6
     peerDependenciesMeta:
       msw:
         optional: true
@@ -2236,7 +2239,7 @@ packages:
       '@vitest/ui': 4.1.12
       happy-dom: '*'
       jsdom: '*'
-      vite: ^6.0.0 || ^7.0.0 || ^8.0.0
+      vite: 6.4.6
     peerDependenciesMeta:
       '@edge-runtime/vm':
         optional: true

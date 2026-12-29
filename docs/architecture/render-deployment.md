@@ -44,9 +44,13 @@ Environment variables (Render → Environment):
 | `QRPRINT_ADMIN_TOKEN` | QR Print admin token (owner-provided) |
 | `QRPRINT_STORAGE_KEY` | QR Print storage key (same as local) |
 | `QRPRINT_WEBHOOK_BASE_URL` | `https://<formpilot-api>.onrender.com` (this API service's own URL) |
+| `BROWSER_RELAY_PUBLIC_WS_URL` | `wss://<formpilot-api>.onrender.com/v1/relay` (must be `wss://` in production) |
+| `WORKER_API_TOKEN` | copy from local root `.env.local` (32+ chars) |
+| `WORKER_JOB_TOKEN_PRIVATE_KEY` | copy from local root `.env.local` (Ed25519 PKCS8 PEM) |
 | `OTP_HASH_SECRET` | optional (recommended) |
 | `EMAIL_*`, `SMS_*` | optional, only when email/SMS providers are configured |
 
+- **Startup fails fast** unless these groups are complete: `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` + `DOCUMENT_REQUEST_QR_BASE_URL` + `BROWSER_RELAY_PUBLIC_WS_URL` + `WORKER_API_TOKEN` + `WORKER_JOB_TOKEN_PRIVATE_KEY`. Without `BROWSER_RELAY_PUBLIC_WS_URL` (or with a `ws://` non-localhost value) the API exits at boot, so set all of them from the start.
 - Do **not** set `PORT`; Render provides it and the Dockerfile listens on it. The Dockerfile already defaults `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3000`.
 - Never put `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `QRPRINT_*`, or other server secrets in the static site's `VITE_*` variables.
 
@@ -128,6 +132,8 @@ Deploy, then keep the static site URL (`https://<formpilot-web>.onrender.com`).
 | Static build fails with `Render environment is not ready` | Add the missing `VITE_*` variables in the static site Environment, then Manual Deploy. |
 | `pnpm: not found` in static build | Keep `corepack enable &&` at the start of the Build Command; confirm `NODE_VERSION=26.13.0`. |
 | API deploy fails on Docker `COPY` | Dockerfile Path must be `apps/api/Dockerfile` and Docker Context must be `.` (repo root). |
+| API crashes with `Cannot find package '@formpilot/shared'` | `@formpilot/shared` must be a production `dependency` of `@formpilot/api` (not `devDependency`) so `pnpm deploy --prod` copies it. The Dockerfile now checks this at image build time. |
+| API exits at startup with `... must be configured together` | Set the full group: `DOCUMENT_REQUEST_QR_BASE_URL`, `BROWSER_RELAY_PUBLIC_WS_URL` (`wss://`), `WORKER_API_TOKEN`, `WORKER_JOB_TOKEN_PRIVATE_KEY` alongside Supabase env. |
 | Browser shows CORS error | API `APP_PUBLIC_URL` must exactly equal the static site origin (`https://<formpilot-web>.onrender.com`). |
 | Deep links return 404 | Add the `/* → /index.html` **Rewrite** rule on the static site. |
 | QR Print says webhook not configured | Set API `QRPRINT_WEBHOOK_BASE_URL=https://<formpilot-api>.onrender.com`, redeploy API, then save price settings on `/app/qrprint`. |

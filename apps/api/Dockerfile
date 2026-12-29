@@ -20,6 +20,9 @@ COPY apps/api apps/api
 
 RUN pnpm --filter @formpilot/api build
 RUN pnpm --filter @formpilot/api deploy --prod /app
+# Fail the image build (not production startup) if the deployed bundle cannot
+# resolve the workspace @formpilot/shared package at runtime.
+RUN cd /app && node --input-type=module -e "import { isUuid } from '@formpilot/shared/ids'; if (!isUuid('00000000-0000-4000-8000-000000000000')) process.exit(1); console.log('deploy bundle ok: @formpilot/shared resolved')"
 
 FROM node:26.13.0-bookworm-slim AS runtime
 ENV NODE_ENV=production
