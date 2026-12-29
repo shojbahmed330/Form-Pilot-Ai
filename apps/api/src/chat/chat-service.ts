@@ -34,8 +34,37 @@ export type StaffChatServiceOptions = {
   randomUuid?: () => string;
 };
 
+export type ChatConversationContext = {
+  challengeId?: string;
+  sessionId?: string;
+  jobId?: string;
+};
+
+export type ChatConversationSummary = {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ChatStoredMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  kind: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type ChatConversationDetail = {
+  conversation: ChatConversationSummary;
+  messages: ChatStoredMessage[];
+  context: ChatConversationContext;
+};
+
 export type ChatReply = {
   reply: string;
+  conversationId?: string;
   kind: "info" | "otp_required" | "connected" | "job_created";
   challenge?: {
     id: string;
@@ -108,6 +137,44 @@ const HELP_MESSAGE =
   "Type help anytime to see this list.";
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const URL_PATTERN = /https:\/\/[^\s<>"')]+/i;
+
+function normalizeConversationTitle(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const cleaned = value.replace(/\s+/g, " ").trim().slice(0, 200);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function parseConversationContext(value: unknown): ChatConversationContext {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  const context: ChatConversationContext = {};
+  if (typeof record.challengeId === "string" && isUuid(record.challengeId)) {
+    context.challengeId = record.challengeId;
+  }
+  if (typeof record.sessionId === "string" && isUuid(record.sessionId)) {
+    context.sessionId = record.sessionId;
+  }
+  if (typeof record.jobId === "string" && isUuid(record.jobId)) {
+    context.jobId = record.jobId;
+  }
+  return context;
+}
+
+function nextConversationContext(
+  previous: ChatConversationContext,
+  reply: ChatReply,
+): ChatConversationContext {
+  if (reply.session !== undefined) {
+    return { sessionId: reply.session.id };
+  }
+  if (reply.challenge !== undefined) {
+    return { ...previous, challengeId: reply.challenge.id };
+  }
+  if (reply.job !== undefined) {
+    return { ...previous, jobId: reply.job.id };
+  }
+  return previous;
+}
 
 function parseLooseJson(output: unknown): Record<string, unknown> | null {
   if (typeof output === "object" && output !== null && !Array.isArray(output)) {
@@ -234,6 +301,7 @@ export class StaffChatService {
       challengeId?: unknown;
       sessionId?: unknown;
       jobId?: unknown;
+      conversationId?: unknown;
     },
   ): Promise<ChatReply> {
     const staff = requireChatStaff(principal);
@@ -246,10 +314,88 @@ export class StaffChatService {
       throw new ApiError("validation_error", "Message must be between 1 and 2000 characters.");
     }
 
-    const challengeId =
-      typeof input.challengeId === "string" && isUuid(input.challengeId)
-        ? input.challengeId
-        : undefined;
+    let conversationId: string | undefined;
+    let storedContext: ChatConversationContext = {};
+    if (typeof input.conversationId === "string" && isUuid(input.conversationId)) {
+      const loaded = await this.tryLoadConversation(staff, memberId, input.conversationId);
+      if (loaded === null) {
+        throw new ApiError("not_found", "Conversation was not found.");
+      }
+      conversationId = loaded.id;
+      storedContext = loaded.context;
+    }
+    const context: ChatConversationContext = {
+      ...(typeof input.challengeId === "string"
+        ? { challengeId: input.challengeId }
+        : storedContext.challengeId === undefined
+          ? {}
+          : { challengeId: storedContext.challengeId }),
+      ...(typeof input.sessionId === "string"
+        ? { sessionId: input.sessionId }
+        : storedContext.sessionId === undefined
+          ? {}
+          : { sessionId: storedContext.sessionId }),
+      ...(typeof input.jobId === "string"
+        ? { jobId: input.jobId }
+        : storedContext.jobId === undefined
+          ? {}
+          : { jobId: storedContext.jobId }),
+    };
+    if (conversationId === undefined) {
+      const created = await this.tryCreateConversation(
+        staff,
+        memberId,
+        message.replace(/\s+/g, " ").slice(0, 60) || "New chat",
+      );
+      if (created !== null) conversationId = created.id;
+    }
+    if (conversationId !== undefined) {
+      await this.tryAppendMessage(staff, memberId, conversationId, {
+        role: "user",
+        content: message,
+      });
+    }
+
+    let reply: ChatReply;
+    try {
+      reply = await this.processMessage(staff, memberId, accessToken, message, context);
+    } catch (error) {
+      const errorMessage =
+        error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
+      if (conversationId !== undefined) {
+        await this.tryAppendMessage(staff, memberId, conversationId, {
+          role: "assistant",
+          content: errorMessage,
+          kind: "error",
+        });
+      }
+      throw error;
+    }
+
+    if (conversationId === undefined) return reply;
+    const nextContext = nextConversationContext(context, reply);
+    await this.tryAppendMessage(staff, memberId, conversationId, {
+      role: "assistant",
+      content: reply.reply,
+      kind: reply.kind,
+      metadata: {
+        ...(reply.challenge === undefined ? {} : { challenge: reply.challenge }),
+        ...(reply.session === undefined ? {} : { session: reply.session }),
+        ...(reply.job === undefined ? {} : { job: reply.job }),
+      },
+    });
+    await this.tryUpdateConversationContext(staff, memberId, conversationId, nextContext);
+    return { ...reply, conversationId };
+  }
+
+  private async processMessage(
+    staff: StaffPrincipal,
+    memberId: string,
+    accessToken: string,
+    message: string,
+    context: ChatConversationContext,
+  ): Promise<ChatReply> {
+    const { challengeId, sessionId, jobId } = context;
     if (challengeId !== undefined && /^\d{6}$/.test(message)) {
       return await this.handleOtpVerification(staff, memberId, accessToken, challengeId, message);
     }
@@ -258,7 +404,7 @@ export class StaffChatService {
       return { kind: "info", reply: HELP_MESSAGE };
     }
     if (/^(status|job status|check status)$/i.test(message)) {
-      return await this.handleJobStatus(staff, memberId, input.sessionId, input.jobId);
+      return await this.handleJobStatus(staff, memberId, sessionId, jobId);
     }
     if (/^(settings|show settings|setting)$/i.test(message)) {
       return await this.handleShowSettings(staff);
@@ -277,8 +423,8 @@ export class StaffChatService {
         staff,
         accessToken,
         memberId,
-        input.sessionId,
-        input.jobId,
+        sessionId,
+        jobId,
         message.toLowerCase(),
       );
     }
@@ -308,7 +454,7 @@ export class StaffChatService {
     }
 
     if (/\bapply\b/i.test(message)) {
-      return await this.handleApplyCommand(staff, memberId, input.sessionId, message);
+      return await this.handleApplyCommand(staff, memberId, sessionId, message);
     }
 
     if (this.aiProvider !== undefined && this.aiProvider.config.enabled) {
@@ -317,8 +463,8 @@ export class StaffChatService {
         accessToken,
         memberId,
         message,
-        input.sessionId,
-        input.jobId,
+        sessionId,
+        jobId,
       );
       if (natural !== undefined) return natural;
     }
@@ -433,6 +579,350 @@ export class StaffChatService {
       base.reply = `Customer approval recorded (operator-attested via chat). ${base.reply}`;
     }
     return base;
+  }
+
+  async listConversations(principal: Principal | null): Promise<ChatConversationSummary[]> {
+    const staff = requireChatStaff(principal);
+    const memberId = requireMemberId(staff);
+    try {
+      const rows = await this.client.json<
+        Array<{ id?: unknown; title?: unknown; created_at?: unknown; updated_at?: unknown }>
+      >(
+        `/rest/v1/chat_conversations?${new URLSearchParams({
+          organization_id: `eq.${staff.tenantId}`,
+          member_id: `eq.${memberId}`,
+          select: "id,title,created_at,updated_at",
+          order: "updated_at.desc",
+          limit: "40",
+        }).toString()}`,
+      );
+      return rows.flatMap((row) =>
+        typeof row.id === "string"
+          ? [
+              {
+                id: row.id,
+                title: typeof row.title === "string" ? row.title : "New chat",
+                createdAt: typeof row.created_at === "string" ? row.created_at : "",
+                updatedAt: typeof row.updated_at === "string" ? row.updated_at : "",
+              },
+            ]
+          : [],
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Chat history is unavailable.");
+    }
+  }
+
+  async createConversation(
+    principal: Principal | null,
+    titleInput?: unknown,
+  ): Promise<ChatConversationSummary> {
+    const staff = requireChatStaff(principal);
+    const memberId = requireMemberId(staff);
+    const title = normalizeConversationTitle(titleInput, "New chat");
+    try {
+      const rows = await this.client.json<
+        Array<{ id?: unknown; title?: unknown; created_at?: unknown; updated_at?: unknown }>
+      >("/rest/v1/chat_conversations?select=id,title,created_at,updated_at", {
+        method: "POST",
+        headers: { Prefer: "return=representation", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organization_id: staff.tenantId,
+          member_id: memberId,
+          title,
+          context: {},
+        }),
+      });
+      const row = rows[0];
+      if (row === undefined || typeof row.id !== "string") {
+        throw new Error("invalid response");
+      }
+      return {
+        id: row.id,
+        title: typeof row.title === "string" ? row.title : title,
+        createdAt: typeof row.created_at === "string" ? row.created_at : "",
+        updatedAt: typeof row.updated_at === "string" ? row.updated_at : "",
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError("dependency_unavailable", "Conversation could not be created.");
+    }
+  }
+
+  async getConversation(
+    principal: Principal | null,
+    conversationIdInput: unknown,
+  ): Promise<ChatConversationDetail> {
+    const staff = requireChatStaff(principal);
+    const memberId = requireMemberId(staff);
+    if (typeof conversationIdInput !== "string" || !isUuid(conversationIdInput)) {
+      throw new ApiError("validation_error", "Conversation ID is invalid.");
+    }
+    let conversationRows: Array<{
+      id?: unknown;
+      title?: unknown;
+      context?: unknown;
+      created_at?: unknown;
+      updated_at?: unknown;
+    }>;
+    try {
+      conversationRows = await this.client.json(
+        `/rest/v1/chat_conversations?${new URLSearchParams({
+          id: `eq.${conversationIdInput}`,
+          organization_id: `eq.${staff.tenantId}`,
+          member_id: `eq.${memberId}`,
+          select: "id,title,context,created_at,updated_at",
+          limit: "1",
+        }).toString()}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Conversation is unavailable.");
+    }
+    const conversation = conversationRows[0];
+    if (conversation === undefined || typeof conversation.id !== "string") {
+      throw new ApiError("not_found", "Conversation was not found.");
+    }
+    let messageRows: Array<{
+      id?: unknown;
+      role?: unknown;
+      content?: unknown;
+      kind?: unknown;
+      metadata?: unknown;
+      created_at?: unknown;
+    }>;
+    try {
+      messageRows = await this.client.json(
+        `/rest/v1/chat_messages?${new URLSearchParams({
+          conversation_id: `eq.${conversation.id}`,
+          organization_id: `eq.${staff.tenantId}`,
+          member_id: `eq.${memberId}`,
+          select: "id,role,content,kind,metadata,created_at",
+          order: "created_at.asc",
+          limit: "200",
+        }).toString()}`,
+      );
+    } catch {
+      throw new ApiError("dependency_unavailable", "Conversation messages are unavailable.");
+    }
+    const messages: ChatStoredMessage[] = messageRows.flatMap((row) => {
+      if (
+        typeof row.id !== "string" ||
+        (row.role !== "user" && row.role !== "assistant") ||
+        typeof row.content !== "string"
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: row.id,
+          role: row.role,
+          content: row.content,
+          kind: typeof row.kind === "string" ? row.kind : null,
+          metadata:
+            typeof row.metadata === "object" &&
+            row.metadata !== null &&
+            !Array.isArray(row.metadata)
+              ? (row.metadata as Record<string, unknown>)
+              : {},
+          createdAt: typeof row.created_at === "string" ? row.created_at : "",
+        },
+      ];
+    });
+    const context = parseConversationContext(conversation.context);
+    return {
+      conversation: {
+        id: conversation.id,
+        title: typeof conversation.title === "string" ? conversation.title : "New chat",
+        createdAt: typeof conversation.created_at === "string" ? conversation.created_at : "",
+        updatedAt: typeof conversation.updated_at === "string" ? conversation.updated_at : "",
+      },
+      messages,
+      context,
+    };
+  }
+
+  async renameConversation(
+    principal: Principal | null,
+    conversationIdInput: unknown,
+    titleInput: unknown,
+  ): Promise<ChatConversationSummary> {
+    const staff = requireChatStaff(principal);
+    const memberId = requireMemberId(staff);
+    if (typeof conversationIdInput !== "string" || !isUuid(conversationIdInput)) {
+      throw new ApiError("validation_error", "Conversation ID is invalid.");
+    }
+    const title = normalizeConversationTitle(titleInput, "");
+    if (title.length === 0) {
+      throw new ApiError(
+        "validation_error",
+        "Conversation title is required (max 200 characters).",
+      );
+    }
+    try {
+      const rows = await this.client.json<
+        Array<{ id?: unknown; title?: unknown; created_at?: unknown; updated_at?: unknown }>
+      >(
+        `/rest/v1/chat_conversations?id=eq.${encodeURIComponent(
+          conversationIdInput,
+        )}&organization_id=eq.${encodeURIComponent(staff.tenantId)}&member_id=eq.${encodeURIComponent(
+          memberId,
+        )}&select=id,title,created_at,updated_at`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=representation", "Content-Type": "application/json" },
+          body: JSON.stringify({ title }),
+        },
+      );
+      const row = rows[0];
+      if (row === undefined || typeof row.id !== "string") {
+        throw new ApiError("not_found", "Conversation was not found.");
+      }
+      return {
+        id: row.id,
+        title: typeof row.title === "string" ? row.title : title,
+        createdAt: typeof row.created_at === "string" ? row.created_at : "",
+        updatedAt: typeof row.updated_at === "string" ? row.updated_at : "",
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError("dependency_unavailable", "Conversation could not be renamed.");
+    }
+  }
+
+  async deleteConversation(
+    principal: Principal | null,
+    conversationIdInput: unknown,
+  ): Promise<{ deleted: true }> {
+    const staff = requireChatStaff(principal);
+    const memberId = requireMemberId(staff);
+    if (typeof conversationIdInput !== "string" || !isUuid(conversationIdInput)) {
+      throw new ApiError("validation_error", "Conversation ID is invalid.");
+    }
+    try {
+      const response = await this.client.request(
+        `/rest/v1/chat_conversations?id=eq.${encodeURIComponent(
+          conversationIdInput,
+        )}&organization_id=eq.${encodeURIComponent(staff.tenantId)}&member_id=eq.${encodeURIComponent(
+          memberId,
+        )}`,
+        {
+          method: "DELETE",
+          headers: { Prefer: "return=representation", Accept: "application/json" },
+        },
+      );
+      const text = await response.text();
+      const rows = text.trim().length === 0 ? [] : (JSON.parse(text) as unknown[]);
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new ApiError("not_found", "Conversation was not found.");
+      }
+      return { deleted: true };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError("dependency_unavailable", "Conversation could not be deleted.");
+    }
+  }
+
+  private async tryLoadConversation(
+    staff: StaffPrincipal,
+    memberId: string,
+    conversationId: string,
+  ): Promise<{ id: string; context: ChatConversationContext } | null> {
+    try {
+      const rows = await this.client.json<Array<{ id?: unknown; context?: unknown }>>(
+        `/rest/v1/chat_conversations?${new URLSearchParams({
+          id: `eq.${conversationId}`,
+          organization_id: `eq.${staff.tenantId}`,
+          member_id: `eq.${memberId}`,
+          select: "id,context",
+          limit: "1",
+        }).toString()}`,
+      );
+      const row = rows[0];
+      if (row === undefined || typeof row.id !== "string") return null;
+      return { id: row.id, context: parseConversationContext(row.context) };
+    } catch {
+      return null;
+    }
+  }
+
+  private async tryCreateConversation(
+    staff: StaffPrincipal,
+    memberId: string,
+    title: string,
+  ): Promise<{ id: string } | null> {
+    try {
+      const rows = await this.client.json<Array<{ id?: unknown }>>(
+        "/rest/v1/chat_conversations?select=id",
+        {
+          method: "POST",
+          headers: { Prefer: "return=representation", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            organization_id: staff.tenantId,
+            member_id: memberId,
+            title: title.slice(0, 200) || "New chat",
+            context: {},
+          }),
+        },
+      );
+      const id = rows[0]?.id;
+      return typeof id === "string" ? { id } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async tryAppendMessage(
+    staff: StaffPrincipal,
+    memberId: string,
+    conversationId: string,
+    message: {
+      role: "user" | "assistant";
+      content: string;
+      kind?: string;
+      metadata?: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    try {
+      await this.client.request("/rest/v1/chat_messages", {
+        method: "POST",
+        headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversation_id: conversationId,
+          organization_id: staff.tenantId,
+          member_id: memberId,
+          role: message.role,
+          content: message.content.slice(0, 8000) || ".",
+          kind: message.kind === undefined ? null : message.kind.slice(0, 40),
+          metadata: message.metadata ?? {},
+        }),
+      });
+    } catch {
+      // Persistence is best effort so a chat action reply is never lost.
+    }
+  }
+
+  private async tryUpdateConversationContext(
+    staff: StaffPrincipal,
+    memberId: string,
+    conversationId: string,
+    context: ChatConversationContext,
+  ): Promise<void> {
+    try {
+      await this.client.request(
+        `/rest/v1/chat_conversations?id=eq.${encodeURIComponent(
+          conversationId,
+        )}&organization_id=eq.${encodeURIComponent(staff.tenantId)}&member_id=eq.${encodeURIComponent(
+          memberId,
+        )}`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+          body: JSON.stringify({ context }),
+        },
+      );
+    } catch {
+      // Best effort only.
+    }
   }
 
   private async handleShowSettings(staff: StaffPrincipal): Promise<ChatReply> {

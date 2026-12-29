@@ -3,7 +3,16 @@ import { encode as encodeQr } from "uqr";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
 import { StaffDataError } from "./api";
-import { sendStaffChatMessage, type StaffChatReply } from "./chat-api";
+import {
+  deleteStaffChatConversation,
+  getStaffChatConversation,
+  listStaffChatConversations,
+  renameStaffChatConversation,
+  sendStaffChatMessage,
+  type StaffChatConversationSummary,
+  type StaffChatReply,
+  type StaffChatStoredMessage,
+} from "./chat-api";
 
 type ChatMessage = {
   id: string;
@@ -21,6 +30,54 @@ const WELCOME_MESSAGE =
 
 function nextMessageId(counter: number): string {
   return `chat-message-${counter}`;
+}
+
+function storedMessagesToChat(messages: StaffChatStoredMessage[]): ChatMessage[] {
+  return messages.flatMap((message): ChatMessage[] => {
+    if (message.role !== "user" && message.role !== "assistant") return [];
+    const metadata = message.metadata;
+    const challenge =
+      typeof metadata.challenge === "object" && metadata.challenge !== null
+        ? (metadata.challenge as NonNullable<StaffChatReply["challenge"]>)
+        : undefined;
+    const session =
+      typeof metadata.session === "object" && metadata.session !== null
+        ? (metadata.session as NonNullable<StaffChatReply["session"]>)
+        : undefined;
+    const job =
+      typeof metadata.job === "object" && metadata.job !== null
+        ? (metadata.job as NonNullable<StaffChatReply["job"]>)
+        : undefined;
+    const mapped: ChatMessage = {
+      id: message.id,
+      role: message.role,
+      text: message.content,
+      at: message.createdAt
+        ? new Date(message.createdAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "",
+      ...(message.kind === "error" ? { kind: "error" as const } : {}),
+      ...(message.kind !== null && message.kind !== "error"
+        ? { kind: message.kind as NonNullable<ChatMessage["kind"]> }
+        : {}),
+      ...(challenge === undefined ? {} : { challenge }),
+      ...(session === undefined ? {} : { session }),
+      ...(job === undefined ? {} : { job }),
+    };
+    return [mapped];
+  });
+}
+
+function welcomeMessage(): ChatMessage {
+  return {
+    id: "chat-welcome",
+    role: "assistant",
+    text: WELCOME_MESSAGE,
+    at: nowLabel(),
+    kind: "info",
+  };
 }
 
 function nowLabel(): string {
@@ -151,19 +208,15 @@ export function StaffChatPanel({
   roleLabel = "Staff",
   userName = "You",
 }: StaffChatPanelProps = {}) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "chat-welcome",
-      role: "assistant",
-      text: WELCOME_MESSAGE,
-      at: nowLabel(),
-      kind: "info",
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage()]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(null);
   const [lastJobId, setLastJobId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<StaffChatConversationSummary[]>([]);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [activeSession, setActiveSession] = useState<NonNullable<StaffChatReply["session"]> | null>(
     null,
   );
@@ -181,6 +234,91 @@ export function StaffChatPanel({
     }
   }, [messages, busy]);
 
+  const refreshConversations = async () => {
+    setHistoryLoading(true);
+    try {
+      setConversations(await listStaffChatConversations());
+    } catch {
+      // History is optional for the current chat session.
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshConversations();
+  }, []);
+
+  const openConversation = async (id: string) => {
+    setHistoryLoading(true);
+    setError(null);
+    try {
+      const detail = await getStaffChatConversation(id);
+      setConversationId(detail.conversation.id);
+      const restored = storedMessagesToChat(detail.messages);
+      setMessages(restored.length === 0 ? [welcomeMessage()] : restored);
+      setPendingChallengeId(detail.context.challengeId ?? null);
+      setLastJobId(detail.context.jobId ?? null);
+      const lastSession = [...detail.messages]
+        .reverse()
+        .map((message) =>
+          typeof message.metadata.session === "object" && message.metadata.session !== null
+            ? (message.metadata.session as NonNullable<StaffChatReply["session"]>)
+            : undefined,
+        )
+        .find((session) => session !== undefined);
+      setActiveSession(
+        lastSession !== undefined && Date.parse(lastSession.expiresAt) > Date.now()
+          ? lastSession
+          : null,
+      );
+      setSidebarOpen(false);
+    } catch (loadError) {
+      setError(
+        loadError instanceof StaffDataError
+          ? loadError.message
+          : "Conversation could not be loaded.",
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const removeConversation = async (id: string) => {
+    try {
+      await deleteStaffChatConversation(id);
+      if (conversationId === id) {
+        setConversationId(null);
+        setMessages([welcomeMessage()]);
+        setPendingChallengeId(null);
+        setLastJobId(null);
+      }
+      await refreshConversations();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof StaffDataError
+          ? deleteError.message
+          : "Conversation could not be deleted.",
+      );
+    }
+  };
+
+  const renameConversation = async (conversation: StaffChatConversationSummary) => {
+    if (typeof window === "undefined" || typeof window.prompt !== "function") return;
+    const next = window.prompt("Rename conversation", conversation.title);
+    if (next === null || next.trim().length === 0) return;
+    try {
+      await renameStaffChatConversation(conversation.id, next.trim().slice(0, 200));
+      await refreshConversations();
+    } catch (renameError) {
+      setError(
+        renameError instanceof StaffDataError
+          ? renameError.message
+          : "Conversation could not be renamed.",
+      );
+    }
+  };
+
   const pushMessage = (message: Omit<ChatMessage, "id">) => {
     const id = nextMessageId(counterRef.current++);
     setMessages((current) => [...current, { ...message, id }]);
@@ -189,13 +327,11 @@ export function StaffChatPanel({
   const resetConversation = () => {
     setMessages([
       {
+        ...welcomeMessage(),
         id: nextMessageId(counterRef.current++),
-        role: "assistant",
-        text: WELCOME_MESSAGE,
-        at: nowLabel(),
-        kind: "info",
       },
     ]);
+    setConversationId(null);
     setPendingChallengeId(null);
     setLastJobId(null);
     setError(null);
@@ -229,7 +365,12 @@ export function StaffChatPanel({
         ...(pendingChallengeId === null ? {} : { challengeId: pendingChallengeId }),
         ...(activeSession === null ? {} : { sessionId: activeSession.id }),
         ...(lastJobId === null ? {} : { jobId: lastJobId }),
+        ...(conversationId === null ? {} : { conversationId }),
       });
+      if (reply.conversationId !== undefined && reply.conversationId !== conversationId) {
+        setConversationId(reply.conversationId);
+        void refreshConversations();
+      }
       pushMessage({
         role: "assistant",
         text: reply.reply,
@@ -312,13 +453,64 @@ export function StaffChatPanel({
       </div>
       <div className="mt-4 flex-1 overflow-y-auto px-3">
         <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-          Current conversation
+          Chat history
         </p>
-        <div className="mt-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2.5">
-          <p className="truncate text-sm font-medium text-slate-900">Staff Chat</p>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">
-            {messages.length - 1} message{messages.length - 1 === 1 ? "" : "s"}
-          </p>
+        <input
+          type="search"
+          aria-label="Search conversations"
+          value={historySearch}
+          onChange={(event) => setHistorySearch(event.target.value)}
+          placeholder="Search chats..."
+          className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+        />
+        <div className="mt-2 space-y-1">
+          {historyLoading && conversations.length === 0 ? (
+            <p className="px-1 py-2 text-[11px] text-slate-400">Loading...</p>
+          ) : null}
+          {conversations
+            .filter((conversation) =>
+              conversation.title.toLowerCase().includes(historySearch.trim().toLowerCase()),
+            )
+            .map((conversation) => (
+              <div
+                key={conversation.id}
+                className={`group flex items-center gap-1 rounded-lg px-1.5 py-0.5 ${
+                  conversation.id === conversationId
+                    ? "border border-blue-100 bg-blue-50/70"
+                    : "hover:bg-slate-100"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => void openConversation(conversation.id)}
+                  className="min-w-0 flex-1 truncate px-1.5 py-1.5 text-left text-xs font-medium text-slate-700"
+                  title={conversation.title}
+                >
+                  {conversation.title}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Rename conversation ${conversation.title}`}
+                  onClick={() => void renameConversation(conversation)}
+                  className="rounded p-1 text-[10px] text-slate-400 opacity-0 hover:bg-slate-200 hover:text-slate-700 group-hover:opacity-100 focus:opacity-100"
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete conversation ${conversation.title}`}
+                  onClick={() => void removeConversation(conversation.id)}
+                  className="rounded p-1 text-[10px] text-slate-400 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          {!historyLoading && conversations.length === 0 ? (
+            <p className="px-1 py-2 text-[11px] leading-5 text-slate-400">
+              Your conversations will appear here after you send a message.
+            </p>
+          ) : null}
         </div>
         <p className="mt-6 px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
           Quick actions

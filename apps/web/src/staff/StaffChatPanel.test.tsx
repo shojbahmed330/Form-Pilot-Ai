@@ -3,13 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffChatPanel } from "./StaffChatPanel";
 
 const sendStaffChatMessage = vi.fn();
+const listStaffChatConversations = vi.fn().mockResolvedValue([]);
+const getStaffChatConversation = vi.fn();
+const renameStaffChatConversation = vi.fn();
+const deleteStaffChatConversation = vi.fn();
 
 vi.mock("./chat-api", () => ({
   sendStaffChatMessage: (...args: unknown[]) => sendStaffChatMessage(...args),
+  listStaffChatConversations: (...args: unknown[]) => listStaffChatConversations(...args),
+  getStaffChatConversation: (...args: unknown[]) => getStaffChatConversation(...args),
+  renameStaffChatConversation: (...args: unknown[]) => renameStaffChatConversation(...args),
+  deleteStaffChatConversation: (...args: unknown[]) => deleteStaffChatConversation(...args),
 }));
 
 beforeEach(() => {
   sendStaffChatMessage.mockReset();
+  listStaffChatConversations.mockResolvedValue([]);
 });
 
 function sendChatMessage(text: string) {

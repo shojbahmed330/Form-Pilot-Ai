@@ -51,6 +51,9 @@ function createFakeBackend(
     body: Record<string, unknown>;
   }> = [];
   let activeSession: Record<string, unknown> | null = null;
+  const conversations: Array<Record<string, unknown>> = [];
+  const chatMessages: Array<Record<string, unknown>> = [];
+  let sequence = 0;
   const fetchImpl = async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const method = init.method ?? "GET";
@@ -81,6 +84,63 @@ function createFakeBackend(
           },
         ],
       );
+    }
+    if (url.pathname === "/rest/v1/chat_conversations") {
+      if (method === "POST") {
+        sequence += 1;
+        const id = `b0000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`;
+        const nowIso = "2026-12-29T10:00:00.000Z";
+        const row = {
+          id,
+          organization_id: body.organization_id,
+          member_id: body.member_id,
+          title: body.title,
+          context: body.context ?? {},
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        conversations.push(row);
+        return jsonResponse([row], 201);
+      }
+      if (method === "PATCH") {
+        const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
+        const row = conversations.find((item) => item.id === id);
+        if (row !== undefined && typeof body.title === "string") row.title = body.title;
+        return jsonResponse(row === undefined ? [] : [row]);
+      }
+      if (method === "DELETE") {
+        const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
+        const index = conversations.findIndex((item) => item.id === id);
+        if (index >= 0) {
+          const [removed] = conversations.splice(index, 1);
+          for (let i = chatMessages.length - 1; i >= 0; i -= 1) {
+            if (chatMessages[i]!.conversation_id === id) chatMessages.splice(i, 1);
+          }
+          return jsonResponse([removed]);
+        }
+        return jsonResponse([]);
+      }
+      if (url.searchParams.get("id") !== null) {
+        const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
+        return jsonResponse(conversations.filter((item) => item.id === id));
+      }
+      if (url.searchParams.get("order") === "updated_at.desc") {
+        return jsonResponse([...conversations].reverse());
+      }
+      return jsonResponse(conversations);
+    }
+    if (url.pathname === "/rest/v1/chat_messages") {
+      if (method === "POST") {
+        sequence += 1;
+        chatMessages.push({
+          id: `b1000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
+          ...body,
+          created_at: "2026-12-29T10:00:00.000Z",
+        });
+        return new Response("", { status: 201 });
+      }
+      const conversationId = (url.searchParams.get("conversation_id") ?? "").replace("eq.", "");
+      return jsonResponse(chatMessages.filter((item) => item.conversation_id === conversationId));
     }
     if (url.pathname === "/rest/v1/shops") {
       return jsonResponse([{ id: shopId, name: "Main Shop", status: "active" }]);
@@ -650,6 +710,42 @@ describe("staff chat service", () => {
       p_invitations_enabled: false,
       p_invitation_max_expiry_days: 14,
       p_audit_retention_days: 400,
+    });
+  });
+
+  it("persists conversation history, restores context, and supports rename/delete", async () => {
+    const fake = createFakeBackend();
+    const service = createService(fake, { email: stubEmail(true) });
+
+    const first = await service.handleMessage(operator, accessToken, { message: "help" });
+    expect(first.conversationId).toBeDefined();
+    const conversationId = first.conversationId!;
+
+    const list = await service.listConversations(operator);
+    expect(list).toHaveLength(1);
+    expect(list[0]?.id).toBe(conversationId);
+    expect(list[0]?.title).toBe("help");
+
+    const detail = await service.getConversation(operator, conversationId);
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages[0]).toMatchObject({ role: "user", content: "help" });
+    expect(detail.messages[1]).toMatchObject({ role: "assistant", kind: "info" });
+
+    await service.handleMessage(operator, accessToken, {
+      message: "settings",
+      conversationId,
+    });
+    const after = await service.getConversation(operator, conversationId);
+    expect(after.messages).toHaveLength(4);
+
+    const renamed = await service.renameConversation(operator, conversationId, "My settings chat");
+    expect(renamed.title).toBe("My settings chat");
+    expect(await service.listConversations(operator)).toHaveLength(1);
+
+    await service.deleteConversation(operator, conversationId);
+    expect(await service.listConversations(operator)).toHaveLength(0);
+    await expect(service.getConversation(operator, conversationId)).rejects.toMatchObject({
+      code: "not_found",
     });
   });
 
