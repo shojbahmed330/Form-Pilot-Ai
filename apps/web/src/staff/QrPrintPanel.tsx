@@ -225,6 +225,9 @@ export function QrPrintPanel({ shops, organizationName }: Props) {
     try {
       const data = await getQrPrintOverview(shopId);
       setOverview(data);
+      // Populate the price form in the same update as the overview so the
+      // inputs never render empty between two effects.
+      setPriceForm(data.settings ? settingsToForm(data.settings) : emptyPriceForm());
     } catch (error) {
       setLoadError(errorMessage(error, "QR Print তথ্য লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।"));
       setOverview(null);
@@ -241,12 +244,9 @@ export function QrPrintPanel({ shops, organizationName }: Props) {
     setConfirmRotate(false);
     setConfirmReplace(false);
     setConnectName("");
+    setPriceForm(emptyPriceForm());
     void load(selectedShopId);
   }, [selectedShopId, load]);
-
-  useEffect(() => {
-    setPriceForm(overview?.settings ? settingsToForm(overview.settings) : emptyPriceForm());
-  }, [overview]);
 
   const selectedShop = shops.find((shop) => shop.id === selectedShopId) ?? null;
 

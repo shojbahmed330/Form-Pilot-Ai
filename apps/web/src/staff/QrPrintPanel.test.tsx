@@ -167,8 +167,8 @@ describe("QrPrintPanel", () => {
     expect(screen.getAllByText("সম্পন্ন").length).toBeGreaterThan(0);
     expect(screen.getByText("বাতিল")).toBeInTheDocument();
 
+    await waitFor(() => expect(screen.getByLabelText("১২ কপি ছবি (৳)")).toHaveValue(55));
     const price12 = screen.getByLabelText("১২ কপি ছবি (৳)");
-    expect(price12).toHaveValue(55);
     fireEvent.change(price12, { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "দাম সেভ করুন" }));
 
