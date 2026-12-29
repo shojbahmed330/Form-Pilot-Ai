@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { encode as encodeQr } from "uqr";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
@@ -147,19 +147,19 @@ function useCountdown(expiresAt: string | undefined): {
   label: string;
   expired: boolean;
 } {
-  const compute = () => {
+  const compute = useCallback(() => {
     if (expiresAt === undefined) return 0;
     const target = Date.parse(expiresAt);
     if (!Number.isFinite(target)) return 0;
     return Math.max(0, Math.ceil((target - Date.now()) / 1000));
-  };
+  }, [expiresAt]);
   const [seconds, setSeconds] = useState(compute);
   useEffect(() => {
     setSeconds(compute());
     if (expiresAt === undefined) return;
     const timer = window.setInterval(() => setSeconds(compute()), 1000);
     return () => window.clearInterval(timer);
-  }, [expiresAt]);
+  }, [compute, expiresAt]);
   const safe = Math.max(0, seconds);
   return {
     seconds: safe,
@@ -459,6 +459,20 @@ export function StaffChatPanel({
     }
   }, [messages, busy]);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+      if (event.key === "Escape" && sidebarOpen) {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [sidebarOpen]);
+
   const refreshConversations = async () => {
     setHistoryLoading(true);
     try {
@@ -728,6 +742,7 @@ export function StaffChatPanel({
                 <button
                   type="button"
                   onClick={() => void openConversation(conversation.id)}
+                  aria-current={conversation.id === conversationId ? "page" : undefined}
                   className="min-w-0 flex-1 truncate px-1.5 py-1.5 text-left text-xs font-medium text-slate-700"
                   title={conversation.title}
                 >
@@ -945,8 +960,10 @@ export function StaffChatPanel({
         <div
           ref={scrollRef}
           className="max-h-[56vh] min-h-[400px] flex-1 space-y-5 overflow-y-auto bg-[#f8fafc] px-4 py-6 sm:px-6"
+          role="log"
           aria-label="Chat messages"
           aria-live="polite"
+          aria-busy={busy}
         >
           <div className="mx-auto w-full max-w-3xl space-y-5">
             {messages.map((message) =>
@@ -1030,6 +1047,7 @@ export function StaffChatPanel({
                   <SparkleIcon className="h-4 w-4" />
                 </div>
                 <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
+                  <span className="sr-only">FormPilot is thinking</span>
                   <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />
                   <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.1s]" />
                   <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400" />
@@ -1079,10 +1097,14 @@ export function StaffChatPanel({
                     event.preventDefault();
                     void sendMessage(input);
                   }
+                  if (event.key === "Escape") {
+                    setInput("");
+                  }
                 }}
                 rows={3}
                 maxLength={2000}
                 disabled={busy}
+                aria-keyshortcuts="Control+K"
                 placeholder={placeholder}
                 className="w-full resize-none rounded-2xl border border-slate-300 bg-white py-3 pl-4 pr-16 text-sm leading-6 text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 disabled:opacity-60"
               />
@@ -1096,7 +1118,8 @@ export function StaffChatPanel({
               </button>
             </div>
             <p className="mt-2 text-[11px] text-slate-400">
-              Enter to send · Shift+Enter for a new line · OTP codes are never stored or logged
+              Enter to send · Shift+Enter for a new line · Ctrl/⌘+K to focus · Esc clears input ·
+              OTP codes are never stored or logged
             </p>
           </div>
         </form>

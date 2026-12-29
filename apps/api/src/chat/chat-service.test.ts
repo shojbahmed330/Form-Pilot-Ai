@@ -86,6 +86,13 @@ function createFakeBackend(
       );
     }
     if (url.pathname === "/rest/v1/chat_conversations") {
+      const matchesOwner = (row: Record<string, unknown>) => {
+        for (const key of ["id", "organization_id", "member_id"] as const) {
+          const raw = url.searchParams.get(key);
+          if (raw !== null && row[key] !== raw.replace(/^eq\./, "")) return false;
+        }
+        return true;
+      };
       if (method === "POST") {
         sequence += 1;
         const id = `b0000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`;
@@ -104,13 +111,13 @@ function createFakeBackend(
       }
       if (method === "PATCH") {
         const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
-        const row = conversations.find((item) => item.id === id);
+        const row = conversations.find((item) => item.id === id && matchesOwner(item));
         if (row !== undefined && typeof body.title === "string") row.title = body.title;
         return jsonResponse(row === undefined ? [] : [row]);
       }
       if (method === "DELETE") {
         const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
-        const index = conversations.findIndex((item) => item.id === id);
+        const index = conversations.findIndex((item) => item.id === id && matchesOwner(item));
         if (index >= 0) {
           const [removed] = conversations.splice(index, 1);
           for (let i = chatMessages.length - 1; i >= 0; i -= 1) {
@@ -122,12 +129,12 @@ function createFakeBackend(
       }
       if (url.searchParams.get("id") !== null) {
         const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
-        return jsonResponse(conversations.filter((item) => item.id === id));
+        return jsonResponse(conversations.filter((item) => item.id === id && matchesOwner(item)));
       }
       if (url.searchParams.get("order") === "updated_at.desc") {
-        return jsonResponse([...conversations].reverse());
+        return jsonResponse([...conversations].filter(matchesOwner).reverse());
       }
-      return jsonResponse(conversations);
+      return jsonResponse(conversations.filter(matchesOwner));
     }
     if (url.pathname === "/rest/v1/chat_messages") {
       if (method === "POST") {
@@ -404,6 +411,7 @@ function createService(
     orchestrator?: ReturnType<typeof stubOrchestrator>;
     documentRequests?: ReturnType<typeof stubDocumentRequests>;
     aiProvider?: OpenRouterProvider;
+    rateLimitMax?: number;
   } = {},
 ) {
   return new StaffChatService({
@@ -423,6 +431,7 @@ function createService(
     now,
     randomIntImpl: () => 123456,
     randomUuid: () => challengeId,
+    ...(options.rateLimitMax === undefined ? {} : { rateLimitMax: options.rateLimitMax }),
   });
 }
 
@@ -785,6 +794,32 @@ describe("staff chat service", () => {
     expect(
       fake.calls.some((call) => call.url === "/rest/v1/rpc/staff_update_organization_settings"),
     ).toBe(false);
+  });
+
+  it("enforces the chat rate limit and isolates conversations per staff member", async () => {
+    const fake = createFakeBackend();
+    const service = createService(fake, { email: stubEmail(true), rateLimitMax: 2 });
+    await service.handleMessage(operator, accessToken, { message: "help" });
+    await service.handleMessage(operator, accessToken, { message: "help" });
+    await expect(
+      service.handleMessage(operator, accessToken, { message: "help" }),
+    ).rejects.toMatchObject({ code: "rate_limited" });
+
+    const secondService = createService(fake, { email: stubEmail(true) });
+    const first = await secondService.handleMessage(operator, accessToken, { message: "help" });
+    const conversationId = first.conversationId!;
+    const otherOperator: StaffPrincipal = {
+      ...operator,
+      memberId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      userId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    };
+    await expect(
+      secondService.getConversation(otherOperator, conversationId),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      secondService.deleteConversation(otherOperator, conversationId),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await secondService.listConversations(otherOperator)).toEqual([]);
   });
 
   it("lets an owner create a shop from chat and blocks operators from admin commands", async () => {

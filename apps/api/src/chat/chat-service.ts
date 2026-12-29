@@ -32,6 +32,8 @@ export type StaffChatServiceOptions = {
   now?: () => Date;
   randomIntImpl?: (min: number, max: number) => number;
   randomUuid?: () => string;
+  rateLimitMax?: number;
+  rateLimitWindowMs?: number;
 };
 
 export type ChatConversationContext = {
@@ -281,6 +283,9 @@ export class StaffChatService {
   private readonly now: () => Date;
   private readonly randomIntImpl: (min: number, max: number) => number;
   private readonly randomUuid: () => string;
+  private readonly rateLimitMax: number;
+  private readonly rateLimitWindowMs: number;
+  private readonly rateEvents = new Map<string, number[]>();
 
   constructor(options: StaffChatServiceOptions) {
     if (options.codeSecret.trim().length < 16) {
@@ -301,6 +306,31 @@ export class StaffChatService {
     this.now = options.now ?? (() => new Date());
     this.randomIntImpl = options.randomIntImpl ?? ((min, max) => randomInt(min, max));
     this.randomUuid = options.randomUuid ?? (() => randomUUID());
+    this.rateLimitMax = options.rateLimitMax ?? 30;
+    this.rateLimitWindowMs = options.rateLimitWindowMs ?? 60_000;
+    if (!Number.isInteger(this.rateLimitMax) || this.rateLimitMax < 1) {
+      throw new Error("Chat rate limit must be positive.");
+    }
+  }
+
+  private checkMessageRateLimit(key: string): void {
+    const nowMs = this.now().getTime();
+    const recent = (this.rateEvents.get(key) ?? []).filter(
+      (timestamp) => nowMs - timestamp < this.rateLimitWindowMs,
+    );
+    if (recent.length >= this.rateLimitMax) {
+      this.rateEvents.set(key, recent);
+      throw new ApiError(
+        "rate_limited",
+        "Too many chat messages. Please wait a moment and try again.",
+      );
+    }
+    recent.push(nowMs);
+    this.rateEvents.set(key, recent);
+    if (this.rateEvents.size > 2000) {
+      const oldest = this.rateEvents.keys().next().value;
+      if (oldest !== undefined) this.rateEvents.delete(oldest);
+    }
   }
 
   async handleMessage(
@@ -323,6 +353,7 @@ export class StaffChatService {
     if (message.length === 0 || message.length > 2000 || hasControlCharacter(message)) {
       throw new ApiError("validation_error", "Message must be between 1 and 2000 characters.");
     }
+    this.checkMessageRateLimit(`${staff.tenantId}:${memberId}`);
 
     let conversationId: string | undefined;
     let storedContext: ChatConversationContext = {};
@@ -2745,6 +2776,17 @@ export function loadStaffChatService(
   const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   if (url.length === 0 || serviceRoleKey.length === 0) return undefined;
   const appBaseUrl = env.APP_PUBLIC_URL?.trim();
+  const rateMaxRaw = env.CHAT_RATE_LIMIT_MAX?.trim();
+  const rateMax = rateMaxRaw === undefined || rateMaxRaw.length === 0 ? 30 : Number(rateMaxRaw);
+  if (!Number.isInteger(rateMax) || rateMax < 1 || rateMax > 500) {
+    throw new Error("CHAT_RATE_LIMIT_MAX must be an integer between 1 and 500.");
+  }
+  const rateWindowRaw = env.CHAT_RATE_LIMIT_WINDOW_SECONDS?.trim();
+  const rateWindowSeconds =
+    rateWindowRaw === undefined || rateWindowRaw.length === 0 ? 60 : Number(rateWindowRaw);
+  if (!Number.isInteger(rateWindowSeconds) || rateWindowSeconds < 10 || rateWindowSeconds > 3600) {
+    throw new Error("CHAT_RATE_LIMIT_WINDOW_SECONDS must be an integer between 10 and 3600.");
+  }
   return new StaffChatService({
     supabase: {
       url,
@@ -2758,5 +2800,7 @@ export function loadStaffChatService(
     ...(deps.aiProvider === undefined ? {} : { aiProvider: deps.aiProvider }),
     ...(appBaseUrl === undefined || appBaseUrl.length === 0 ? {} : { appBaseUrl }),
     codeSecret: env.OTP_HASH_SECRET?.trim() || serviceRoleKey,
+    rateLimitMax: rateMax,
+    rateLimitWindowMs: rateWindowSeconds * 1000,
   });
 }
