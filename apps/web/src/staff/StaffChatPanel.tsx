@@ -8,7 +8,7 @@ import {
   getStaffChatConversation,
   listStaffChatConversations,
   renameStaffChatConversation,
-  sendStaffChatMessage,
+  sendStaffChatMessageStream,
   type StaffChatConversationSummary,
   type StaffChatReply,
   type StaffChatStoredMessage,
@@ -20,6 +20,7 @@ type ChatMessage = {
   text: string;
   at: string;
   kind?: StaffChatReply["kind"] | "error";
+  streaming?: boolean;
   challenge?: StaffChatReply["challenge"];
   session?: StaffChatReply["session"];
   job?: StaffChatReply["job"];
@@ -609,26 +610,56 @@ export function StaffChatPanel({
     setSidebarOpen(false);
     pushMessage({ role: "user", text, at: nowLabel() });
     setInput("");
+    const assistantId = nextMessageId(counterRef.current++);
+    setMessages((current) => [
+      ...current,
+      {
+        id: assistantId,
+        role: "assistant",
+        text: "",
+        at: nowLabel(),
+        kind: "info",
+        streaming: true,
+      },
+    ]);
     try {
-      const reply = await sendStaffChatMessage(text, {
-        ...(pendingChallengeId === null ? {} : { challengeId: pendingChallengeId }),
-        ...(activeSession === null ? {} : { sessionId: activeSession.id }),
-        ...(lastJobId === null ? {} : { jobId: lastJobId }),
-        ...(conversationId === null ? {} : { conversationId }),
-      });
+      const reply = await sendStaffChatMessageStream(
+        text,
+        {
+          ...(pendingChallengeId === null ? {} : { challengeId: pendingChallengeId }),
+          ...(activeSession === null ? {} : { sessionId: activeSession.id }),
+          ...(lastJobId === null ? {} : { jobId: lastJobId }),
+          ...(conversationId === null ? {} : { conversationId }),
+        },
+        {
+          onDelta: (chunk) =>
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === assistantId ? { ...message, text: message.text + chunk } : message,
+              ),
+            ),
+        },
+      );
       if (reply.conversationId !== undefined && reply.conversationId !== conversationId) {
         setConversationId(reply.conversationId);
         void refreshConversations();
       }
-      pushMessage({
-        role: "assistant",
-        text: reply.reply,
-        at: nowLabel(),
-        kind: reply.kind,
-        ...(reply.challenge === undefined ? {} : { challenge: reply.challenge }),
-        ...(reply.session === undefined ? {} : { session: reply.session }),
-        ...(reply.job === undefined ? {} : { job: reply.job }),
-      });
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === assistantId
+            ? {
+                ...message,
+                text: reply.reply,
+                at: nowLabel(),
+                kind: reply.kind,
+                streaming: false,
+                ...(reply.challenge === undefined ? {} : { challenge: reply.challenge }),
+                ...(reply.session === undefined ? {} : { session: reply.session }),
+                ...(reply.job === undefined ? {} : { job: reply.job }),
+              }
+            : message,
+        ),
+      );
       if (reply.challenge !== undefined) {
         setPendingChallengeId(reply.challenge.id);
         setPendingChallenge(reply.challenge);
@@ -656,7 +687,13 @@ export function StaffChatPanel({
           ? sendError.message
           : "Something went wrong. Please try again.";
       setError(message);
-      pushMessage({ role: "assistant", text: message, at: nowLabel(), kind: "error" });
+      setMessages((current) =>
+        current.map((entry) =>
+          entry.id === assistantId
+            ? { ...entry, text: message, at: nowLabel(), kind: "error", streaming: false }
+            : entry,
+        ),
+      );
     } finally {
       setBusy(false);
       inputRef.current?.focus();
@@ -997,6 +1034,12 @@ export function StaffChatPanel({
                     ) : (
                       <MessageMarkdown text={message.text} />
                     )}
+                    {message.streaming === true ? (
+                      <span
+                        aria-hidden="true"
+                        className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-blue-500 align-middle"
+                      />
+                    ) : null}
 
                     {message.challenge === undefined ? null : (
                       <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">
@@ -1041,7 +1084,7 @@ export function StaffChatPanel({
               ),
             )}
 
-            {busy ? (
+            {busy && !messages.some((message) => message.streaming === true) ? (
               <div className="flex items-start gap-3">
                 <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600 text-white shadow-sm">
                   <SparkleIcon className="h-4 w-4" />

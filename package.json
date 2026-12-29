@@ -20,6 +20,7 @@
     "preview": "pnpm --filter @formpilot/web preview",
     "start:api": "pnpm --filter @formpilot/api start",
     "start:api:env": "pnpm --filter @formpilot/api start:env",
+    "eval:chat-intent": "pnpm --filter @formpilot/api build && node scripts/eval-chat-intent.mjs",
     "smoke:openrouter": "pnpm --filter @formpilot/api build && pnpm --filter @formpilot/api smoke:openrouter",
     "smoke:openrouter:vision": "pnpm --filter @formpilot/api build && pnpm --filter @formpilot/api smoke:openrouter:vision",
     "verify:openrouter-policy": "pnpm --filter @formpilot/api build && pnpm --filter @formpilot/api verify:openrouter-policy",

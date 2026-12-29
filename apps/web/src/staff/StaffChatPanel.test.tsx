@@ -2,14 +2,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffChatPanel } from "./StaffChatPanel";
 
-const sendStaffChatMessage = vi.fn();
+const sendStaffChatMessageStream = vi.fn();
 const listStaffChatConversations = vi.fn().mockResolvedValue([]);
 const getStaffChatConversation = vi.fn();
 const renameStaffChatConversation = vi.fn();
 const deleteStaffChatConversation = vi.fn();
 
 vi.mock("./chat-api", () => ({
-  sendStaffChatMessage: (...args: unknown[]) => sendStaffChatMessage(...args),
+  sendStaffChatMessageStream: (...args: unknown[]) => sendStaffChatMessageStream(...args),
   listStaffChatConversations: (...args: unknown[]) => listStaffChatConversations(...args),
   getStaffChatConversation: (...args: unknown[]) => getStaffChatConversation(...args),
   renameStaffChatConversation: (...args: unknown[]) => renameStaffChatConversation(...args),
@@ -17,7 +17,7 @@ vi.mock("./chat-api", () => ({
 }));
 
 beforeEach(() => {
-  sendStaffChatMessage.mockReset();
+  sendStaffChatMessageStream.mockReset();
   listStaffChatConversations.mockResolvedValue([]);
 });
 
@@ -28,7 +28,7 @@ function sendChatMessage(text: string) {
 
 describe("StaffChatPanel", () => {
   it("connects a customer with OTP and starts an autopilot job from chat", async () => {
-    sendStaffChatMessage
+    sendStaffChatMessageStream
       .mockResolvedValueOnce({
         kind: "otp_required",
         reply: "OTP sent to Shojib Ahmed via email (r***@gmail.com).",
@@ -72,9 +72,10 @@ describe("StaffChatPanel", () => {
     sendChatMessage("connect customer rajshahi.jibon@gmail.com");
 
     await waitFor(() =>
-      expect(sendStaffChatMessage).toHaveBeenCalledWith(
+      expect(sendStaffChatMessageStream).toHaveBeenCalledWith(
         "connect customer rajshahi.jibon@gmail.com",
         {},
+        expect.any(Object),
       ),
     );
     expect(await screen.findByText(/OTP sent via email/i)).toBeInTheDocument();
@@ -82,16 +83,21 @@ describe("StaffChatPanel", () => {
 
     sendChatMessage("123456");
     await waitFor(() =>
-      expect(sendStaffChatMessage).toHaveBeenCalledWith("123456", { challengeId: "challenge-1" }),
+      expect(sendStaffChatMessageStream).toHaveBeenCalledWith(
+        "123456",
+        { challengeId: "challenge-1" },
+        expect.any(Object),
+      ),
     );
     expect(await screen.findByText("Connected: Shojib Ahmed")).toBeInTheDocument();
     expect(screen.getByText(/30 min access · expires/)).toBeInTheDocument();
 
     sendChatMessage("apply for computer operator at https://example.com/apply");
     await waitFor(() =>
-      expect(sendStaffChatMessage).toHaveBeenCalledWith(
+      expect(sendStaffChatMessageStream).toHaveBeenCalledWith(
         "apply for computer operator at https://example.com/apply",
         { sessionId: "session-1" },
+        expect.any(Object),
       ),
     );
     expect(await screen.findByText("Apply for computer operator")).toBeInTheDocument();
@@ -101,7 +107,7 @@ describe("StaffChatPanel", () => {
 
   it("shows chat service errors as assistant messages", async () => {
     const { StaffDataError } = await import("./api");
-    sendStaffChatMessage.mockRejectedValueOnce(
+    sendStaffChatMessageStream.mockRejectedValueOnce(
       new StaffDataError("Email/SMS delivery is not configured yet."),
     );
 

@@ -255,6 +255,120 @@ export async function deleteStaffChatConversation(conversationId: string): Promi
   });
 }
 
+export async function sendStaffChatMessageStream(
+  message: string,
+  context: {
+    challengeId?: string;
+    sessionId?: string;
+    jobId?: string;
+    conversationId?: string;
+  } = {},
+  handlers: { onDelta?: (text: string) => void } = {},
+): Promise<StaffChatReply> {
+  const apiBase = readApiBaseUrl();
+  if (supabase === null) {
+    throw new StaffDataError("Supabase is not configured for this environment.");
+  }
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError !== null || sessionData.session === null) {
+    throw new StaffDataError("Your session has expired. Please sign in again.");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}/v1/staff/chat/stream`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${sessionData.session.access_token}`,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        message,
+        ...(context.challengeId === undefined ? {} : { challengeId: context.challengeId }),
+        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+        ...(context.jobId === undefined ? {} : { jobId: context.jobId }),
+        ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
+      }),
+    });
+  } catch {
+    throw new StaffDataError("We could not reach the chat service. Please try again.");
+  }
+  if (!response.ok) {
+    let messageText = "The chat request could not be completed.";
+    try {
+      const parsed = (await response.json()) as Record<string, unknown>;
+      const errorRecord =
+        typeof parsed.error === "object" && parsed.error !== null && !Array.isArray(parsed.error)
+          ? (parsed.error as Record<string, unknown>)
+          : null;
+      if (typeof errorRecord?.message === "string" && errorRecord.message.trim().length > 0) {
+        messageText = errorRecord.message;
+      }
+    } catch {
+      // Keep generic message.
+    }
+    throw new StaffDataError(messageText);
+  }
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    throw new StaffDataError("Live chat streaming is unavailable in this browser.");
+  }
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalReply: StaffChatReply | null = null;
+  let streamError: StaffDataError | null = null;
+
+  const handleEventBlock = (block: string) => {
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length === 0) return;
+    let payload: unknown;
+    try {
+      payload = JSON.parse(dataLines.join("\n"));
+    } catch {
+      return;
+    }
+    if (eventName === "delta" && typeof payload === "object" && payload !== null) {
+      const text = (payload as Record<string, unknown>).text;
+      if (typeof text === "string") handlers.onDelta?.(text);
+    } else if (eventName === "done" && typeof payload === "object" && payload !== null) {
+      finalReply = payload as StaffChatReply;
+    } else if (eventName === "error" && typeof payload === "object" && payload !== null) {
+      const text = (payload as Record<string, unknown>).message;
+      streamError = new StaffDataError(
+        typeof text === "string" ? text : "The chat stream failed. Please try again.",
+      );
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let separator = buffer.indexOf("\n\n");
+      while (separator >= 0) {
+        const block = buffer.slice(0, separator);
+        buffer = buffer.slice(separator + 2);
+        handleEventBlock(block);
+        separator = buffer.indexOf("\n\n");
+      }
+    }
+    if (buffer.trim().length > 0) handleEventBlock(buffer);
+  } catch {
+    throw new StaffDataError("The live chat connection was interrupted. Please try again.");
+  }
+  if (streamError !== null) throw streamError;
+  if (finalReply === null) {
+    throw new StaffDataError("The chat stream ended before the reply completed.");
+  }
+  return finalReply;
+}
+
 export async function sendStaffChatMessage(
   message: string,
   context: {
