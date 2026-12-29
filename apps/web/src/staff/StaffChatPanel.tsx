@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { encode as encodeQr } from "uqr";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
@@ -9,6 +9,7 @@ type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  at: string;
   kind?: StaffChatReply["kind"] | "error";
   challenge?: StaffChatReply["challenge"];
   session?: StaffChatReply["session"];
@@ -20,6 +21,10 @@ const WELCOME_MESSAGE =
 
 function nextMessageId(counter: number): string {
   return `chat-message-${counter}`;
+}
+
+function nowLabel(): string {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function SparkleIcon({ className = "h-5 w-5" }: { className?: string }) {
@@ -80,9 +85,80 @@ function SendIcon() {
   );
 }
 
-export function StaffChatPanel() {
+function renderInline(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith("**")) {
+      parts.push(
+        <strong key={`${match.index}-b`} className="font-semibold text-slate-900">
+          {token.slice(2, -2)}
+        </strong>,
+      );
+    } else {
+      parts.push(
+        <code
+          key={`${match.index}-c`}
+          className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-800"
+        >
+          {token.slice(1, -1)}
+        </code>,
+      );
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
+}
+
+function MessageMarkdown({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line, index) => {
+        if (line.trim().length === 0) {
+          return <div key={`gap-${index}`} className="h-1" />;
+        }
+        const bullet = /^\s*(?:•|-|\*)\s+(.*)$/.exec(line);
+        if (bullet !== null) {
+          return (
+            <div key={`line-${index}`} className="flex gap-2">
+              <span className="mt-[0.35rem] h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" />
+              <span>{renderInline(bullet[1] ?? "")}</span>
+            </div>
+          );
+        }
+        return <p key={`line-${index}`}>{renderInline(line)}</p>;
+      })}
+    </div>
+  );
+}
+
+export type StaffChatPanelProps = {
+  organizationName?: string;
+  roleLabel?: string;
+  userName?: string;
+};
+
+export function StaffChatPanel({
+  organizationName = "Business workspace",
+  roleLabel = "Staff",
+  userName = "You",
+}: StaffChatPanelProps = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: "chat-welcome", role: "assistant", text: WELCOME_MESSAGE, kind: "info" },
+    {
+      id: "chat-welcome",
+      role: "assistant",
+      text: WELCOME_MESSAGE,
+      at: nowLabel(),
+      kind: "info",
+    },
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,6 +168,8 @@ export function StaffChatPanel() {
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const counterRef = useRef(1);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -108,12 +186,43 @@ export function StaffChatPanel() {
     setMessages((current) => [...current, { ...message, id }]);
   };
 
+  const resetConversation = () => {
+    setMessages([
+      {
+        id: nextMessageId(counterRef.current++),
+        role: "assistant",
+        text: WELCOME_MESSAGE,
+        at: nowLabel(),
+        kind: "info",
+      },
+    ]);
+    setPendingChallengeId(null);
+    setLastJobId(null);
+    setError(null);
+    setInput("");
+    setSidebarOpen(false);
+    inputRef.current?.focus();
+  };
+
+  const copyMessage = async (id: string, text: string) => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard !== undefined) {
+        await navigator.clipboard.writeText(text);
+        setCopiedId(id);
+        window.setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1500);
+      }
+    } catch {
+      // Clipboard access may be unavailable; ignore silently.
+    }
+  };
+
   const sendMessage = async (rawText: string) => {
     const text = rawText.trim();
     if (text.length === 0 || busy) return;
     setBusy(true);
     setError(null);
-    pushMessage({ role: "user", text });
+    setSidebarOpen(false);
+    pushMessage({ role: "user", text, at: nowLabel() });
     setInput("");
     try {
       const reply = await sendStaffChatMessage(text, {
@@ -124,6 +233,7 @@ export function StaffChatPanel() {
       pushMessage({
         role: "assistant",
         text: reply.reply,
+        at: nowLabel(),
         kind: reply.kind,
         ...(reply.challenge === undefined ? {} : { challenge: reply.challenge }),
         ...(reply.session === undefined ? {} : { session: reply.session }),
@@ -146,7 +256,7 @@ export function StaffChatPanel() {
           ? sendError.message
           : "Something went wrong. Please try again.";
       setError(message);
-      pushMessage({ role: "assistant", text: message, kind: "error" });
+      pushMessage({ role: "assistant", text: message, at: nowLabel(), kind: "error" });
     } finally {
       setBusy(false);
       inputRef.current?.focus();
@@ -158,280 +268,408 @@ export function StaffChatPanel() {
     void sendMessage(input);
   };
 
+  const choosePrompt = (value: string) => {
+    setInput(value);
+    setSidebarOpen(false);
+    inputRef.current?.focus();
+  };
+
   const placeholder =
     pendingChallengeId !== null
       ? "Enter the 6-digit OTP from the customer..."
       : activeSession !== null
         ? "Message FormPilot — e.g. apply for Computer Operator at https://..."
-        : "Message FormPilot — connect customer by email or phone...";
+        : "Message FormPilot — connect customer, change settings, or ask anything...";
 
-  return (
-    <div className="overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-[0_24px_70px_-34px_rgba(15,23,42,0.45)]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-blue-50/70 px-5 py-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600 text-white shadow-lg shadow-blue-900/20">
-            <SparkleIcon className="h-5 w-5" />
-            <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
-          </div>
-          <div>
-            <p className="text-base font-semibold tracking-tight text-slate-950">FormPilot Chat</p>
-            <p className="text-xs text-slate-500">
-              Connect customers, verify OTP and run applications in plain language
-            </p>
-          </div>
+  const starters = [
+    { label: "Connect by email", value: "connect customer " },
+    { label: "Connect by phone", value: "connect customer 01" },
+    { label: "Apply for a role", value: "apply for " },
+    { label: "Check status", value: "status" },
+    { label: "Settings", value: "settings" },
+    { label: "Verify site", value: "site check " },
+  ];
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2.5 border-b border-slate-200/80 px-4 py-4">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600 text-white shadow-sm">
+          <SparkleIcon className="h-4 w-4" />
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          AI assistant online
-        </span>
-      </div>
-
-      <div className="px-4 pt-4 sm:px-6">
-        {activeSession === null ? null : (
-          <div className="mb-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-3 text-sm text-emerald-950">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600/10 text-sm font-bold text-emerald-700">
-                  {activeSession.displayName.slice(0, 1).toUpperCase()}
-                </span>
-                <div>
-                  <p className="font-semibold">Connected: {activeSession.displayName}</p>
-                  <p className="mt-0.5 text-xs text-emerald-800">
-                    {[activeSession.email, activeSession.phone].filter(Boolean).join(" · ") ||
-                      activeSession.customerId}
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-medium text-emerald-800">
-                {Math.round(activeSession.expiresInSeconds / 60)} min access · expires{" "}
-                {new Date(activeSession.expiresAt).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {pendingChallengeId === null ? null : (
-          <div className="mb-3 flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
-              6
-            </span>
-            OTP pending — ask the customer for the 6-digit code and send it here.
-          </div>
-        )}
-      </div>
-
-      <div
-        ref={scrollRef}
-        className="max-h-[56vh] min-h-[440px] space-y-5 overflow-y-auto bg-[#f8fafc] px-4 py-6 sm:px-6"
-        aria-label="Chat messages"
-        aria-live="polite"
-      >
-        {messages.map((message) =>
-          message.role === "user" ? (
-            <div key={message.id} className="flex justify-end">
-              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-slate-900 to-slate-800 px-4 py-3 text-sm leading-6 text-white shadow-sm">
-                <p className="whitespace-pre-wrap break-words">{message.text}</p>
-              </div>
-            </div>
-          ) : (
-            <div key={message.id} className="flex items-start gap-3">
-              <div
-                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${
-                  message.kind === "error"
-                    ? "bg-gradient-to-br from-rose-500 to-rose-600"
-                    : "bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600"
-                }`}
-              >
-                <SparkleIcon className="h-4 w-4" />
-              </div>
-              <div
-                className={`max-w-[85%] rounded-2xl rounded-tl-sm border px-4 py-3 text-sm leading-7 shadow-sm ${
-                  message.kind === "error"
-                    ? "border-rose-200 bg-rose-50 text-rose-900"
-                    : "border-slate-200 bg-white text-slate-700"
-                }`}
-              >
-                <p className="whitespace-pre-wrap break-words">{message.text}</p>
-
-                {message.challenge === undefined ? null : (
-                  <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">
-                    OTP sent via {message.challenge.channel} to{" "}
-                    <strong>{message.challenge.maskedDestination}</strong>. Expires{" "}
-                    {new Date(message.challenge.expiresAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                    .
-                  </div>
-                )}
-
-                {message.session === undefined ? null : (
-                  <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs leading-5 text-emerald-900">
-                    Customer connected for {Math.round(message.session.expiresInSeconds / 60)}{" "}
-                    minutes. You can now ask me to apply for them.
-                  </div>
-                )}
-
-                {message.job === undefined ? null : (
-                  <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-700">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{message.job.title}</p>
-                      <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
-                        {message.job.status}
-                      </span>
-                    </div>
-                    <p className="break-words text-slate-600">{message.job.instruction}</p>
-                    {message.job.documentRequest === undefined ? null : (
-                      <div className="flex flex-wrap items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                        <ChatUploadQr value={message.job.documentRequest.url} />
-                        <div className="min-w-[12rem] flex-1 space-y-1.5">
-                          <p className="text-xs font-semibold text-amber-900">
-                            Missing document — customer upload
-                          </p>
-                          <p className="text-[11px] leading-5 text-amber-800">
-                            Ask the customer to scan this QR or open the link before it expires at{" "}
-                            {new Date(message.job.documentRequest.expiresAt).toLocaleTimeString(
-                              [],
-                              {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              },
-                            )}
-                            . Type <span className="font-semibold">status</span> after they upload.
-                          </p>
-                          <a
-                            href={message.job.documentRequest.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block break-all text-[11px] font-medium text-blue-700 underline"
-                          >
-                            {message.job.documentRequest.url}
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      {message.job.canAdvance === true ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void sendMessage("advance")}
-                          className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Advance job
-                        </button>
-                      ) : null}
-                      {message.job.canApprove === true ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void sendMessage("approve")}
-                          className="inline-flex min-h-9 items-center rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-                        >
-                          Approve &amp; Submit
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => navigate("/app/autopilot")}
-                        className="inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
-                      >
-                        Open Autopilot
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          ),
-        )}
-
-        {busy ? (
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600 text-white shadow-sm">
-              <SparkleIcon className="h-4 w-4" />
-            </div>
-            <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
-              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />
-              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.1s]" />
-              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400" />
-            </div>
-          </div>
-        ) : null}
-      </div>
-
-      {error === null ? null : (
-        <div className="px-4 pt-3 sm:px-6">
-          <Alert variant="error" title="Chat">
-            {error}
-          </Alert>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-slate-950">FormPilot AI</p>
+          <p className="truncate text-[11px] text-slate-500">{organizationName}</p>
         </div>
-      )}
-
-      <form
-        className="border-t border-slate-100 bg-white px-4 py-4 sm:px-6"
-        onSubmit={handleSubmit}
-      >
-        <div className="mb-3 flex flex-wrap gap-2">
-          {[
-            { label: "Connect by email", value: "connect customer " },
-            { label: "Connect by phone", value: "connect customer 01" },
-            { label: "Apply for a role", value: "apply for " },
-            { label: "Check status", value: "status" },
-            { label: "Verify site", value: "site check " },
-            { label: "Settings", value: "settings" },
-          ].map((suggestion) => (
+      </div>
+      <div className="px-3 pt-3">
+        <button
+          type="button"
+          onClick={resetConversation}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-900"
+        >
+          <span className="text-base leading-none">+</span> New chat
+        </button>
+      </div>
+      <div className="mt-4 flex-1 overflow-y-auto px-3">
+        <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+          Current conversation
+        </p>
+        <div className="mt-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2.5">
+          <p className="truncate text-sm font-medium text-slate-900">Staff Chat</p>
+          <p className="mt-0.5 truncate text-[11px] text-slate-500">
+            {messages.length - 1} message{messages.length - 1 === 1 ? "" : "s"}
+          </p>
+        </div>
+        <p className="mt-6 px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+          Quick actions
+        </p>
+        <div className="mt-2 space-y-1">
+          {starters.map((starter) => (
             <button
-              key={suggestion.label}
+              key={starter.label}
               type="button"
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-white hover:text-slate-900 disabled:opacity-50"
-              onClick={() => {
-                setInput(suggestion.value);
-                inputRef.current?.focus();
-              }}
-              disabled={busy}
+              onClick={() => choosePrompt(starter.value)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
             >
-              {suggestion.label}
+              {starter.label}
+              <span className="text-slate-300">›</span>
             </button>
           ))}
         </div>
-        <div className="relative">
-          <label htmlFor="staff-chat-input" className="sr-only">
-            Message
-          </label>
-          <textarea
-            id="staff-chat-input"
-            ref={inputRef}
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void sendMessage(input);
-              }
-            }}
-            rows={3}
-            maxLength={2000}
-            disabled={busy}
-            placeholder={placeholder}
-            className="w-full resize-none rounded-2xl border border-slate-300 bg-white py-3 pl-4 pr-16 text-sm leading-6 text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            aria-label="Send"
-            disabled={busy || input.trim().length === 0}
-            className="absolute bottom-3 right-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 to-blue-900 text-white shadow-md transition hover:from-slate-800 hover:to-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <SendIcon />
-          </button>
+      </div>
+      <div className="border-t border-slate-200/80 px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-teal-600 text-xs font-bold text-white">
+            {userName.slice(0, 1).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold text-slate-900">{userName}</p>
+            <p className="truncate text-[11px] text-slate-500">{roleLabel}</p>
+          </div>
         </div>
-        <p className="mt-2 text-[11px] text-slate-400">
-          Enter to send · Shift+Enter for a new line · OTP codes are never stored or logged
-        </p>
-      </form>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="relative flex min-h-[640px] overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-[0_24px_70px_-34px_rgba(15,23,42,0.45)]">
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200/80 bg-slate-50/80 md:block">
+        {sidebarContent}
+      </aside>
+
+      {sidebarOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close sidebar"
+            className="absolute inset-0 z-30 bg-slate-900/30 md:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <aside className="absolute inset-y-0 left-0 z-40 w-72 border-r border-slate-200 bg-slate-50 shadow-2xl md:hidden">
+            {sidebarContent}
+          </aside>
+        </>
+      ) : null}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-blue-50/70 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label="Open sidebar"
+              onClick={() => setSidebarOpen(true)}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm md:hidden"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5">
+                <path
+                  d="M4 7h16M4 12h16M4 17h16"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600 text-white shadow-lg shadow-blue-900/20">
+              <SparkleIcon className="h-5 w-5" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
+            </div>
+            <div>
+              <p className="text-base font-semibold tracking-tight text-slate-950">
+                FormPilot Chat
+              </p>
+              <p className="text-xs text-slate-500">
+                Connect customers, verify OTP and run applications in plain language
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            AI assistant online
+          </span>
+        </div>
+
+        <div className="px-4 pt-4 sm:px-6">
+          {activeSession === null ? null : (
+            <div className="mb-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-3 text-sm text-emerald-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600/10 text-sm font-bold text-emerald-700">
+                    {activeSession.displayName.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div>
+                    <p className="font-semibold">Connected: {activeSession.displayName}</p>
+                    <p className="mt-0.5 text-xs text-emerald-800">
+                      {[activeSession.email, activeSession.phone].filter(Boolean).join(" · ") ||
+                        activeSession.customerId}
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-medium text-emerald-800">
+                  {Math.round(activeSession.expiresInSeconds / 60)} min access · expires{" "}
+                  {new Date(activeSession.expiresAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {pendingChallengeId === null ? null : (
+            <div className="mb-3 flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                6
+              </span>
+              OTP pending — ask the customer for the 6-digit code and send it here.
+            </div>
+          )}
+        </div>
+
+        <div
+          ref={scrollRef}
+          className="max-h-[56vh] min-h-[400px] flex-1 space-y-5 overflow-y-auto bg-[#f8fafc] px-4 py-6 sm:px-6"
+          aria-label="Chat messages"
+          aria-live="polite"
+        >
+          <div className="mx-auto w-full max-w-3xl space-y-5">
+            {messages.map((message) =>
+              message.role === "user" ? (
+                <div key={message.id} className="flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-slate-900 to-slate-800 px-4 py-3 text-sm leading-6 text-white shadow-sm">
+                    <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                    <p className="mt-1 text-right text-[10px] text-slate-400">{message.at}</p>
+                  </div>
+                </div>
+              ) : (
+                <div key={message.id} className="flex items-start gap-3">
+                  <div
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${
+                      message.kind === "error"
+                        ? "bg-gradient-to-br from-rose-500 to-rose-600"
+                        : "bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600"
+                    }`}
+                  >
+                    <SparkleIcon className="h-4 w-4" />
+                  </div>
+                  <div
+                    className={`group min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border px-4 py-3 text-sm leading-7 shadow-sm ${
+                      message.kind === "error"
+                        ? "border-rose-200 bg-rose-50 text-rose-900"
+                        : "border-slate-200 bg-white text-slate-700"
+                    }`}
+                  >
+                    {message.id === "chat-welcome" ? (
+                      <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                    ) : (
+                      <MessageMarkdown text={message.text} />
+                    )}
+
+                    {message.challenge === undefined ? null : (
+                      <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">
+                        OTP sent via {message.challenge.channel} to{" "}
+                        <strong>{message.challenge.maskedDestination}</strong>. Expires{" "}
+                        {new Date(message.challenge.expiresAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                        .
+                      </div>
+                    )}
+
+                    {message.session === undefined ? null : (
+                      <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs leading-5 text-emerald-900">
+                        Customer connected for {Math.round(message.session.expiresInSeconds / 60)}{" "}
+                        minutes. You can now ask me to apply for them.
+                      </div>
+                    )}
+
+                    {message.job === undefined ? null : (
+                      <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-700">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {message.job.title}
+                          </p>
+                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
+                            {message.job.status}
+                          </span>
+                        </div>
+                        <p className="break-words text-slate-600">{message.job.instruction}</p>
+                        {message.job.documentRequest === undefined ? null : (
+                          <div className="flex flex-wrap items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                            <ChatUploadQr value={message.job.documentRequest.url} />
+                            <div className="min-w-[12rem] flex-1 space-y-1.5">
+                              <p className="text-xs font-semibold text-amber-900">
+                                Missing document — customer upload
+                              </p>
+                              <p className="text-[11px] leading-5 text-amber-800">
+                                Ask the customer to scan this QR or open the link before it expires
+                                at{" "}
+                                {new Date(message.job.documentRequest.expiresAt).toLocaleTimeString(
+                                  [],
+                                  {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  },
+                                )}
+                                . Type <span className="font-semibold">status</span> after they
+                                upload.
+                              </p>
+                              <a
+                                href={message.job.documentRequest.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block break-all text-[11px] font-medium text-blue-700 underline"
+                              >
+                                {message.job.documentRequest.url}
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {message.job.canAdvance === true ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void sendMessage("advance")}
+                              className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              Advance job
+                            </button>
+                          ) : null}
+                          {message.job.canApprove === true ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void sendMessage("approve")}
+                              className="inline-flex min-h-9 items-center rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              Approve &amp; Submit
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => navigate("/app/autopilot")}
+                            className="inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+                          >
+                            Open Autopilot
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-slate-400">
+                      <span>{message.at}</span>
+                      <button
+                        type="button"
+                        aria-label={`Copy message ${message.id}`}
+                        onClick={() => void copyMessage(message.id, message.text)}
+                        className="rounded px-1.5 py-0.5 font-medium text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-600 focus:opacity-100 group-hover:opacity-100"
+                      >
+                        {copiedId === message.id ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ),
+            )}
+
+            {busy ? (
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-600 text-white shadow-sm">
+                  <SparkleIcon className="h-4 w-4" />
+                </div>
+                <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.1s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400" />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {error === null ? null : (
+          <div className="px-4 pt-3 sm:px-6">
+            <Alert variant="error" title="Chat">
+              {error}
+            </Alert>
+          </div>
+        )}
+
+        <form
+          className="border-t border-slate-100 bg-white px-4 py-4 sm:px-6"
+          onSubmit={handleSubmit}
+        >
+          <div className="mx-auto w-full max-w-3xl">
+            <div className="mb-3 flex flex-wrap gap-2">
+              {starters.map((suggestion) => (
+                <button
+                  key={suggestion.label}
+                  type="button"
+                  className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-white hover:text-slate-900 disabled:opacity-50"
+                  onClick={() => choosePrompt(suggestion.value)}
+                  disabled={busy}
+                >
+                  {suggestion.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <label htmlFor="staff-chat-input" className="sr-only">
+                Message
+              </label>
+              <textarea
+                id="staff-chat-input"
+                ref={inputRef}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void sendMessage(input);
+                  }
+                }}
+                rows={3}
+                maxLength={2000}
+                disabled={busy}
+                placeholder={placeholder}
+                className="w-full resize-none rounded-2xl border border-slate-300 bg-white py-3 pl-4 pr-16 text-sm leading-6 text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                aria-label="Send"
+                disabled={busy || input.trim().length === 0}
+                className="absolute bottom-3 right-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 to-blue-900 text-white shadow-md transition hover:from-slate-800 hover:to-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <SendIcon />
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400">
+              Enter to send · Shift+Enter for a new line · OTP codes are never stored or logged
+            </p>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

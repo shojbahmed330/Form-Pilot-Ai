@@ -1595,7 +1595,16 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </Alert>
         )}
 
-        {effectivePage === "chat" ? <StaffChatPanel /> : null}
+        {effectivePage === "chat" ? (
+          <StaffChatPanel
+            organizationName={workspace.organization.name}
+            roleLabel={ROLE_LABELS[workspace.role] ?? workspace.role}
+            userName={
+              workspace.members.find((member) => member.id === workspace.membershipId)
+                ?.displayName ?? "Staff"
+            }
+          />
+        ) : null}
 
         {effectivePage === "overview" ? (
           <>
