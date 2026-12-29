@@ -1,12 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { findUnsafeViteKeys } from "./check-vite-env.mjs";
 
-const REQUIRED_KEYS = [
-  "VITE_APP_ENV",
-  "VITE_SUPABASE_URL",
-  "VITE_SUPABASE_ANON_KEY",
-  "VITE_API_BASE_URL",
-];
+const REQUIRED_KEYS = ["VITE_APP_ENV", "VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY"];
 
 function isLocalHost(hostname) {
   return ["localhost", "127.0.0.1", "::1", "0.0.0.0"].includes(hostname.toLowerCase());
@@ -61,6 +56,7 @@ function looksLikeSupabaseServiceRoleKey(value) {
  */
 export function validateVercelEnv(env) {
   const errors = [];
+  const warnings = [];
   const unsafeKeys = findUnsafeViteKeys(Object.keys(env));
   if (unsafeKeys.length > 0) {
     errors.push(`Unsafe VITE_ variable names found: ${unsafeKeys.join(", ")}.`);
@@ -82,7 +78,11 @@ export function validateVercelEnv(env) {
   }
 
   const apiBaseUrl = String(env.VITE_API_BASE_URL ?? "").trim();
-  if (apiBaseUrl.length > 0) {
+  if (apiBaseUrl.length === 0) {
+    warnings.push(
+      "VITE_API_BASE_URL is not set. The site will build and Supabase-only pages work, but API-powered features (chat, QR Print, uploads, email routes) stay disabled until you add the public HTTPS API URL and redeploy.",
+    );
+  } else {
     validateHttpsUrl("VITE_API_BASE_URL", apiBaseUrl, errors, { allowPath: false });
   }
 
@@ -97,7 +97,7 @@ export function validateVercelEnv(env) {
     }
   }
 
-  return { errors };
+  return { errors, warnings };
 }
 
 function main() {
@@ -107,7 +107,7 @@ function main() {
     return;
   }
 
-  const { errors } = validateVercelEnv(process.env);
+  const { errors, warnings } = validateVercelEnv(process.env);
   if (errors.length > 0) {
     console.error("Vercel environment is not ready.");
     console.error(
@@ -117,7 +117,12 @@ function main() {
     process.exit(1);
   }
 
-  console.log("Vercel environment preflight passed.");
+  for (const warning of warnings) console.warn(`Warning: ${warning}`);
+  console.log(
+    warnings.length > 0
+      ? "Vercel environment preflight passed with warnings."
+      : "Vercel environment preflight passed.",
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

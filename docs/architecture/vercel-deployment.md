@@ -24,13 +24,13 @@ The browser only receives `VITE_*` public values. Server secrets stay on the API
   - Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - **`deploy/vercel/vercel.json`** — identical mirror kept for reference.
 - **`scripts/check-vercel-env.mjs`** — Vercel build preflight. When `VERCEL=1` or `VERCEL_ENV` is present it fails the build (naming variables only, never values) if:
-  - any required variable below is missing,
+  - any required variable below is missing (`VITE_APP_ENV`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`),
   - `VITE_APP_ENV` is not `production`,
-  - `VITE_SUPABASE_URL` or `VITE_API_BASE_URL` is not `https://` or points at localhost,
+  - `VITE_SUPABASE_URL` (or `VITE_API_BASE_URL`, when provided) is not `https://` or points at localhost,
   - `VITE_API_BASE_URL` contains a path,
   - `VITE_SUPABASE_ANON_KEY` looks like a service-role/secret key,
   - any server-secret-like `VITE_*` variable name exists.
-  Outside Vercel it prints a skip message and exits 0, so local/CI builds are unaffected.
+  If `VITE_API_BASE_URL` is missing the build still succeeds with a warning: the site loads and Supabase-only pages work, but API-powered features (chat, QR Print, uploads, email routes) stay disabled until the public HTTPS API URL is added and the project is redeployed. Outside Vercel the script prints a skip message and exits 0, so local/CI builds are unaffected.
 - **Public landing page at `/`** (`apps/web/src/landing/LandingPage.tsx`) with Staff sign-in, Customer sign-in, Create customer account and Health entry points (replaces the old internal Gate 1 foundation placeholder).
 - **`apps/web/index.html`** — production title/description, Open Graph tags, theme color, inline SVG favicon. **`apps/web/public/robots.txt`** keeps the app out of search indexes.
 - **Staff sign-in return path fix** — `/portal/login?returnTo=/app` (and `/app/*`) now returns staff to the workspace after sign-in instead of falling back to `/portal`.
@@ -56,7 +56,9 @@ Set these in **Project → Settings → Environment Variables** for **Production
 | `VITE_APP_ENV` | `production` | Required on Vercel; values are `development`, `test`, `production`. |
 | `VITE_SUPABASE_URL` | `https://rpxyaemdmcxwszulzhuw.supabase.co` | Hosted project URL. Copy from Supabase → Project Settings → API or from the existing `apps/web/.env.local`. Must be `https://`. |
 | `VITE_SUPABASE_ANON_KEY` | public anon/publishable key | Copy from the same place. **Never** the service-role key or a `sb_secret_...` key. |
-| `VITE_API_BASE_URL` | `https://<public-api-host>` | Public HTTPS URL of the deployed Fastify API. Must **not** be `http://127.0.0.1:8081` (the local value in `apps/web/.env.local`) and must not contain a path. |
+| `VITE_API_BASE_URL` | `https://<public-api-host>` | Public HTTPS URL of the deployed Fastify API. Must **not** be `http://127.0.0.1:8081` (the local value in `apps/web/.env.local`) and must not contain a path. Optional for the first deploy: if omitted the build passes with a warning, but chat, QR Print, uploads and email routes stay disabled until it is added and the project is redeployed. |
+
+**Minimum for a first successful deploy (frontend only):** `VITE_APP_NAME`, `VITE_APP_ENV=production`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Add `VITE_API_BASE_URL` as soon as the API is hosted on a public HTTPS domain.
 
 Do **not** add to Vercel: `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `RESEND_API_KEY`, `EMAIL_API_KEY`, `SMS_*`, `WORKER_API_TOKEN`, `WORKER_JOB_TOKEN_PRIVATE_KEY`, `OTP_HASH_SECRET`, database URLs, or any other server secret. `pnpm check:vercel-env` (on Vercel), `pnpm check:vite-env`, `pnpm check:bundle-secrets`, and `pnpm check:env-example` guard against leaking or misusing them.
 
