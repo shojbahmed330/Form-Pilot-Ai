@@ -30,25 +30,28 @@ These are real code gaps, not documentation shortcuts:
 
 ## 3. Vercel frontend configuration
 
-Use `deploy/vercel/vercel.json` as the project configuration reference (copy/configure in the Vercel project settings after approval). Recommended project settings:
+The Vercel project configuration is committed at the repository root as `vercel.json` (mirrored in `deploy/vercel/vercel.json`) and is used automatically when the Vercel project's Root Directory is the repository root. Recommended project settings:
 
 - Framework: Vite
-- Root directory: repository root (monorepo build command below)
+- Root directory: repository root (leave the Vercel "Root Directory" blank)
 - Install command: `pnpm install --frozen-lockfile`
-- Build command: `pnpm --filter @formpilot/shared build && pnpm --filter @formpilot/web build`
+- Build command: `node scripts/check-vercel-env.mjs && pnpm --filter @formpilot/shared build && pnpm --filter @formpilot/web build`
 - Output directory: `apps/web/dist`
 - Node.js version: 26.x (align with `.nvmrc`/CI; pnpm 12.27.0)
 
-Environment variables (Production/Preview as appropriate; all public):
+The committed `vercel.json` adds SPA rewrites for `/app/*`, `/portal/*` and other client routes, immutable caching for `/assets/*`, and baseline security headers. `scripts/check-vercel-env.mjs` fails the Vercel build fast (naming variables only) when a required public `VITE_*` variable is missing or still points to localhost/http.
+
+Environment variables (Production and Preview; all public):
 
 ```dotenv
 VITE_APP_NAME=FormPilot AI
 VITE_APP_ENV=production
 VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_ANON_KEY=<public anon/publishable key>
+VITE_API_BASE_URL=https://<public-api-host>
 ```
 
-Never add `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `WORKER_API_TOKEN`, `WORKER_JOB_TOKEN_PRIVATE_KEY`, database URLs, or any server secret to Vercel/browser env. `pnpm check:vite-env`, `check:bundle-secrets`, and `check:env-example` guard this locally/CI.
+See [`vercel-deployment.md`](vercel-deployment.md) for the complete Vercel + Supabase Auth + API CORS checklist. Never add `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `WORKER_API_TOKEN`, `WORKER_JOB_TOKEN_PRIVATE_KEY`, database URLs, or any server secret to Vercel/browser env. `pnpm check:vite-env`, `check:bundle-secrets`, `check:vercel-env`, and `check:env-example` guard this locally/CI.
 
 If lightweight Vercel serverless endpoints are added later, they must not hold long-lived customer document data, browser sessions, or service-role keys; proxy to Azure API with server-side auth instead.
 

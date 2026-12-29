@@ -17,8 +17,9 @@ export const APP_ROUTES: readonly AppRoute[] = [
   {
     id: "foundation",
     path: "/",
-    title: "Foundation status",
-    description: "FormPilot AI web shell and toolchain foundation.",
+    title: "FormPilot AI",
+    description:
+      "Run customer applications from one chat: OTP customer connect, AI-guided preparation and human-approved submission.",
     access: "public",
     layout: "foundation",
   },

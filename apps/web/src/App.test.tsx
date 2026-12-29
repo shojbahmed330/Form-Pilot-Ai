@@ -12,28 +12,48 @@ function renderApp(props: { pathname?: string } = {}) {
 }
 
 describe("App", () => {
-  it("renders the Gate 1 foundation shell", () => {
+  it("renders the public landing page with staff and customer entry points", () => {
     renderApp();
 
-    expect(screen.getByRole("heading", { name: /FormPilot AI/i })).toBeInTheDocument();
-    expect(screen.getByText(/Repository & toolchain foundation/i)).toBeInTheDocument();
-    expect(screen.getByText("Web shell")).toBeInTheDocument();
-    expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText(/Gate 1 only/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: /Run customer applications from one chat/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open staff workspace" })).toHaveAttribute(
+      "href",
+      "/portal/login?returnTo=%2Fapp",
+    );
+    expect(screen.getByRole("link", { name: "Create customer account" })).toHaveAttribute(
+      "href",
+      "/portal/register",
+    );
+    const staffLinks = screen.getAllByRole("link", { name: "Staff sign in" });
+    expect(staffLinks.length).toBeGreaterThan(0);
+    for (const link of staffLinks) {
+      expect(link).toHaveAttribute("href", "/portal/login?returnTo=%2Fapp");
+    }
+    const customerLinks = screen.getAllByRole("link", { name: "Customer sign in" });
+    expect(customerLinks.length).toBeGreaterThan(0);
+    for (const link of customerLinks) {
+      expect(link).toHaveAttribute("href", "/portal/login");
+    }
+    expect(document.title).toBe("FormPilot AI");
   });
 
-  it("does not expose product or authorization UI", () => {
+  it("does not expose internal foundation or tooling copy on the landing page", () => {
     renderApp();
 
-    expect(screen.queryByRole("button", { name: /sign in/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /submit/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/customer dashboard/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Gate 1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Foundation status/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/toolchain foundation/i)).not.toBeInTheDocument();
   });
 
-  it("provides a skip link to the foundation main landmark", () => {
+  it("provides a skip link to the landing main landmark", () => {
     renderApp();
 
-    expect(screen.getByRole("link", { name: "Skip to foundation content" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute(
       "href",
       "#app-main",
     );

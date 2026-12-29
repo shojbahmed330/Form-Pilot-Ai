@@ -43,6 +43,61 @@ describe("resolveCorsAllowedOrigins", () => {
       ).toThrow(/credentials, query, or fragment/);
     }
   });
+
+  it("adds explicit Vercel preview or alias origins from APP_ALLOWED_ORIGINS in production", () => {
+    expect(
+      resolveCorsAllowedOrigins({
+        NODE_ENV: "production",
+        APP_PUBLIC_URL: "https://app.formpilot.example",
+        APP_ALLOWED_ORIGINS:
+          "https://formpilot-preview.vercel.app, https://formpilot-git-feature-team.vercel.app/",
+      }),
+    ).toEqual([
+      "https://app.formpilot.example",
+      "https://formpilot-preview.vercel.app",
+      "https://formpilot-git-feature-team.vercel.app",
+    ]);
+  });
+
+  it("deduplicates origins listed in both APP_PUBLIC_URL and APP_ALLOWED_ORIGINS", () => {
+    expect(
+      resolveCorsAllowedOrigins({
+        NODE_ENV: "production",
+        APP_PUBLIC_URL: "https://app.formpilot.example",
+        APP_ALLOWED_ORIGINS: "https://app.formpilot.example",
+      }),
+    ).toEqual(["https://app.formpilot.example"]);
+  });
+
+  it("rejects insecure, malformed, pathful, or localhost APP_ALLOWED_ORIGINS values in production", () => {
+    for (const value of [
+      "not-a-url",
+      "http://formpilot-preview.vercel.app",
+      "https://formpilot-preview.vercel.app/path",
+      "https://user:pass@formpilot-preview.vercel.app",
+      "https://formpilot-preview.vercel.app/?x=1",
+      "https://formpilot-preview.vercel.app/#fragment",
+      "http://localhost:5173",
+      "https://localhost:5173",
+    ]) {
+      expect(() =>
+        resolveCorsAllowedOrigins({
+          NODE_ENV: "production",
+          APP_PUBLIC_URL: "https://app.formpilot.example",
+          APP_ALLOWED_ORIGINS: value,
+        }),
+      ).toThrow(/APP_ALLOWED_ORIGINS/);
+    }
+  });
+
+  it("allows local http origins from APP_ALLOWED_ORIGINS only outside production", () => {
+    expect(
+      resolveCorsAllowedOrigins({
+        NODE_ENV: "development",
+        APP_ALLOWED_ORIGINS: "http://127.0.0.1:4173",
+      }),
+    ).toEqual(["http://127.0.0.1:4173", "http://127.0.0.1:5173", "http://localhost:5173"]);
+  });
 });
 
 describe("API CORS handling", () => {

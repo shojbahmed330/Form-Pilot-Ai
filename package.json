@@ -39,6 +39,7 @@
     "verify:workspace": "node scripts/verify-workspace.mjs",
     "check:env-example": "node scripts/check-env-example.mjs",
     "check:vite-env": "node scripts/check-vite-env.mjs",
+    "check:vercel-env": "node scripts/check-vercel-env.mjs",
     "check:bundle-secrets": "node scripts/check-bundle-secrets.mjs",
     "check:links": "node scripts/check-links.mjs"
   },

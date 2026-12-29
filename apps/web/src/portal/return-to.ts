@@ -32,7 +32,9 @@ export function isSafePortalPath(value: string): boolean {
   if (url.origin !== RETURN_TO_ORIGIN) return false;
   if (url.username.length > 0 || url.password.length > 0) return false;
   if (url.hash.length > 0) return false;
-  if (url.pathname !== "/portal" && !url.pathname.startsWith("/portal/")) return false;
+  const isPortalPath = url.pathname === "/portal" || url.pathname.startsWith("/portal/");
+  const isStaffPath = url.pathname === "/app" || url.pathname.startsWith("/app/");
+  if (!isPortalPath && !isStaffPath) return false;
   if (url.pathname === "/portal/login" || url.pathname.startsWith("/portal/login/")) {
     return false;
   }

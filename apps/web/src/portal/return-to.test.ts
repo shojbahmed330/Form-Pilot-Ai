@@ -35,6 +35,28 @@ describe("return-to validation", () => {
     }
   });
 
+  it("accepts staff workspace destinations so sign-in returns staff to /app", () => {
+    expect(getSafeReturnTo("?returnTo=%2Fapp")).toBe("/app");
+    expect(getSafeReturnTo("?returnTo=%2Fapp%2Fchat")).toBe("/app/chat");
+    expect(getSafeReturnTo("?returnTo=%2Fapp%2Fstaff%3Ftab%3D1")).toBe("/app/staff?tab=1");
+    expect(isSafePortalPath("/app")).toBe(true);
+    expect(isSafePortalPath("/app/website-registry")).toBe(true);
+  });
+
+  it("rejects malformed or non-workspace staff-like values", () => {
+    for (const value of [
+      "/app/../evil",
+      "/app/%2e%2e/evil",
+      "/app/profile#fragment",
+      "//evil.example/app",
+      "https://evil.example/app",
+      "/application",
+      "/app-login",
+    ]) {
+      expect(isSafePortalPath(value)).toBe(false);
+    }
+  });
+
   it("validates paths directly", () => {
     expect(isSafePortalPath("/portal/profile")).toBe(true);
     expect(isSafePortalPath("/portal/documents?tab=1")).toBe(true);

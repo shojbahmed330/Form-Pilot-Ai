@@ -21,14 +21,20 @@ function appendVary(reply: FastifyReply, value: string): void {
   reply.header("Vary", parts.join(", "));
 }
 
+function isLocalHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
 /**
  * Resolves the browser origins allowed to call the API.
  *
- * - Production: only the origin of APP_PUBLIC_URL (the deployed web app).
- * - Development/test: APP_PUBLIC_URL origin (when set) plus local Vite origins.
+ * - APP_PUBLIC_URL origin is always allowed (the canonical deployed web app).
+ * - Optional APP_ALLOWED_ORIGINS adds explicit extras such as Vercel preview or
+ *   alias domains (comma-separated, origin-only, HTTPS outside localhost dev).
+ * - Development/test also allows the local Vite origins.
  *
- * Missing APP_PUBLIC_URL in production leaves CORS disabled (fail closed) rather
- * than allowing arbitrary origins.
+ * Missing APP_PUBLIC_URL in production leaves CORS disabled for the public app
+ * (fail closed) rather than allowing arbitrary origins.
  */
 export function resolveCorsAllowedOrigins(env: Record<string, string | undefined>): string[] {
   const origins = new Set<string>();
@@ -42,7 +48,7 @@ export function resolveCorsAllowedOrigins(env: Record<string, string | undefined
       throw new Error("APP_PUBLIC_URL is invalid for CORS.");
     }
 
-    const localHost = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    const localHost = isLocalHost(parsed.hostname);
     if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && localHost)) {
       throw new Error("APP_PUBLIC_URL must use HTTPS except localhost development.");
     }
@@ -56,6 +62,39 @@ export function resolveCorsAllowedOrigins(env: Record<string, string | undefined
     }
 
     origins.add(parsed.origin);
+  }
+
+  const extraOrigins = env.APP_ALLOWED_ORIGINS?.trim() ?? "";
+  if (extraOrigins.length > 0) {
+    for (const entry of extraOrigins.split(",")) {
+      const value = entry.trim();
+      if (value.length === 0) continue;
+      let parsed: URL;
+      try {
+        parsed = new URL(value);
+      } catch {
+        throw new Error("APP_ALLOWED_ORIGINS contains an invalid origin.");
+      }
+      const localHost = isLocalHost(parsed.hostname);
+      if (env.NODE_ENV === "production" && localHost) {
+        throw new Error("APP_ALLOWED_ORIGINS cannot include localhost in production.");
+      }
+      if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && localHost)) {
+        throw new Error("APP_ALLOWED_ORIGINS must use HTTPS except localhost development.");
+      }
+      if (
+        parsed.username.length > 0 ||
+        parsed.password.length > 0 ||
+        parsed.search.length > 0 ||
+        parsed.hash.length > 0 ||
+        (parsed.pathname !== "/" && parsed.pathname !== "")
+      ) {
+        throw new Error(
+          "APP_ALLOWED_ORIGINS entries must be origins without paths, credentials, query, or fragment.",
+        );
+      }
+      origins.add(parsed.origin);
+    }
   }
 
   if (env.NODE_ENV !== "production") {

@@ -1,0 +1,3 @@
+# FormPilot AI workspace and customer portal — keep out of search indexes.
+User-agent: *
+Disallow: /

@@ -29,7 +29,7 @@ export function useRouteMetadata(match: RouteMatch): void {
       : (match.route?.description ?? DEFAULT_DESCRIPTION);
 
   useEffect(() => {
-    document.title = `${title} | ${APP_TITLE}`;
+    document.title = title === APP_TITLE ? APP_TITLE : `${title} | ${APP_TITLE}`;
     setMetaDescription(description);
   }, [description, title]);
 }
