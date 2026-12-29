@@ -38,6 +38,17 @@ const revokeStaffCustomerGrant = vi.fn();
 const sendCustomerInvitationEmail = vi.fn();
 const sendStaffApprovalCode = vi.fn();
 const verifyStaffApprovalCode = vi.fn();
+const getQrPrintOverview = vi.fn();
+
+vi.mock("./qrprint-api", () => ({
+  QRPRINT_PHOTO_QUANTITIES: ["4", "8", "12", "16", "20", "24"],
+  QrPrintDataError: class QrPrintDataError extends Error {},
+  getQrPrintOverview: (...args: unknown[]) => getQrPrintOverview(...args),
+  connectQrPrintShop: vi.fn(),
+  rotateQrPrintApiKey: vi.fn(),
+  saveQrPrintSettings: vi.fn(),
+  createQrPrintLink: vi.fn(),
+}));
 
 vi.mock("./api", () => ({
   loadStaffWorkspace: (...args: unknown[]) => loadStaffWorkspace(...args),
@@ -386,6 +397,18 @@ beforeEach(() => {
   sendCustomerInvitationEmail.mockReset();
   sendStaffApprovalCode.mockReset();
   verifyStaffApprovalCode.mockReset();
+  getQrPrintOverview.mockReset();
+  getQrPrintOverview.mockResolvedValue({
+    shop: { id: "shop-1", name: "Main Shop" },
+    connected: false,
+    connection: null,
+    summary: null,
+    orders: [],
+    ordersSource: "none",
+    settings: null,
+    webhookConfigured: false,
+    warnings: [],
+  });
 });
 
 describe("StaffApp", () => {
@@ -650,6 +673,30 @@ describe("StaffApp", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
     expect(screen.getByLabelText("Search conversations")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open sidebar" })).toBeInTheDocument();
+  });
+
+  it("opens the QR Print management section for owners and hides it from operators", async () => {
+    loadStaffWorkspace.mockResolvedValue(workspace);
+    const ownerRender = renderApp("/app/qrprint");
+
+    expect(await screen.findByRole("heading", { name: "QR Print", level: 2 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "QR Print চালু করুন", level: 2 }),
+    ).toBeInTheDocument();
+    expect(getQrPrintOverview).toHaveBeenCalledWith("shop-1");
+    ownerRender.unmount();
+
+    getQrPrintOverview.mockClear();
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, role: "operator" });
+    renderApp("/app");
+    const log = await screen.findByRole("log", { name: "Chat messages" });
+    expect(log).toBeInTheDocument();
+    const moreTools = screen.getByText("More tools").closest("details");
+    expect(moreTools).not.toBeNull();
+    expect(
+      within(moreTools as HTMLElement).queryByRole("link", { name: "QR Print", hidden: true }),
+    ).toBeNull();
+    expect(getQrPrintOverview).not.toHaveBeenCalled();
   });
 
   it("switches organization from the header workspace selector", async () => {

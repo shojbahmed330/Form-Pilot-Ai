@@ -14,6 +14,7 @@ import { loadEmailRuntimeDependencies } from "./notifications/runtime.js";
 import { createLoggerOptions } from "./observability/logger.js";
 import { resolveCorsAllowedOrigins } from "./http/cors.js";
 import { loadOrchestratorRuntime } from "./orchestrator/runtime.js";
+import { loadQrPrintService } from "./qrprint/service.js";
 import { loadWorkerApiDependencies } from "./workers/runtime.js";
 
 const env = loadApiEnv();
@@ -41,6 +42,7 @@ const documentRequests = loadDocumentRequestDependencies(process.env, {
         },
       }),
 });
+const qrPrint = loadQrPrintService(process.env);
 const staffChat = loadStaffChatService(process.env, {
   ...(emailRuntime.emailWorkflows === undefined
     ? {}
@@ -73,6 +75,7 @@ const app = buildApp({
   ...(emailRuntime.authEmails === undefined ? {} : { emailAuth: emailRuntime.authEmails }),
   ...(staffInvitationOnboarding === undefined ? {} : { staffInvitationOnboarding }),
   ...(staffChat === undefined ? {} : { staffChat }),
+  ...(qrPrint === undefined ? {} : { qrPrint }),
   ...(emailRuntime.otpService === undefined ? {} : { otpService: emailRuntime.otpService }),
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),

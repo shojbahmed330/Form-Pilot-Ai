@@ -27,6 +27,8 @@ import { registerEmailWorkflowRoutes } from "./notifications/email-routes.js";
 import type { ApplicationApprovalOtpService } from "./notifications/otp-service.js";
 import { registerOtpRoutes } from "./notifications/otp-routes.js";
 import { registerAutomationRoutes } from "./orchestrator/routes.js";
+import { registerQrPrintRoutes } from "./qrprint/routes.js";
+import type { QrPrintService } from "./qrprint/service.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import { registerWorkerApiRoutes, type WorkerRouteDeps } from "./workers/routes.js";
 import {
@@ -56,6 +58,7 @@ export type AppDependencies = {
   emailAuth?: AuthEmailWorkflowService;
   staffInvitationOnboarding?: StaffInvitationOnboardingService;
   staffChat?: StaffChatService;
+  qrPrint?: QrPrintService;
   otpService?: ApplicationApprovalOtpService;
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
@@ -161,6 +164,13 @@ export function buildApp(deps: AppDependencies = {}) {
   if (deps.staffChat !== undefined) {
     registerChatRoutes(app, {
       service: deps.staffChat,
+      sessionResolver: app.services.sessionResolver,
+    });
+  }
+
+  if (deps.qrPrint !== undefined) {
+    registerQrPrintRoutes(app, {
+      service: deps.qrPrint,
       sessionResolver: app.services.sessionResolver,
     });
   }

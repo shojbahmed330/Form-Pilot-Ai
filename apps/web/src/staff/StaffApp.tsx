@@ -65,6 +65,7 @@ import {
   type StaffWorkspace,
 } from "./api";
 import { TextField } from "../portal/components/TextField";
+import { QrPrintPanel } from "./QrPrintPanel";
 import { StaffChatPanel } from "./StaffChatPanel";
 import { WebsiteRegistryPanel } from "./WebsiteRegistryPanel";
 
@@ -76,6 +77,7 @@ type StaffPage =
   | "applications"
   | "autopilot"
   | "integrations"
+  | "qrprint"
   | "website-registry"
   | "settings"
   | "not-found";
@@ -379,6 +381,12 @@ const NAV_ITEMS: Array<{
     roles: ["owner", "admin"],
   },
   {
+    id: "qrprint",
+    href: "/app/qrprint",
+    label: "QR Print",
+    roles: ["owner", "admin"],
+  },
+  {
     id: "website-registry",
     href: "/app/website-registry",
     label: "Website registry",
@@ -397,6 +405,7 @@ function resolvePage(pathname: string): StaffPage {
   if (normalized === "/app/applications") return "applications";
   if (normalized === "/app/autopilot") return "autopilot";
   if (normalized === "/app/integrations") return "integrations";
+  if (normalized === "/app/qrprint") return "qrprint";
   if (normalized === "/app/website-registry") return "website-registry";
   if (normalized === "/app/settings") return "settings";
   return "not-found";
@@ -1624,8 +1633,9 @@ export function StaffApp({ pathname }: { pathname: string }) {
               {pageTitle}
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-              Organization-scoped staff workspace. Server-side RLS and future API authorization
-              remain authoritative.
+              {effectivePage === "qrprint"
+                ? "দোকানের QR Print সংযোগ, কাস্টমার QR/লিংক, আজকের হিসাব, অর্ডার ও দাম এক জায়গায় দেখুন।"
+                : "Organization-scoped staff workspace. Server-side RLS and future API authorization remain authoritative."}
             </p>
           </div>
         )}
@@ -3545,6 +3555,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
               status: member.status,
             }))}
           />
+        ) : null}
+
+        {effectivePage === "qrprint" ? (
+          <QrPrintPanel shops={workspace.shops} organizationName={workspace.organization.name} />
         ) : null}
 
         {effectivePage === "not-found" ? (
