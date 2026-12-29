@@ -784,7 +784,7 @@ export class QrPrintService {
         case "timeout":
           return new ApiError(
             "dependency_unavailable",
-            "QR Print সার্ভারে সময়মতো সাড়া পাওয়া যায়নি। একটু পরে আবার চেষ্টা করুন।",
+            "QR Print সার্ভার সময়মতো সাড়া দেয়নি (সম্ভবত Render ফ্রি প্ল্যানে ঘুমিয়ে ছিল)। ৩০–৬০ সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।",
           );
         case "network":
           return new ApiError(
@@ -797,6 +797,12 @@ export class QrPrintService {
             "QR Print সার্ভার থেকে সঠিক তথ্য পাওয়া যায়নি। একটু পরে আবার চেষ্টা করুন।",
           );
         case "http":
+          if (error.status === 502 || error.status === 503 || error.status === 504) {
+            return new ApiError(
+              "dependency_unavailable",
+              "QR Print সার্ভার এখন ঘুম থেকে জাগছে বা সাময়িকভাবে ব্যস্ত (Render ফ্রি প্ল্যান)। ৩০–৬০ সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।",
+            );
+          }
           if (error.status === 401 || error.status === 403) {
             return new ApiError(
               "dependency_unavailable",

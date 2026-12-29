@@ -240,7 +240,9 @@ export class QrPrintClient {
     const token = config.adminToken?.trim() ?? "";
     this.adminToken = token.length > 0 ? token : undefined;
     this.fetchImpl = config.fetchImpl ?? fetch;
-    const timeoutMs = config.timeoutMs ?? 15_000;
+    // QR Print itself runs on a free Render instance that can take tens of
+    // seconds to wake from sleep, so allow a generous timeout.
+    const timeoutMs = config.timeoutMs ?? 45_000;
     if (!Number.isFinite(timeoutMs) || timeoutMs < 100 || timeoutMs > 120_000) {
       throw new Error("QR Print client timeout must be between 100ms and 120000ms.");
     }

@@ -12,7 +12,7 @@
 
 | Layer | File | Notes |
 |---|---|---|
-| Typed QR Print API client | `apps/api/src/qrprint/client.ts` | `createShop`, `rotateApiKey`, `getShop`, `getSettings`, `updateSettings`, `listOrders`, `getSummary`, `createPrintLink`; 15s timeout; `X-Admin-Token` for admin calls; `Authorization: Bearer qrp_live_...` for shop calls; error messages never contain credentials or bodies. |
+| Typed QR Print API client | `apps/api/src/qrprint/client.ts` | `createShop`, `rotateApiKey`, `getShop`, `getSettings`, `updateSettings`, `listOrders`, `getSummary`, `createPrintLink`; 45s timeout (QR Print's free Render instance can need tens of seconds to wake from sleep); `X-Admin-Token` for admin calls; `Authorization: Bearer qrp_live_...` for shop calls; error messages never contain credentials or bodies. 502/503/504 and timeouts map to a Bangla "QR Print is waking up, retry in 30–60s" message. |
 | Secret encryption | `apps/api/src/qrprint/crypto.ts` | AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`, base64url) for shop API keys and webhook secrets. Key material: `QRPRINT_STORAGE_KEY` or fallback `QRPRINT_ADMIN_TOKEN` (SHA-256 derived). |
 | Webhook verification/parsing | `apps/api/src/qrprint/webhook.ts` | `sha256=<hex>` HMAC-SHA256 over the exact raw body with `timingSafeEqual`; validates event header/body, `shop_id`, `order` fields and status enum. |
 | Service | `apps/api/src/qrprint/service.ts` | Role/ownership checks, overview aggregation with brief cache, connect/rotate/settings/print-link, webhook handler with `order_id` upsert, Bangla error mapping, local-ledger fallback. |
