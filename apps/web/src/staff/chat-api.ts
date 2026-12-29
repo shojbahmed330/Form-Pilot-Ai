@@ -26,6 +26,8 @@ export type StaffChatConversationDetail = {
 export type StaffChatReply = {
   reply: string;
   conversationId?: string;
+  challengeCancelled?: boolean;
+  sessionEnded?: boolean;
   kind: "info" | "otp_required" | "connected" | "job_created";
   challenge?: {
     id: string;

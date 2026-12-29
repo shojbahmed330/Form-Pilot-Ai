@@ -65,6 +65,8 @@ export type ChatConversationDetail = {
 export type ChatReply = {
   reply: string;
   conversationId?: string;
+  challengeCancelled?: boolean;
+  sessionEnded?: boolean;
   kind: "info" | "otp_required" | "connected" | "job_created";
   challenge?: {
     id: string;
@@ -164,6 +166,14 @@ function nextConversationContext(
   previous: ChatConversationContext,
   reply: ChatReply,
 ): ChatConversationContext {
+  if (reply.sessionEnded === true) {
+    return {};
+  }
+  if (reply.challengeCancelled === true) {
+    const next = { ...previous };
+    delete next.challengeId;
+    return next;
+  }
   if (reply.session !== undefined) {
     return { sessionId: reply.session.id };
   }
@@ -382,6 +392,8 @@ export class StaffChatService {
         ...(reply.challenge === undefined ? {} : { challenge: reply.challenge }),
         ...(reply.session === undefined ? {} : { session: reply.session }),
         ...(reply.job === undefined ? {} : { job: reply.job }),
+        ...(reply.challengeCancelled === true ? { challengeCancelled: true } : {}),
+        ...(reply.sessionEnded === true ? { sessionEnded: true } : {}),
       },
     });
     await this.tryUpdateConversationContext(staff, memberId, conversationId, nextContext);
@@ -408,6 +420,12 @@ export class StaffChatService {
     }
     if (/^(settings|show settings|setting)$/i.test(message)) {
       return await this.handleShowSettings(staff);
+    }
+    if (/^(cancel otp|cancel code)$/i.test(message)) {
+      return await this.handleCancelOtp(staff, memberId, challengeId);
+    }
+    if (/^(disconnect|cancel connection|end session)$/i.test(message)) {
+      return await this.handleDisconnect(staff, memberId, sessionId);
     }
     if (/^(site check|check site|verify site)\b/i.test(message)) {
       return await this.handleSiteCheck(message);
@@ -923,6 +941,69 @@ export class StaffChatService {
     } catch {
       // Best effort only.
     }
+  }
+
+  private async handleCancelOtp(
+    staff: StaffPrincipal,
+    memberId: string,
+    challengeId: string | undefined,
+  ): Promise<ChatReply> {
+    if (challengeId === undefined || !isUuid(challengeId)) {
+      return { kind: "info", reply: "There is no pending OTP to cancel." };
+    }
+    try {
+      await this.client.request(
+        `/rest/v1/chat_connect_challenges?id=eq.${encodeURIComponent(
+          challengeId,
+        )}&organization_id=eq.${encodeURIComponent(
+          staff.tenantId,
+        )}&operator_member_id=eq.${encodeURIComponent(memberId)}&status=eq.active`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "cancelled" }),
+        },
+      );
+    } catch {
+      // Best effort; the context is still cleared below.
+    }
+    return {
+      kind: "info",
+      reply: "OTP request cancelled. You can start again with `connect customer <email/phone>`.",
+      challengeCancelled: true,
+    };
+  }
+
+  private async handleDisconnect(
+    staff: StaffPrincipal,
+    memberId: string,
+    sessionId: string | undefined,
+  ): Promise<ChatReply> {
+    if (sessionId === undefined || !isUuid(sessionId)) {
+      return { kind: "info", reply: "There is no active customer connection to end." };
+    }
+    try {
+      await this.client.request(
+        `/rest/v1/operator_customer_sessions?id=eq.${encodeURIComponent(
+          sessionId,
+        )}&organization_id=eq.${encodeURIComponent(
+          staff.tenantId,
+        )}&operator_member_id=eq.${encodeURIComponent(memberId)}&status=eq.active`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "revoked", ended_at: this.now().toISOString() }),
+        },
+      );
+    } catch {
+      // Best effort; clear the conversation context regardless.
+    }
+    return {
+      kind: "info",
+      reply:
+        "Customer disconnected. The 30-minute session has ended; connect again with OTP when needed.",
+      sessionEnded: true,
+    };
   }
 
   private async handleShowSettings(staff: StaffPrincipal): Promise<ChatReply> {

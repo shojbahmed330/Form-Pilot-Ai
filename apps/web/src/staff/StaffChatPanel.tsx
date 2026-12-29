@@ -142,6 +142,226 @@ function SendIcon() {
   );
 }
 
+function useCountdown(expiresAt: string | undefined): {
+  seconds: number;
+  label: string;
+  expired: boolean;
+} {
+  const compute = () => {
+    if (expiresAt === undefined) return 0;
+    const target = Date.parse(expiresAt);
+    if (!Number.isFinite(target)) return 0;
+    return Math.max(0, Math.ceil((target - Date.now()) / 1000));
+  };
+  const [seconds, setSeconds] = useState(compute);
+  useEffect(() => {
+    setSeconds(compute());
+    if (expiresAt === undefined) return;
+    const timer = window.setInterval(() => setSeconds(compute()), 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAt]);
+  const safe = Math.max(0, seconds);
+  return {
+    seconds: safe,
+    label: `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`,
+    expired: safe <= 0,
+  };
+}
+
+function CountdownLabel({ expiresAt }: { expiresAt: string }) {
+  const countdown = useCountdown(expiresAt);
+  return (
+    <span
+      className={countdown.expired ? "font-semibold text-rose-700" : "font-semibold tabular-nums"}
+    >
+      {countdown.expired ? "expired" : `${countdown.label} left`}
+    </span>
+  );
+}
+
+const JOB_STEPS = ["Discovery", "Requirements", "Filling", "Approval", "Submitted"] as const;
+
+function jobStepIndex(status: string): number {
+  if (status === "submitted" || status === "submitting") return 4;
+  if (status === "awaiting_approval" || status === "awaiting_customer_approval") return 3;
+  if (["filling", "ai_processing", "ready_for_submission"].includes(status)) return 2;
+  if (
+    [
+      "requirements_discovered",
+      "gap_analysis",
+      "awaiting_documents",
+      "documents_uploading",
+      "documents_validating",
+      "documents_scan_pending",
+      "documents_ready",
+      "awaiting_clarification",
+    ].includes(status)
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+function JobTimeline({ status }: { status: string }) {
+  const active = jobStepIndex(status);
+  return (
+    <ol className="flex items-center gap-1" aria-label="Job progress">
+      {JOB_STEPS.map((step, index) => (
+        <li key={step} className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="flex min-w-0 flex-col items-center gap-1">
+            <span
+              className={`flex h-5 w-5 items-center justify-center rounded-full border text-[9px] font-bold ${
+                index < active
+                  ? "border-emerald-500 bg-emerald-500 text-white"
+                  : index === active
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-slate-300 bg-white text-slate-400"
+              }`}
+            >
+              {index < active ? "✓" : index + 1}
+            </span>
+            <span
+              className={`truncate text-[9px] font-medium ${
+                index === active
+                  ? "text-blue-900"
+                  : index < active
+                    ? "text-emerald-700"
+                    : "text-slate-400"
+              }`}
+            >
+              {step}
+            </span>
+          </div>
+          {index < JOB_STEPS.length - 1 ? (
+            <span
+              className={`mb-4 h-px flex-1 ${index < active ? "bg-emerald-400" : "bg-slate-200"}`}
+            />
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function JobCard({
+  job,
+  busy,
+  onSend,
+}: {
+  job: NonNullable<StaffChatReply["job"]>;
+  busy: boolean;
+  onSend: (text: string) => void;
+}) {
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const docCountdown = useCountdown(job.documentRequest?.expiresAt);
+  return (
+    <div className="mt-3 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-900">{job.title}</p>
+        <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
+          {job.status}
+        </span>
+      </div>
+      <JobTimeline status={job.status} />
+      <p className="break-words text-slate-600">{job.instruction}</p>
+      {job.documentRequest === undefined ? null : (
+        <div className="flex flex-wrap items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <ChatUploadQr value={job.documentRequest.url} />
+          <div className="min-w-[12rem] flex-1 space-y-1.5">
+            <p className="text-xs font-semibold text-amber-900">
+              Missing document — customer upload
+            </p>
+            <p className="text-[11px] leading-5 text-amber-800">
+              {docCountdown.expired ? (
+                <span className="font-semibold text-rose-700">
+                  This upload link expired. Type status to generate a new one.
+                </span>
+              ) : (
+                <>
+                  Ask the customer to scan this QR or open the link.{" "}
+                  <CountdownLabel expiresAt={job.documentRequest.expiresAt} /> · expires{" "}
+                  {new Date(job.documentRequest.expiresAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                  . Type <span className="font-semibold">status</span> after they upload.
+                </>
+              )}
+            </p>
+            <a
+              href={job.documentRequest.url}
+              target="_blank"
+              rel="noreferrer"
+              className="block break-all text-[11px] font-medium text-blue-700 underline"
+            >
+              {job.documentRequest.url}
+            </a>
+          </div>
+        </div>
+      )}
+      {confirmApprove ? (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-[11px] leading-5 text-emerald-950">
+          <p className="font-semibold">Confirm submission?</p>
+          <p className="mt-0.5">
+            This records customer approval (operator-attested) and submits the application. This
+            action cannot be undone from chat.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirmApprove(false);
+                onSend("approve");
+              }}
+              className="inline-flex min-h-9 items-center rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              Confirm Approve &amp; Submit
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmApprove(false)}
+              className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {job.canAdvance === true ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onSend("advance")}
+              className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              Advance job
+            </button>
+          ) : null}
+          {job.canApprove === true ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmApprove(true)}
+              className="inline-flex min-h-9 items-center rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+            >
+              Approve &amp; Submit
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => navigate("/app/autopilot")}
+            className="inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+          >
+            Open Autopilot
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function renderInline(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
   const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
@@ -212,6 +432,9 @@ export function StaffChatPanel({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(null);
+  const [pendingChallenge, setPendingChallenge] = useState<NonNullable<
+    StaffChatReply["challenge"]
+  > | null>(null);
   const [lastJobId, setLastJobId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<StaffChatConversationSummary[]>([]);
@@ -226,6 +449,8 @@ export function StaffChatPanel({
   const counterRef = useRef(1);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sessionCountdown = useCountdown(activeSession?.expiresAt);
+  const otpCountdown = useCountdown(pendingChallenge?.expiresAt);
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -258,6 +483,15 @@ export function StaffChatPanel({
       const restored = storedMessagesToChat(detail.messages);
       setMessages(restored.length === 0 ? [welcomeMessage()] : restored);
       setPendingChallengeId(detail.context.challengeId ?? null);
+      const lastChallenge = [...detail.messages]
+        .reverse()
+        .map((message) =>
+          typeof message.metadata.challenge === "object" && message.metadata.challenge !== null
+            ? (message.metadata.challenge as NonNullable<StaffChatReply["challenge"]>)
+            : undefined,
+        )
+        .find((challenge) => challenge !== undefined);
+      setPendingChallenge(lastChallenge ?? null);
       setLastJobId(detail.context.jobId ?? null);
       const lastSession = [...detail.messages]
         .reverse()
@@ -333,6 +567,7 @@ export function StaffChatPanel({
     ]);
     setConversationId(null);
     setPendingChallengeId(null);
+    setPendingChallenge(null);
     setLastJobId(null);
     setError(null);
     setInput("");
@@ -382,10 +617,20 @@ export function StaffChatPanel({
       });
       if (reply.challenge !== undefined) {
         setPendingChallengeId(reply.challenge.id);
+        setPendingChallenge(reply.challenge);
+      }
+      if (reply.challengeCancelled === true) {
+        setPendingChallengeId(null);
+        setPendingChallenge(null);
       }
       if (reply.session !== undefined) {
         setActiveSession(reply.session);
         setPendingChallengeId(null);
+        setPendingChallenge(null);
+        setLastJobId(null);
+      }
+      if (reply.sessionEnded === true) {
+        setActiveSession(null);
         setLastJobId(null);
       }
       if (reply.job !== undefined) {
@@ -611,28 +856,88 @@ export function StaffChatPanel({
                   <div>
                     <p className="font-semibold">Connected: {activeSession.displayName}</p>
                     <p className="mt-0.5 text-xs text-emerald-800">
-                      {[activeSession.email, activeSession.phone].filter(Boolean).join(" · ") ||
+                      {[activeSession.email, activeSession.phone].filter(Boolean).join(" ? ") ||
                         activeSession.customerId}
                     </p>
                   </div>
                 </div>
-                <span className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-medium text-emerald-800">
-                  {Math.round(activeSession.expiresInSeconds / 60)} min access · expires{" "}
-                  {new Date(activeSession.expiresAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-medium text-emerald-800">
+                    {Math.round(activeSession.expiresInSeconds / 60)} min access · expires{" "}
+                    {new Date(activeSession.expiresAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                  <span
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${
+                      sessionCountdown.expired
+                        ? "border-rose-300 bg-rose-50 text-rose-700"
+                        : "border-emerald-300 bg-white text-emerald-800"
+                    }`}
+                  >
+                    {sessionCountdown.expired
+                      ? "Session expired"
+                      : `${sessionCountdown.label} left`}
+                  </span>
+                  {sessionCountdown.expired &&
+                  (activeSession.email !== null || activeSession.phone !== null) ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void sendMessage(
+                          `connect customer ${activeSession.email ?? activeSession.phone ?? ""}`,
+                        )
+                      }
+                      className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                    >
+                      Reconnect
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void sendMessage("disconnect")}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Disconnect
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
           {pendingChallengeId === null ? null : (
-            <div className="mb-3 flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
-                6
-              </span>
-              OTP pending — ask the customer for the 6-digit code and send it here.
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                  6
+                </span>
+                <span>
+                  OTP pending ? ask the customer for the 6-digit code and send it here.
+                  {pendingChallenge === null ? null : (
+                    <span className="ml-2 text-xs text-blue-800">
+                      ({pendingChallenge.channel} {pendingChallenge.maskedDestination}){" "}
+                      {otpCountdown.expired ? (
+                        <span className="font-semibold text-rose-700">OTP expired</span>
+                      ) : (
+                        <span className="font-semibold tabular-nums">
+                          {otpCountdown.label} left
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void sendMessage("cancel otp")}
+                className="rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+              >
+                Cancel OTP
+              </button>
             </div>
           )}
         </div>
@@ -696,77 +1001,11 @@ export function StaffChatPanel({
                     )}
 
                     {message.job === undefined ? null : (
-                      <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-700">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-semibold text-slate-900">
-                            {message.job.title}
-                          </p>
-                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
-                            {message.job.status}
-                          </span>
-                        </div>
-                        <p className="break-words text-slate-600">{message.job.instruction}</p>
-                        {message.job.documentRequest === undefined ? null : (
-                          <div className="flex flex-wrap items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                            <ChatUploadQr value={message.job.documentRequest.url} />
-                            <div className="min-w-[12rem] flex-1 space-y-1.5">
-                              <p className="text-xs font-semibold text-amber-900">
-                                Missing document — customer upload
-                              </p>
-                              <p className="text-[11px] leading-5 text-amber-800">
-                                Ask the customer to scan this QR or open the link before it expires
-                                at{" "}
-                                {new Date(message.job.documentRequest.expiresAt).toLocaleTimeString(
-                                  [],
-                                  {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  },
-                                )}
-                                . Type <span className="font-semibold">status</span> after they
-                                upload.
-                              </p>
-                              <a
-                                href={message.job.documentRequest.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="block break-all text-[11px] font-medium text-blue-700 underline"
-                              >
-                                {message.job.documentRequest.url}
-                              </a>
-                            </div>
-                          </div>
-                        )}
-                        <div className="flex flex-wrap gap-2">
-                          {message.job.canAdvance === true ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void sendMessage("advance")}
-                              className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-                            >
-                              Advance job
-                            </button>
-                          ) : null}
-                          {message.job.canApprove === true ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void sendMessage("approve")}
-                              className="inline-flex min-h-9 items-center rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-                            >
-                              Approve &amp; Submit
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => navigate("/app/autopilot")}
-                            className="inline-flex min-h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
-                          >
-                            Open Autopilot
-                          </button>
-                        </div>
-                      </div>
+                      <JobCard
+                        job={message.job}
+                        busy={busy}
+                        onSend={(text) => void sendMessage(text)}
+                      />
                     )}
 
                     <div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-slate-400">
