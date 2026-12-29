@@ -70,3 +70,39 @@ jobs:
 
       - name: Format check
         run: pnpm format:check
+
+  deploy-render:
+    name: Trigger Render deploys
+    needs: quality
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RENDER_API_DEPLOY_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
+      RENDER_WEB_DEPLOY_HOOK: ${{ secrets.RENDER_WEB_DEPLOY_HOOK }}
+    steps:
+      - name: POST Render deploy hooks
+        run: |
+          set -u
+          status=0
+          trigger() {
+            name="$1"
+            url="$2"
+            if [ -z "$url" ]; then
+              echo "::warning::${name} secret is not set; skipping. Add it under GitHub → Settings → Secrets and variables → Actions."
+              return 0
+            fi
+            code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST --retry 3 --retry-delay 5 --max-time 30 "$url" || true)
+            echo "${name} -> HTTP ${code:-000}"
+            case "$code" in
+              2*) ;;
+              *)
+                echo "::error::${name} deploy hook failed (HTTP ${code:-000})"
+                status=1
+                ;;
+            esac
+          }
+          trigger "RENDER_API_DEPLOY_HOOK" "$RENDER_API_DEPLOY_HOOK"
+          trigger "RENDER_WEB_DEPLOY_HOOK" "$RENDER_WEB_DEPLOY_HOOK"
+          exit "$status"

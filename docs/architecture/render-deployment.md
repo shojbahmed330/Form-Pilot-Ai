@@ -118,6 +118,19 @@ Deploy, then keep the static site URL (`https://<formpilot-web>.onrender.com`).
 - [ ] `/app/qrprint` loads the shop overview; connect/summary/orders/price/print-link work when `QRPRINT_ADMIN_TOKEN` is set; webhook badge shows active after saving settings.
 - [ ] No API key, admin token, pairing token (after connect) or webhook secret appears in browser responses or page source.
 
+## 4.1 Auto-redeploy on push via GitHub Actions deploy hooks
+
+Render deploy hooks are triggered by the existing `CI` workflow (`.github/workflows/ci.yml`) in the `deploy-render` job:
+
+- Trigger: `push` to `main` only, and only after the `quality` job (lint, typecheck, tests, build, format) succeeds. Pull requests never trigger deploys.
+- Required GitHub repository secrets (**Settings → Secrets and variables → Actions**):
+  - `RENDER_API_DEPLOY_HOOK` — Deploy Hook URL of the `formpilot-api` Render service
+  - `RENDER_WEB_DEPLOY_HOOK` — Deploy Hook URL of the `formpilot-web` Render static site
+- The job POSTs both hook URLs with `curl` (retries transient errors, prints only the HTTP status code — never the hook URL), and fails the workflow if a hook returns a non-2xx response. A missing secret logs a warning and skips that service instead of failing the whole run.
+- **Avoid double deploys:** in Render, open each service → Settings → Build & Deploy → set **Auto-Deploy: No** (or disable the Git auto-deploy trigger) so the CI-gated deploy hook is the only deploy trigger. If Auto-Deploy stays on, a push deploys immediately and the hook deploys the same commit again after CI finishes.
+- To get the hook URL: Render → service → Settings → Deploy Hook → copy URL. Treat it as a secret (anyone with it can trigger a deploy).
+- Manual redeploy is still available from the Render dashboard or by running the workflow's `deploy-render` job via a new push.
+
 ## 5. Honest limits and later steps
 
 - **Free plan sleep:** a sleeping API misses QR Print webhook retries and slows the first chat request. Use Starter for reliable chat/webhook use.
