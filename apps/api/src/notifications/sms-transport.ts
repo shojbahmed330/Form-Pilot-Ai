@@ -23,7 +23,11 @@ export type SmsBangladeshConfig = {
   apiUrl: string;
   user: string;
   password: string;
-  from: string;
+  /**
+   * Optional approved masking/sender name. When omitted, the `from` field is
+   * not sent and SMS Bangladesh uses its default (non-masking) route.
+   */
+  from?: string;
   timeoutMs: number;
 };
 
@@ -214,12 +218,6 @@ export function parseSmsTransportEnv(
 
   const enabled = enabledRaw !== "false";
   const from = validateFrom(env.SMS_FROM);
-  if (enabled && from === undefined) {
-    throw new SmsTransportError(
-      "invalid_sms_config",
-      "SMS_FROM is required when SMS delivery is enabled.",
-    );
-  }
   const timeoutMs = readInteger(
     env.SMS_TIMEOUT_MS,
     "SMS_TIMEOUT_MS",
@@ -238,6 +236,12 @@ export function parseSmsTransportEnv(
       throw new SmsTransportError(
         "invalid_sms_config",
         "SMS_ACCOUNT_SID and SMS_AUTH_TOKEN are required for Twilio SMS delivery.",
+      );
+    }
+    if (enabled && from === undefined) {
+      throw new SmsTransportError(
+        "invalid_sms_config",
+        "SMS_FROM is required when SMS delivery is enabled.",
       );
     }
     if (accountSid.length === 0 || authToken === undefined || from === undefined) {
@@ -276,16 +280,18 @@ export function parseSmsTransportEnv(
         "SMS_BANGLADESH_USER and SMS_BANGLADESH_PASSWORD are required for SMS Bangladesh delivery.",
       );
     }
-    if (user === undefined || password === undefined || from === undefined) {
+    if (user === undefined || password === undefined) {
       return undefined;
     }
+    // SMS Bangladesh works without an approved masking name: when SMS_FROM is
+    // omitted, the default (non-masking) sender is used.
     return {
       provider: "smsbangladesh",
       enabled,
       apiUrl: validateUrl(env.SMS_BASE_URL?.trim() || DEFAULT_SMSBANGLADESH_URL, "SMS_BASE_URL"),
       user,
       password,
-      from,
+      ...(from === undefined ? {} : { from }),
       timeoutMs,
     };
   }
@@ -296,6 +302,12 @@ export function parseSmsTransportEnv(
     throw new SmsTransportError(
       "invalid_sms_config",
       "SMS_API_URL and SMS_API_KEY are required for HTTP SMS gateway delivery.",
+    );
+  }
+  if (enabled && from === undefined) {
+    throw new SmsTransportError(
+      "invalid_sms_config",
+      "SMS_FROM is required when SMS delivery is enabled.",
     );
   }
   if (apiKey === undefined || apiUrlRaw.length === 0 || from === undefined) {
@@ -432,13 +444,14 @@ export function createSmsTransport(
             "content-type": "application/x-www-form-urlencoded",
             accept: "application/json",
           };
-          body = new URLSearchParams({
+          const params = new URLSearchParams({
             user: config.user,
             password: config.password,
-            from: config.from,
-            to: validated.to.replace(/^\+/, ""),
-            text: validated.text,
-          }).toString();
+          });
+          if (config.from !== undefined) params.set("from", config.from);
+          params.set("to", validated.to.replace(/^\+/, ""));
+          params.set("text", validated.text);
+          body = params.toString();
         } else {
           url = config.apiUrl;
           headers = {

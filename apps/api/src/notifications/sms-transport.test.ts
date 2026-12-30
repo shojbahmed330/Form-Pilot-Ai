@@ -7,7 +7,7 @@ import {
   parseSmsTransportEnv,
   SmsTransportError,
 } from "./sms-transport.js";
-import { SmsWorkflowError, SmsWorkflowService } from "./sms-workflows.js";
+import { SmsWorkflowError, SmsWorkflowService, loadSmsWorkflowService } from "./sms-workflows.js";
 
 const twilioEnv = {
   SMS_PROVIDER: "twilio",
@@ -63,10 +63,35 @@ describe("SMS transport configuration and phone helpers", () => {
       from: "FormPilot",
     });
 
+    // SMS Bangladesh works without an approved masking name: when SMS_FROM is
+    // omitted the request is sent without `from` (default non-masking route).
+    const smsBangladeshNoFrom = parseSmsTransportEnv({
+      SMS_PROVIDER: "smsbangladesh",
+      SMS_ENABLED: "true",
+      SMS_BANGLADESH_USER: "formpilot-user",
+      SMS_BANGLADESH_PASSWORD: "formpilot-password",
+    });
+    expect(smsBangladeshNoFrom).toMatchObject({
+      provider: "smsbangladesh",
+      enabled: true,
+      apiUrl: "https://panel.smsbangladesh.com/api",
+      user: "formpilot-user",
+    });
+    expect(smsBangladeshNoFrom !== undefined && "from" in smsBangladeshNoFrom).toBe(false);
+
     expect(() => parseSmsTransportEnv({ SMS_ENABLED: "true" })).toThrow(SmsTransportError);
     expect(() => parseSmsTransportEnv({ SMS_PROVIDER: "twilio", SMS_ENABLED: "true" })).toThrow(
       SmsTransportError,
     );
+    // Twilio and the generic HTTP gateway still require SMS_FROM when enabled.
+    expect(() =>
+      parseSmsTransportEnv({
+        SMS_PROVIDER: "http",
+        SMS_ENABLED: "true",
+        SMS_API_URL: "https://sms.gateway.test/send",
+        SMS_API_KEY: "gateway-key",
+      }),
+    ).toThrow(SmsTransportError);
   });
 
   it("normalizes and masks phone numbers", () => {
@@ -166,6 +191,46 @@ describe("SMS transport configuration and phone helpers", () => {
     expect(body.get("user")).toBe("formpilot-user");
     expect(body.get("password")).toBe("formpilot-password");
     expect(body.get("from")).toBe("FormPilot");
+    expect(body.get("to")).toBe("8801700000000");
+    expect(body.get("text")).toBe("Your code is 123456");
+  });
+
+  it("sends through SMS Bangladesh without from when no masking name is configured", async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      requests.push({ url: String(input), init });
+      return jsonResponse({ status: "SUCCESS", status_code: 200, message_id: "sb-msg-2" });
+    });
+    const env = {
+      SMS_PROVIDER: "smsbangladesh",
+      SMS_ENABLED: "true",
+      SMS_BANGLADESH_USER: "formpilot-user",
+      SMS_BANGLADESH_PASSWORD: "formpilot-password",
+    };
+    const transport = loadSmsTransport(env, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })!;
+    expect(transport.config.enabled).toBe(true);
+
+    const service = loadSmsWorkflowService(
+      {
+        SUPABASE_URL: "https://supabase.test",
+        SUPABASE_SERVICE_ROLE_KEY: "s".repeat(40),
+        ...env,
+      },
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+    expect(service?.liveDeliveryEnabled).toBe(true);
+
+    await expect(
+      transport.send({ to: "01700000000", text: "Your code is 123456" }),
+    ).resolves.toEqual({ provider: "smsbangladesh", providerMessageId: "sb-msg-2" });
+
+    expect(requests).toHaveLength(1);
+    const body = new URLSearchParams(String(requests[0]!.init.body));
+    expect(body.has("from")).toBe(false);
+    expect(body.get("user")).toBe("formpilot-user");
+    expect(body.get("password")).toBe("formpilot-password");
     expect(body.get("to")).toBe("8801700000000");
     expect(body.get("text")).toBe("Your code is 123456");
   });

@@ -365,7 +365,7 @@ export function loadSmsWorkflowService(
     },
     config: {
       liveDeliveryEnabled: transport.config.enabled,
-      from: transport.config.from,
+      ...(transport.config.from === undefined ? {} : { from: transport.config.from }),
     },
     transport,
     ...(options.now === undefined ? {} : { now: options.now }),
