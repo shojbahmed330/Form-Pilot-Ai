@@ -57,17 +57,59 @@ export class SmsTransportError extends Error {
     | "sms_provider_timeout"
     | "sms_provider_failed";
   readonly retryable: boolean;
+  /** Safe HTTP status from the SMS provider, when a response was received. */
+  readonly httpStatus: number | undefined;
+  /** Sanitized, truncated provider error body (never contains credentials/OTP). */
+  readonly providerSnippet: string | undefined;
 
   constructor(
     code: SmsTransportError["code"],
     message: string,
-    options: { retryable?: boolean } = {},
+    options: {
+      retryable?: boolean;
+      httpStatus?: number;
+      providerSnippet?: string;
+    } = {},
   ) {
     super(message);
     this.name = "SmsTransportError";
     this.code = code;
     this.retryable = options.retryable ?? false;
+    this.httpStatus = options.httpStatus;
+    this.providerSnippet = options.providerSnippet;
   }
+}
+
+const MAX_PROVIDER_SNIPPET_LENGTH = 500;
+
+/**
+ * Makes an SMS provider error body safe for logs/outbox metadata: removes known
+ * credentials, the recipient phone, the message text (which can contain OTPs),
+ * any phone-like numbers, control characters, and caps the length.
+ */
+export function sanitizeSmsProviderSnippet(
+  rawBody: string,
+  sensitiveValues: readonly string[],
+): string {
+  let text = rawBody.slice(0, 8_000);
+  for (const value of sensitiveValues) {
+    const trimmed = value.trim();
+    if (trimmed.length < 3) continue;
+    for (const variant of new Set([trimmed, encodeURIComponent(trimmed)])) {
+      if (variant.length >= 3) text = text.split(variant).join("[redacted]");
+    }
+  }
+  let cleaned = "";
+  for (const character of text) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    cleaned += codePoint < 32 || codePoint === 127 ? " " : character;
+  }
+  return cleaned
+    .replace(/\+?8801[3-9]\d{8}\b|\b01[3-9]\d{8}\b/g, "[phone]")
+    .replace(/\b\d{6}\b/g, "[code]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_PROVIDER_SNIPPET_LENGTH);
 }
 
 const DEFAULT_TWILIO_BASE_URL = "https://api.twilio.com";
@@ -421,6 +463,14 @@ export function createSmsTransport(
         let url: string;
         let headers: Record<string, string>;
         let body: string;
+        const sensitiveValues: string[] = [validated.to, validated.text];
+        if (config.provider === "smsbangladesh") {
+          sensitiveValues.push(config.user, config.password);
+        } else if (config.provider === "twilio") {
+          sensitiveValues.push(config.accountSid, config.authToken);
+        } else {
+          sensitiveValues.push(config.apiKey);
+        }
 
         if (config.provider === "twilio") {
           url = `${config.baseUrl}/2010-04-01/Accounts/${encodeURIComponent(
@@ -474,12 +524,24 @@ export function createSmsTransport(
         });
 
         if (!response.ok) {
+          let errorBody = "";
+          try {
+            errorBody = await response.text();
+          } catch {
+            errorBody = "";
+          }
+          const providerSnippet = sanitizeSmsProviderSnippet(errorBody, sensitiveValues);
           if (response.status === 408 || response.status === 429 || response.status >= 500) {
             throw new SmsTransportError("sms_provider_failed", "SMS provider request failed.", {
               retryable: true,
+              httpStatus: response.status,
+              providerSnippet,
             });
           }
-          throw new SmsTransportError("sms_provider_failed", "SMS provider rejected request.");
+          throw new SmsTransportError("sms_provider_failed", "SMS provider rejected request.", {
+            httpStatus: response.status,
+            providerSnippet,
+          });
         }
 
         const text = await response.text();
@@ -492,12 +554,27 @@ export function createSmsTransport(
               throw new SmsTransportError(
                 "sms_provider_failed",
                 "SMS provider response was invalid.",
+                {
+                  httpStatus: response.status,
+                  providerSnippet: sanitizeSmsProviderSnippet(text, sensitiveValues),
+                },
               );
             }
           }
         }
         if (config.provider === "smsbangladesh") {
-          assertSmsBangladeshSuccess(text, parsed);
+          try {
+            assertSmsBangladeshSuccess(text, parsed);
+          } catch (error) {
+            if (error instanceof SmsTransportError) {
+              throw new SmsTransportError(error.code, error.message, {
+                retryable: error.retryable,
+                httpStatus: response.status,
+                providerSnippet: sanitizeSmsProviderSnippet(text, sensitiveValues),
+              });
+            }
+            throw error;
+          }
         }
         const providerMessageId = readProviderMessageId(parsed);
         if (config.provider === "twilio" && providerMessageId === undefined) {

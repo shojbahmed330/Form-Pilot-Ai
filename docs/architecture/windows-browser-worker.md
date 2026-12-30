@@ -1,0 +1,97 @@
+# Windows Browser Worker (no Docker, no Render Background Worker)
+
+**Status (2026-12-31):** The Browser Worker runs on the owner's Windows PC with Node.js LTS only. Render hosts the API + static web; Render Background Workers are **not** used (paid) and Docker is **not** required on the PC. ClamAV/Vault scanning is currently disabled.
+
+## What runs where
+
+| Component | Host | Notes |
+|---|---|---|
+| FormPilot API | Render Web Service (`https://formpilot-api-ecor.onrender.com`) | Hosts `/internal/v1/workers/*` (shared `WORKER_API_TOKEN`, Ed25519 job tokens) and the API-mediated claim/bundle/authorization flow. |
+| FormPilot Web | Render Static Site (`https://formpilot-web-3y7l.onrender.com`) | Staff chat / customer portal. |
+| Browser Worker | Owner's Windows PC | Playwright Chromium; polls the Render API with `WORKER_ID=shop-pc-1`; auto-restarts. |
+| Vault/ClamAV scan | **Not deployed (paused)** | `DOCUMENT_SCAN_ENABLED` defaults to `false` on the API: uploaded documents are validated (MIME magic bytes, size, hash) and finalized directly into the private clean vault with scan engine `scan_disabled`. No Vault job blocks the API. When ClamAV/Vault returns, deploy `apps/worker` vault mode and set `DOCUMENT_SCAN_ENABLED=true` on the API. |
+
+## Prerequisites on the PC
+
+- Windows 10/11 x64, internet access.
+- **Node.js LTS** (repo `.nvmrc` = `26.13.0`; Node 22/24/26 LTS work). No Docker, no admin rights required for the worker itself.
+- `WORKER_API_TOKEN` from Render → `formpilot-api` → Environment. Copy it **yourself**; never paste it in chat, email, or git.
+
+The browser worker only needs the API base URL and control token. It does **not** need `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WORKER_JOB_TOKEN_PRIVATE_KEY`, `OPENROUTER_API_KEY`, or QR Print secrets — the API keeps all database/storage/AI keys and issues short-lived EdDSA job tokens + token-scoped document downloads. If you copy those Render values into `.env`, the launcher ignores them and never passes them to the worker process (they are listed only as ignored key names in the log, never values).
+
+For Render → `formpilot-api` → Environment, make sure these are present (already required for worker routes to boot):
+
+```dotenv
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<Render secret>
+WORKER_API_TOKEN=<same token as on the PC .env, >=32 chars>
+WORKER_JOB_TOKEN_PRIVATE_KEY=<Ed25519 PKCS8 PEM, API only>
+WORKER_JOB_TOKEN_KID=formpilot-worker-v1
+WORKER_JOB_TOKEN_TTL_SECONDS=300
+BROWSER_RELAY_PUBLIC_WS_URL=wss://<optional-relay-if-used>
+```
+
+## One-time setup (PC)
+
+From the repo folder (`C:\Users\rajsh\Form-Pilot-Ai`):
+
+1. Double-click **`setup-worker.bat`** (or run it in a terminal).
+   - Installs dependencies with pnpm (corepack/`npm install -g pnpm` fallback).
+   - Builds `@formpilot/shared` and `@formpilot/worker`.
+   - Installs Playwright Chromium with `npx playwright install chromium` inside `apps\worker`.
+   - Copies `scripts\windows-worker\.env.example` → `scripts\windows-worker\.env` on first run.
+2. Open **`scripts\windows-worker\.env`** in Notepad and fill:
+   ```dotenv
+   WORKER_API_BASE_URL=https://formpilot-api-ecor.onrender.com
+   WORKER_API_TOKEN=<paste from Render formpilot-api env>
+   WORKER_ID=shop-pc-1
+   WORKER_POOL=browser
+   ```
+   Optional tuning: `WORKER_HEALTH_PORT=3002`, `BROWSER_HEADLESS=true`, `WORKER_API_TIMEOUT_MS=30000`, `WORKER_ID` (keep it stable per PC). `.env` is gitignored; keep it private.
+
+## Start / stop / verify
+
+- **One-click start:** double-click **`start-worker.bat`**. The console shows supervisor JSON logs and stays open while this manual run is active.
+- **Health:** `http://127.0.0.1:3002/health` and `http://127.0.0.1:3002/ready` (worker runtime).
+- **Logs:** `scripts\windows-worker\logs\browser-worker.log` (rotated at 10 MB). Logs contain IDs/outcomes/error codes only — no tokens, OTPs, document bytes or customer PII.
+- **Auto-restart:** the supervisor restarts the worker automatically with 2s→30s backoff if the Node process exits/crashes. A single-instance PID lock prevents duplicate workers on the same PC.
+- **Auto-start on Windows logon:** double-click **`install-worker-autostart.bat`**. It prefers a per-user Scheduled Task (`FormPilot Browser Worker`, at logon, restart on failure) and falls back to a Startup-folder shortcut if task registration is not permitted. The worker starts hidden via `wscript.exe` (`scripts\windows-worker\start-worker-hidden.vbs`). Remove with **`uninstall-worker-autostart.bat`** (also stops the running worker).
+- **Update after `git pull`:** close the worker console (or run `uninstall-worker-autostart.bat`), run `setup-worker.bat` again to rebuild + keep Chromium current, then `start-worker.bat` / reinstall autostart.
+
+## How the worker handles jobs
+
+1. Worker polls `POST /internal/v1/workers/claim` every 5s using `WORKER_ID` + `WORKER_POOL=browser`.
+2. API returns a `submit` job only after operator **Approve & Submit** (customer approval + external submission consent + approved integration + no kill switch). The worker then fetches context/bundle, opens Playwright Chromium, fills mapped fields, handles blockers (CAPTCHA/OTP/login/payment/etc. → human handoff; never bypasses), and submits only after authorization records `external_started`.
+3. Results are recorded through the API; the job/application become `submitted` with hash-only evidence. Browser worker **never auto-submits without the operator's approval**.
+
+### Vault / ClamAV behaviour
+
+- There is **no Vault worker on the PC** and no Docker; `start-worker.bat` runs only the browser pool.
+- API-side `DOCUMENT_SCAN_ENABLED` defaults to **false**: uploads are finalized directly into `customer-document-vault` (`scan_engine = scan_disabled`) so document upload and application workflows continue without ClamAV. New uploads return `scanStatus: "clean"`; existing pending scan jobs are ignored by the browser worker and do not block anything.
+- If a non-submit/vault job ever reaches the browser worker, it is rejected by the submission loop as `invalid_context` and logged as a failed job; the worker continues polling the next job. Other API work is unaffected.
+- **Security note:** with scanning disabled, uploaded files are not virus-scanned. This is an explicit temporary owner decision; re-enable scanning only when the Vault worker + ClamAV are back.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `Worker configuration error: WORKER_API_TOKEN is missing` | Fill `WORKER_API_TOKEN` in `scripts\windows-worker\.env` (same value as Render API `WORKER_API_TOKEN`). |
+| Worker logs `worker_api_http_401` / `403` | Token mismatch with Render API `WORKER_API_TOKEN`; re-copy it (both sides must match, ≥32 chars, no spaces). |
+| `worker_api_unavailable` after idle | Render free API slept; `WORKER_API_TIMEOUT_MS=30000` allows wake-up. Starter plan avoids sleep. |
+| `browser_runtime_unavailable` | Chromium missing/mismatched: run `setup-worker.bat` or `cd apps\worker && npx playwright install chromium`. |
+| Port 3002 already in use | Another worker/process uses the port; close it or change `WORKER_HEALTH_PORT` in `.env`. |
+| Autostart not running | Check Task Scheduler (`FormPilot Browser Worker`) or `shell:startup`; open `scripts\windows-worker\logs\browser-worker.log`. |
+| Vault scan pending on an old document | Old pre-change uploads remain pending; new uploads bypass scan. Upload the document again or wait for a future Vault worker. |
+
+## Real-PC verification evidence (2026-12-31, actual run — not a mock)
+
+- **Worker on this PC:** `start-worker.bat` launched the supervisor + Playwright Chromium worker (`WORKER_ID=shop-pc-1`, `WORKER_POOL=browser`); `GET http://127.0.0.1:3002/health` returned `{"status":"ok","worker_id":"shop-pc-1","pool":"browser","active_jobs":0,...}` and `/ready` returned `200`; logs `browser.worker.ready`.
+- **Real job created + filled + submitted:** local API (hosted Supabase) + AI worker + this browser worker processed httpbingo trial job `0a439f0b-d11b-43ca-8d8c-ff76f0458a93`:
+  - job: `submitted`, receipt `https://httpbingo.org/post`, finished `2026-12-30T20:25:49Z`
+  - submission attempt `68a3e071-b43c-47d9-a512-7696598e1659`: `submitted`, `authorized_at=20:25:37Z`, `external_started_at=20:25:47Z`, `finished_at=20:25:48Z`, hash-only evidence (`pageUrlHash`, `receiptHash`, `confirmationTextHash`, `screenshotHashes`)
+  - application `2a59f129-f64d-4c3a-863c-e2b73de3e712`: `submitted`; history `draft → awaiting_customer_approval → approved (staff) → submitted (worker)`
+  - worker log: `browser.job.outcome {"outcome":"submitted"}` and `browser.job.cycle {"claimed":1,"completed":1,"awaitingHandoff":0,"needsReview":0,"failed":0}`
+- **Auto-restart verified:** killed worker PID; supervisor logged `worker.exit` → `worker.restart_scheduled` → `worker.spawn`, new PID listening with `/health` 200 after ~2s. (First run exposed an unref'd restart timer bug; fixed and re-tested.)
+- **Render connectivity verified:** with `WORKER_API_BASE_URL=https://formpilot-api-ecor.onrender.com` and the Render `WORKER_API_TOKEN`, the worker started via `start-worker.bat`, fetched JWKS (`/internal/v1/workers/jwks` 200), logged `browser.worker.ready`, `/health` + `/ready` 200. Token was checked absent from `logs/browser-worker.log`.
+- **Autostart verified:** `install-worker-autostart.bat` registered Windows Scheduled Task `FormPilot Browser Worker` (State: Ready) to start hidden at logon with restart-on-failure settings; Startup-folder fallback exists if task registration is not permitted.
+- **Bundle:** `pnpm --filter @formpilot/worker build` + Chromium already installed via `npx playwright install chromium` (Playwright `chromium-1260`, headless shell present under `%LOCALAPPDATA%\ms-playwright`).

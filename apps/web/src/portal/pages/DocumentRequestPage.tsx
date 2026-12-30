@@ -178,7 +178,9 @@ export function DocumentRequestPage({ token }: DocumentRequestPageProps) {
             },
       );
       setNotice(
-        "Document uploaded. It is queued for a security scan and the request updates automatically.",
+        registered.status === "scan_pending"
+          ? "Document uploaded. It is queued for a security scan and the request updates automatically."
+          : "Document uploaded and accepted. ভাইরাস স্ক্যান (ClamAV/Vault) আপাতত বন্ধ থাকায় ডকুমেন্ট সরাসরি গ্রহণ করা হয়েছে।",
       );
 
       try {
@@ -296,8 +298,8 @@ export function DocumentRequestPage({ token }: DocumentRequestPageProps) {
 
       {allReady ? (
         <Alert variant="success" title="All requested documents are in place">
-          Nothing else is needed for this request. Your application can continue automatically once
-          the security scans finish.
+          Nothing else is needed for this request. Your application continues automatically once any
+          pending checks finish.
         </Alert>
       ) : null}
 
@@ -400,8 +402,10 @@ export function DocumentRequestPage({ token }: DocumentRequestPageProps) {
 
       <PortalCard title="What happens next" tone="muted">
         <ol className="space-y-2 text-xs leading-5 text-slate-600">
-          <li>1. Your document is uploaded to private quarantine storage.</li>
-          <li>2. A security scan runs before anything else can read the file.</li>
+          <li>1. Your document is uploaded to private storage.</li>
+          <li>
+            2. If security scanning is enabled, it runs before anything else can read the file.
+          </li>
           <li>
             3. When every requested document is accepted, the application continues automatically.
           </li>

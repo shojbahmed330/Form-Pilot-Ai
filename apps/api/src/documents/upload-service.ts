@@ -17,6 +17,13 @@ export type DocumentUploadServiceOptions = {
   supabase: SupabaseServerConfig;
   storage: DocumentStorageAdapter;
   now?: () => Date;
+  /**
+   * ClamAV/Vault scanning toggle (`DOCUMENT_SCAN_ENABLED=true`). Defaults to
+   * false because the Vault worker is not deployed: uploads are finalized
+   * directly into the private clean vault without a virus scan so the API and
+   * document workflows do not block. Set true only when a Vault worker runs.
+   */
+  scanEnabled?: boolean;
 };
 
 export type UploadDocumentInput = {
@@ -35,6 +42,8 @@ export type UploadDocumentResult = {
   documentVersionId: string;
   version: number;
   scanStatus: string;
+  /** True when ClamAV/Vault scanning is disabled and the upload was finalized directly. */
+  scanSkipped?: boolean;
   sha256: string;
   sizeBytes: number;
   mimeType: string;
@@ -46,6 +55,8 @@ const MAX_DOCX_BYTES = 52_428_800;
 const MAX_IMAGE_BYTES = 31_457_280;
 type AllowedUploadMime = "application/pdf" | "image/jpeg" | "image/png" | typeof WORD_DOCX_MIME;
 const QUARANTINE_BUCKET = "customer-document-quarantine";
+const CLEAN_BUCKET = "customer-document-vault";
+const SCAN_DISABLED_ENGINE = "scan_disabled";
 
 function query(values: Record<string, string>): string {
   return new URLSearchParams(values).toString();
@@ -120,12 +131,14 @@ export class DocumentUploadService {
   private readonly storage: DocumentStorageAdapter;
   private readonly now: () => Date;
   private readonly accessRepository: SupabaseDocumentAccessRepository;
+  private readonly scanEnabled: boolean;
 
   constructor(options: DocumentUploadServiceOptions) {
     this.client = new SupabaseRestClient(options.supabase);
     this.storage = options.storage;
     this.now = options.now ?? (() => new Date());
     this.accessRepository = new SupabaseDocumentAccessRepository(options.supabase);
+    this.scanEnabled = options.scanEnabled ?? false;
   }
 
   async upload(input: UploadDocumentInput): Promise<UploadDocumentResult> {
@@ -302,6 +315,20 @@ export class DocumentUploadService {
       throw new ApiError("dependency_unavailable", "Document registration response was invalid.");
     }
 
+    let scanStatus = registered.scan_status;
+    let scanSkipped = false;
+    if (!this.scanEnabled) {
+      scanStatus = await this.finalizeWithoutVirusScan({
+        documentVersionId: registered.document_version_id,
+        customerId: customer.customerId,
+        quarantinePath: objectPath,
+        bytes,
+        mimeType: detectedMime,
+        extension: extensionForMime(detectedMime),
+      });
+      scanSkipped = true;
+    }
+
     if (existingDocumentId !== null && Array.isArray(registered.removed_objects)) {
       for (const removed of registered.removed_objects) {
         if (
@@ -320,11 +347,87 @@ export class DocumentUploadService {
       documentId: registered.document_id,
       documentVersionId: registered.document_version_id,
       version: registered.version,
-      scanStatus: registered.scan_status,
+      scanStatus,
+      ...(scanSkipped ? { scanSkipped: true } : {}),
       sha256,
       sizeBytes: bytes.length,
       mimeType: detectedMime,
     };
+  }
+
+  /**
+   * ClamAV/Vault worker is not deployed, so the API finalizes uploads directly
+   * into the private clean vault and marks the version clean with the explicit
+   * `scan_disabled` engine label. The uploaded bytes were already validated by
+   * MIME magic bytes, size limits and SHA-256; no executable content is served.
+   */
+  private async finalizeWithoutVirusScan(input: {
+    documentVersionId: string;
+    customerId: string;
+    quarantinePath: string;
+    bytes: Buffer;
+    mimeType: string;
+    extension: string;
+  }): Promise<string> {
+    const cleanPath = `${input.customerId}/clean/${input.documentVersionId}.${input.extension}`;
+    try {
+      await this.storage.upload({
+        bucket: CLEAN_BUCKET,
+        path: cleanPath,
+        bytes: input.bytes,
+        contentType: input.mimeType,
+      });
+    } catch {
+      throw new ApiError("dependency_unavailable", "Document storage is unavailable.");
+    }
+
+    let marked: unknown;
+    try {
+      marked = await this.client.json<unknown>("/rest/v1/rpc/document_scan_mark_clean", {
+        method: "POST",
+        body: JSON.stringify({
+          p_document_version_id: input.documentVersionId,
+          p_engine: SCAN_DISABLED_ENGINE,
+          p_checked_at: this.now().toISOString(),
+          p_clean_bucket: CLEAN_BUCKET,
+          p_clean_path: cleanPath,
+        }),
+      });
+    } catch {
+      await this.storage.remove({ bucket: CLEAN_BUCKET, path: cleanPath }).catch(() => undefined);
+      throw new ApiError(
+        "dependency_unavailable",
+        "Document could not be finalized while virus scanning is disabled.",
+      );
+    }
+
+    // Quarantine copy is no longer referenced after mark_clean; remove best effort.
+    await this.storage
+      .remove({ bucket: QUARANTINE_BUCKET, path: input.quarantinePath })
+      .catch(() => undefined);
+
+    // The version insert enqueued a Vault scan job; mark it completed with an
+    // explicit scan_disabled marker so no queued vault job blocks or lingers.
+    await this.client
+      .request(
+        `/rest/v1/document_scan_jobs?document_version_id=eq.${encodeURIComponent(
+          input.documentVersionId,
+        )}&state=eq.queued`,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            state: "completed",
+            last_error_code: SCAN_DISABLED_ENGINE,
+            updated_at: this.now().toISOString(),
+          }),
+        },
+      )
+      .catch(() => undefined);
+
+    return isRecord(marked) && typeof marked.scan_status === "string"
+      ? marked.scan_status
+      : "clean";
   }
 
   private async requireDocumentStorageConsent(

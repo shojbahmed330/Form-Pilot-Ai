@@ -40,6 +40,34 @@ export type DeliverSmsWorkflowInput = {
   data?: Record<string, string>;
 };
 
+export type SmsWorkflowLogger = {
+  warn(event: string, fields?: Record<string, unknown>): void;
+  error(event: string, fields?: Record<string, unknown>): void;
+};
+
+/**
+ * Default structured stderr logger for SMS provider failures (Render captures
+ * stderr). Only safe fields are passed here: provider, purpose, attempt, error
+ * code, HTTP status and a sanitized/truncated provider body snippet (no
+ * credentials, phone numbers, OTPs or message text).
+ */
+export function createSmsConsoleLogger(): SmsWorkflowLogger {
+  const write = (level: "warn" | "error", event: string, fields?: Record<string, unknown>) => {
+    const line = JSON.stringify({
+      level,
+      time: new Date().toISOString(),
+      service: "formpilot-api",
+      event,
+      ...(fields ?? {}),
+    });
+    process.stderr.write(`${line}\n`);
+  };
+  return {
+    warn: (event, fields) => write("warn", event, fields),
+    error: (event, fields) => write("error", event, fields),
+  };
+}
+
 export type SmsWorkflowServiceOptions = {
   supabase: SupabaseServerConfig;
   config: SmsWorkflowConfig;
@@ -48,6 +76,7 @@ export type SmsWorkflowServiceOptions = {
   sleep?: (ms: number) => Promise<void>;
   maxAttempts?: number;
   retryBaseMs?: number;
+  logger?: SmsWorkflowLogger;
 };
 
 export class SmsWorkflowError extends Error {
@@ -143,6 +172,7 @@ export class SmsWorkflowService {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly maxAttempts: number;
   private readonly retryBaseMs: number;
+  private readonly logger: SmsWorkflowLogger;
 
   constructor(options: SmsWorkflowServiceOptions) {
     this.client = new SupabaseRestClient(options.supabase);
@@ -151,6 +181,10 @@ export class SmsWorkflowService {
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.maxAttempts = options.maxAttempts ?? 3;
     this.retryBaseMs = options.retryBaseMs ?? 250;
+    this.logger = options.logger ?? {
+      warn: () => undefined,
+      error: () => undefined,
+    };
     if (!Number.isInteger(this.maxAttempts) || this.maxAttempts < 1 || this.maxAttempts > 5) {
       throw new Error("SMS workflow maxAttempts must be between 1 and 5.");
     }
@@ -209,7 +243,10 @@ export class SmsWorkflowService {
     });
 
     let lastErrorCode = "sms_provider_failed";
+    let lastHttpStatus: number | undefined;
+    let lastProviderSnippet: string | undefined;
     let attempts = 0;
+    const provider = this.transport?.config.provider ?? "unknown";
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       attempts = attempt;
       try {
@@ -237,12 +274,23 @@ export class SmsWorkflowService {
       } catch (error) {
         if (error instanceof SmsTransportError) {
           lastErrorCode = error.code;
-          if (error.retryable && attempt < this.maxAttempts) {
-            await this.sleep(this.retryBaseMs * 2 ** (attempt - 1));
-            continue;
-          }
+          lastHttpStatus = error.httpStatus;
+          lastProviderSnippet = error.providerSnippet;
         } else {
           lastErrorCode = "sms_provider_failed";
+        }
+        this.logger.warn("sms.provider_error", {
+          provider,
+          purpose: input.purpose,
+          attempt,
+          errorCode: lastErrorCode,
+          ...(lastHttpStatus === undefined ? {} : { httpStatus: lastHttpStatus }),
+          ...(lastProviderSnippet === undefined ? {} : { providerSnippet: lastProviderSnippet }),
+          ...(error instanceof SmsTransportError ? { retryable: error.retryable } : {}),
+        });
+        if (error instanceof SmsTransportError && error.retryable && attempt < this.maxAttempts) {
+          await this.sleep(this.retryBaseMs * 2 ** (attempt - 1));
+          continue;
         }
         break;
       }
@@ -256,6 +304,17 @@ export class SmsWorkflowService {
     await this.recordEvent(deliveryId, "failed", {
       error_code: lastErrorCode,
       attempts,
+      ...(lastHttpStatus === undefined ? {} : { provider_status: lastHttpStatus }),
+      ...(lastProviderSnippet === undefined ? {} : { provider_body: lastProviderSnippet }),
+    });
+    this.logger.error("sms.delivery_failed", {
+      deliveryId,
+      provider,
+      purpose: input.purpose,
+      attempts,
+      errorCode: lastErrorCode,
+      ...(lastHttpStatus === undefined ? {} : { httpStatus: lastHttpStatus }),
+      ...(lastProviderSnippet === undefined ? {} : { providerSnippet: lastProviderSnippet }),
     });
     return {
       deliveryId,
@@ -341,6 +400,7 @@ export type SmsWorkflowRuntimeOptions = {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
+  logger?: SmsWorkflowLogger;
 };
 
 export function loadSmsWorkflowService(
@@ -368,6 +428,7 @@ export function loadSmsWorkflowService(
       ...(transport.config.from === undefined ? {} : { from: transport.config.from }),
     },
     transport,
+    logger: options.logger ?? createSmsConsoleLogger(),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
   });

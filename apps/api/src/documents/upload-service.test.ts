@@ -48,6 +48,7 @@ type FetchState = {
   deletedStatus?: string;
   deletionPending?: boolean;
   storageUploadFails?: boolean;
+  markCleanStatus?: number;
   replaceable?: boolean;
   removedObjects?: Array<{ bucket: string; path: string }>;
 };
@@ -102,6 +103,18 @@ function createFetch(state: FetchState = {}) {
     if (url.endsWith("/rest/v1/rpc/service_customer_document_replaceable")) {
       return jsonResponse(state.replaceable ?? true);
     }
+    if (url.endsWith("/rest/v1/rpc/document_scan_mark_clean")) {
+      if (state.markCleanStatus !== undefined && state.markCleanStatus >= 400) {
+        return jsonResponse({ message: "mark failed" }, state.markCleanStatus);
+      }
+      const requestBody = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      return jsonResponse({
+        document_version_id: requestBody.p_document_version_id,
+        scan_status: "clean",
+        clean_storage_bucket: requestBody.p_clean_bucket,
+        clean_storage_path: requestBody.p_clean_path,
+      });
+    }
     if (
       url.endsWith("/rest/v1/rpc/service_customer_register_document_version") ||
       url.endsWith("/rest/v1/rpc/service_customer_replace_document_version")
@@ -150,7 +163,7 @@ function createStorage(state: FetchState = {}) {
   return { storage, uploads, removals };
 }
 
-function createService(state: FetchState = {}) {
+function createService(state: FetchState = {}, options: { scanEnabled?: boolean } = {}) {
   const fetchState = createFetch(state);
   const storageState = createStorage(state);
   const service = new DocumentUploadService({
@@ -160,6 +173,7 @@ function createService(state: FetchState = {}) {
       fetchImpl: fetchState.fetchImpl,
     },
     storage: storageState.storage,
+    scanEnabled: options.scanEnabled ?? false,
   });
   return { service, ...fetchState, ...storageState };
 }
@@ -245,7 +259,9 @@ describe("DocumentUploadService", () => {
       bytes: pdfBytes,
     });
 
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(2);
+    expect(uploads[1]).toMatchObject({ bucket: "customer-document-vault" });
+    expect(result).toMatchObject({ scanStatus: "clean", scanSkipped: true });
     const registerCall = calls.find((call) =>
       call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
     );
@@ -277,13 +293,19 @@ describe("DocumentUploadService", () => {
       bytes: docxBytes,
     });
 
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(2);
     expect(uploads[0]).toMatchObject({
       bucket: "customer-document-quarantine",
       contentType: docxMime,
       size: docxBytes.length,
     });
     expect(uploads[0]!.path.endsWith(".docx")).toBe(true);
+    expect(uploads[1]).toMatchObject({
+      bucket: "customer-document-vault",
+      contentType: docxMime,
+      size: docxBytes.length,
+    });
+    expect(uploads[1]!.path).toBe(`${customerId}/clean/${documentVersionId}.docx`);
     const registerCall = calls.find((call) =>
       call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
     );
@@ -306,8 +328,8 @@ describe("DocumentUploadService", () => {
     );
   });
 
-  it("uploads validated bytes to private quarantine and registers via the service RPC", async () => {
-    const { service, uploads, calls } = createService();
+  it("finalizes uploads without ClamAV by default and marks the clean copy explicitly", async () => {
+    const { service, uploads, calls, removals } = createService();
 
     const result = await service.upload({
       principal: customer,
@@ -316,7 +338,7 @@ describe("DocumentUploadService", () => {
       bytes: pdfBytes,
     });
 
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(2);
     expect(uploads[0]).toMatchObject({
       bucket: "customer-document-quarantine",
       contentType: "application/pdf",
@@ -324,6 +346,12 @@ describe("DocumentUploadService", () => {
     });
     expect(uploads[0]!.path.startsWith(`${customerId}/`)).toBe(true);
     expect(uploads[0]!.path.endsWith(".pdf")).toBe(true);
+    expect(uploads[1]).toMatchObject({
+      bucket: "customer-document-vault",
+      contentType: "application/pdf",
+      size: pdfBytes.length,
+    });
+    expect(uploads[1]!.path).toBe(`${customerId}/clean/${documentVersionId}.pdf`);
 
     const registerCall = calls.find((call) =>
       call.url.endsWith("/rest/v1/rpc/service_customer_register_document_version"),
@@ -342,14 +370,70 @@ describe("DocumentUploadService", () => {
       p_storage_path: uploads[0]!.path,
     });
 
+    const markCleanCall = calls.find((call) =>
+      call.url.endsWith("/rest/v1/rpc/document_scan_mark_clean"),
+    );
+    expect(markCleanCall).toBeDefined();
+    expect(JSON.parse(String(markCleanCall!.init.body))).toMatchObject({
+      p_document_version_id: documentVersionId,
+      p_engine: "scan_disabled",
+      p_clean_bucket: "customer-document-vault",
+      p_clean_path: `${customerId}/clean/${documentVersionId}.pdf`,
+    });
+    expect(removals).toContainEqual({
+      bucket: "customer-document-quarantine",
+      path: uploads[0]!.path,
+    });
+
     expect(result).toMatchObject({
       documentId,
       documentVersionId,
       version: 1,
-      scanStatus: "pending",
+      scanStatus: "clean",
+      scanSkipped: true,
       mimeType: "application/pdf",
       sizeBytes: pdfBytes.length,
     });
+  });
+
+  it("keeps the pending Vault scan flow when DOCUMENT_SCAN_ENABLED=true", async () => {
+    const { service, uploads, calls, removals } = createService({}, { scanEnabled: true });
+
+    const result = await service.upload({
+      principal: customer,
+      category: "passport",
+      mimeType: "application/pdf",
+      bytes: pdfBytes,
+    });
+
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]).toMatchObject({ bucket: "customer-document-quarantine" });
+    expect(calls.some((call) => call.url.endsWith("/rest/v1/rpc/document_scan_mark_clean"))).toBe(
+      false,
+    );
+    expect(removals).toEqual([]);
+    expect(result).toMatchObject({ scanStatus: "pending" });
+    expect(result.scanSkipped).toBeUndefined();
+  });
+
+  it("fails safely and removes the clean copy when mark_clean fails", async () => {
+    const { service, uploads, removals } = createService({ markCleanStatus: 500 });
+
+    await expectApiError(
+      () =>
+        service.upload({
+          principal: customer,
+          category: "passport",
+          mimeType: "application/pdf",
+          bytes: pdfBytes,
+        }),
+      "dependency_unavailable",
+      503,
+    );
+    expect(uploads).toHaveLength(2);
+    expect(removals).toEqual([
+      { bucket: "customer-document-vault", path: `${customerId}/clean/${documentVersionId}.pdf` },
+    ]);
   });
 
   it("fails closed without document_storage consent", async () => {
@@ -577,7 +661,8 @@ describe("POST /v1/documents/upload route", () => {
       documentId,
       documentVersionId,
       version: 1,
-      scanStatus: "pending",
+      scanStatus: "clean",
+      scanSkipped: true,
     });
     await app.close();
   });

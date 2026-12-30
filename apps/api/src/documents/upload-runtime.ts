@@ -7,6 +7,14 @@ export type DocumentUploadRuntimeOptions = {
 };
 
 /**
+ * Virus scanning is disabled by default because the Vault/ClamAV worker is not
+ * deployed. Set DOCUMENT_SCAN_ENABLED=true only when that worker is running.
+ */
+export function parseDocumentScanEnabled(env: Record<string, string | undefined>): boolean {
+  return env.DOCUMENT_SCAN_ENABLED?.trim().toLowerCase() === "true";
+}
+
+/**
  * Wires API-mediated document upload when Supabase (auth/database) and the
  * selected storage provider are configured. Missing Supabase config leaves the
  * upload route disabled; partial configuration fails startup.
@@ -37,6 +45,7 @@ export function loadDocumentUploadService(
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     },
     storage: runtime.storage,
+    scanEnabled: parseDocumentScanEnabled(env),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
 }

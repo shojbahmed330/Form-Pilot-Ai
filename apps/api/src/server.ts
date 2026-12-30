@@ -7,7 +7,7 @@ import { loadStaffChatService } from "./chat/chat-service.js";
 import { loadApiEnv } from "./config/env.js";
 import { loadDocumentRequestDependencies } from "./document-requests/runtime.js";
 import { loadDocumentAccessDependencies } from "./documents/runtime.js";
-import { loadDocumentUploadService } from "./documents/upload-runtime.js";
+import { loadDocumentUploadService, parseDocumentScanEnabled } from "./documents/upload-runtime.js";
 import { loadHandoffDependencies } from "./handoffs/runtime.js";
 import { loadBrowserRelayService } from "./handoffs/relay-service.js";
 import { loadEmailRuntimeDependencies } from "./notifications/runtime.js";
@@ -62,6 +62,7 @@ if (workerApi !== undefined && orchestrator !== undefined) {
     await orchestrator.resumeAfterBackgroundAi({ tenantId, jobId: automationJobId });
   });
 }
+const documentScanEnabled = parseDocumentScanEnabled(process.env);
 const app = buildApp({
   logger: createLoggerOptions(env.logLevel),
   corsAllowedOrigins,
@@ -81,6 +82,13 @@ const app = buildApp({
   ...(auditArchives === undefined ? {} : { auditArchives }),
   ...(workerApi === undefined ? {} : { workerApi }),
 });
+
+if (documentUpload !== undefined && !documentScanEnabled) {
+  app.log.warn(
+    { event: "document.scan_disabled" },
+    "ClamAV/Vault scanning is disabled (DOCUMENT_SCAN_ENABLED is not true); uploaded documents are finalized directly without virus scanning.",
+  );
+}
 
 let documentResumeTimer: ReturnType<typeof setInterval> | undefined;
 let documentResumeRunning = false;

@@ -265,6 +265,100 @@ describe("SMS transport configuration and phone helpers", () => {
     ).rejects.toMatchObject({ code: "sms_provider_failed", retryable: false });
   });
 
+  it("logs provider HTTP status/body safely on failures without leaking secrets or OTPs", async () => {
+    const outbox: Array<Record<string, unknown>> = [];
+    const events: Array<Record<string, unknown>> = [];
+    const logs: Array<{ level: string; event: string; fields: Record<string, unknown> }> = [];
+    const supabaseFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const method = init.method ?? "GET";
+      if (url.pathname === "/rest/v1/sms_delivery_outbox" && method === "POST") {
+        const id = `sms-outbox-${outbox.length + 1}`;
+        outbox.push({ id, ...(JSON.parse(String(init.body)) as Record<string, unknown>) });
+        return jsonResponse([{ id }], 201);
+      }
+      if (url.pathname === "/rest/v1/sms_delivery_outbox" && method === "PATCH") {
+        const id = (url.searchParams.get("id") ?? "").replace("eq.", "");
+        const row = outbox.find((entry) => entry.id === id);
+        if (row !== undefined) {
+          Object.assign(row, JSON.parse(String(init.body)) as Record<string, unknown>);
+        }
+        return new Response("", { status: 200 });
+      }
+      if (url.pathname === "/rest/v1/sms_delivery_events" && method === "POST") {
+        events.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response("", { status: 201 });
+      }
+      return jsonResponse({ message: "unhandled" }, 404);
+    };
+    const transport = createSmsTransport(
+      {
+        provider: "smsbangladesh",
+        enabled: true,
+        apiUrl: "https://panel.smsbangladesh.com/api",
+        user: "formpilot-user",
+        password: "formpilot-secret-password",
+        timeoutMs: 5000,
+      },
+      {
+        fetchImpl: (async () =>
+          new Response(
+            `<html><body>504 Gateway Time-out for user=formpilot-user&password=formpilot-secret-password phone=8801712345678 text=FormPilot: 123456 code</body></html>`,
+            { status: 504, headers: { "content-type": "text/html" } },
+          )) as unknown as typeof fetch,
+      },
+    );
+    const service = new SmsWorkflowService({
+      supabase: {
+        url: "https://project.supabase.test",
+        serviceRoleKey: "s".repeat(40),
+        fetchImpl: supabaseFetch as unknown as typeof fetch,
+      },
+      config: { liveDeliveryEnabled: true },
+      transport,
+      sleep: async () => undefined,
+      logger: {
+        warn: (event, fields) => logs.push({ level: "warn", event, fields: fields ?? {} }),
+        error: (event, fields) => logs.push({ level: "error", event, fields: fields ?? {} }),
+      },
+    });
+
+    const failed = await service.deliver({
+      purpose: "connect_otp",
+      recipientPhone: "01712345678",
+      data: { code: "123456", expires_minutes: "10" },
+    });
+    expect(failed).toMatchObject({ status: "failed", errorCode: "sms_provider_failed" });
+    expect(outbox[0]).toMatchObject({ status: "failed", attempt_count: 3 });
+    const providerLogs = logs.filter((entry) => entry.event === "sms.provider_error");
+    expect(providerLogs).toHaveLength(3);
+    expect(providerLogs[0]!.fields).toMatchObject({
+      provider: "smsbangladesh",
+      purpose: "connect_otp",
+      attempt: 1,
+      errorCode: "sms_provider_failed",
+      httpStatus: 504,
+      retryable: true,
+    });
+    expect(String(providerLogs[0]!.fields.providerSnippet)).toContain("504 Gateway Time-out");
+    const failedEvent = events.find((entry) => entry.event === "failed");
+    expect(failedEvent).toMatchObject({
+      event: "failed",
+      metadata: {
+        error_code: "sms_provider_failed",
+        attempts: 3,
+        provider_status: 504,
+        provider_body: expect.stringContaining("504 Gateway Time-out"),
+      },
+    });
+    const logged = JSON.stringify({ logs, outbox, events });
+    expect(logged).not.toContain("formpilot-secret-password");
+    expect(logged).not.toContain("formpilot-user");
+    expect(logged).not.toContain("123456");
+    expect(logged).not.toContain("1712345678");
+    expect(providerLogs[0]!.fields.providerSnippet).toContain("[redacted]");
+  });
+
   it("marks rate-limit and server errors as retryable, and rejects disabled providers", async () => {
     const rateLimited = createSmsTransport(
       {

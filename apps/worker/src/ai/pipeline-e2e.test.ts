@@ -483,6 +483,8 @@ describe("local background pipeline E2E (upload, scan, background AI, retry, aud
     const uploadService = new DocumentUploadService({
       supabase: { url: supabaseUrl, serviceRoleKey, fetchImpl: dbTypeFetch },
       storage: storageAdapter,
+      // This synthetic pipeline test exercises the Vault scan worker path.
+      scanEnabled: true,
     });
     const { privateKey } = generateKeyPairSync("ed25519");
     const issuer = createJobTokenIssuer({

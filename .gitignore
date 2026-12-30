@@ -6,6 +6,9 @@ coverage/
 .env
 .env.*
 !.env.example
+scripts/windows-worker/.env
+scripts/windows-worker/.run/
+scripts/windows-worker/logs/
 *.log
 supabase/.branches/
 supabase/.temp/

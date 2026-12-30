@@ -14,7 +14,7 @@
 |---|---|---|
 | Typed QR Print API client | `apps/api/src/qrprint/client.ts` | `createShop`, `rotateApiKey`, `getShop`, `getSettings`, `updateSettings`, `listOrders`, `getSummary`, `createPrintLink`; 45s timeout (QR Print's free Render instance can need tens of seconds to wake from sleep); `X-Admin-Token` for admin calls; `Authorization: Bearer qrp_live_...` for shop calls; error messages never contain credentials or bodies. 502/503/504 and timeouts map to a Bangla "QR Print is waking up, retry in 30–60s" message. |
 | Secret encryption | `apps/api/src/qrprint/crypto.ts` | AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`, base64url) for shop API keys and webhook secrets. Key material: `QRPRINT_STORAGE_KEY` or fallback `QRPRINT_ADMIN_TOKEN` (SHA-256 derived). |
-| Webhook verification/parsing | `apps/api/src/qrprint/webhook.ts` | `sha256=<hex>` HMAC-SHA256 over the exact raw body with `timingSafeEqual`; validates event header/body, `shop_id`, `order` fields and status enum. |
+| Webhook verification/parsing | `apps/api/src/qrprint/webhook.ts` | `sha256=<hex>` HMAC-SHA256 over the exact raw body using key `SHA256(webhook_secret)` (raw digest or lowercase hex; legacy raw-secret key also accepted for older QR Print builds), constant-time compare; validates event header/body, `shop_id`, `order` fields and status enum. |
 | Service | `apps/api/src/qrprint/service.ts` | Role/ownership checks, overview aggregation with brief cache, connect/rotate/settings/print-link, webhook handler with `order_id` upsert, Bangla error mapping, local-ledger fallback. |
 | Routes | `apps/api/src/qrprint/routes.ts` | Staff endpoints + `POST /hooks/qrprint` (scoped raw buffer parser, 64KB body limit). Wired in `app.ts` and `server.ts` via `loadQrPrintService(process.env)`. |
 | Database | `supabase/migrations/20261215770000_qrprint_integration.sql` | `qrprint_shop_links` (one per FormPilot shop, unique `qrprint_shop_id`, encrypted API key + webhook secret) and `qrprint_orders` (unique `order_id`, status check, indexes). RLS enabled; no `anon`/`authenticated` access; `service_role` only. |
@@ -55,7 +55,7 @@ Restart the API afterwards. For the hosted API, set the same variables in the AP
 
 ## 4. Webhook flow
 
-1. QR Print posts JSON to `POST /hooks/qrprint` with `X-QRPrint-Event` and `X-QRPrint-Signature: sha256=<HMAC-SHA256(webhook_secret, raw body)>`.
+1. QR Print posts JSON to `POST /hooks/qrprint` with `X-QRPrint-Event` and `X-QRPrint-Signature: sha256=<HMAC-SHA256(SHA256(webhook_secret), raw body)>` (key = SHA-256 digest of the webhook secret; the receiver also accepts the lowercase hex form of that key and the legacy raw-secret key).
 2. The route parses the body as a raw buffer (encapsulated parser), the service validates the event header/body match, looks up the link by `shop_id`, decrypts the stored webhook secret, and verifies the signature in constant time.
 3. The order is upserted into `qrprint_orders` on `order_id` (`resolution=merge-duplicates`), so retries (QR Print retries 3×) and later events for the same order update one row instead of duplicating. Status must be one of `pending|queued|printing|done|failed|cancelled`.
 4. `200 {ok:true}` is returned right after the upsert.

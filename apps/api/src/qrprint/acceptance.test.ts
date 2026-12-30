@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import type { SessionResolver } from "../auth/session.js";
@@ -583,8 +583,11 @@ describe("QR Print integration acceptance", () => {
       sent_at: "2026-12-29T10:00:01.000Z",
     };
     const rawBody = JSON.stringify(payload);
+    // QR Print signs with HMAC(key = SHA256(webhook_secret), raw body).
     const sign = (secret: string, body: string) =>
-      `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+      `sha256=${createHmac("sha256", createHash("sha256").update(secret).digest())
+        .update(body)
+        .digest("hex")}`;
     world.shops.get("qrp_shop_1")?.orders.push(order);
 
     const webhook = (signature: string, body = rawBody, event = "print.done") =>

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { QRPRINT_ORDER_STATUSES, type QrPrintOrderData, type QrPrintOrderStatus } from "./types.js";
 
 const EVENT_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -18,6 +18,20 @@ export type QrPrintWebhookPayload = {
 };
 
 /**
+ * Candidate HMAC keys for a QR Print webhook secret.
+ *
+ * QR Print now signs with `HMAC(key = SHA256(webhook_secret), body)` where the
+ * key is the SHA-256 digest of the secret. Accept both the raw 32-byte digest
+ * and its lowercase hex encoding (some HMAC helpers take hex text), plus the
+ * legacy raw-secret key used by older QR Print builds so an in-flight upgrade
+ * never drops a legitimate webhook. All variants require the same secret.
+ */
+function candidateWebhookKeys(secret: string): Buffer[] {
+  const digest = createHash("sha256").update(secret, "utf8").digest();
+  return [digest, Buffer.from(digest.toString("hex"), "utf8"), Buffer.from(secret, "utf8")];
+}
+
+/**
  * Verifies `X-QRPrint-Signature: sha256=<hex>` over the exact raw request body
  * using the shop's stored webhook secret. Uses a constant-time comparison.
  */
@@ -30,8 +44,14 @@ export function verifyQrPrintSignature(
   const match = /^sha256=([0-9a-fA-F]{64})$/.exec(signatureHeader.trim());
   if (match === null || match[1] === undefined) return false;
   const provided = Buffer.from(match[1], "hex");
-  const expected = createHmac("sha256", secret).update(rawBody).digest();
-  return provided.length === expected.length && timingSafeEqual(provided, expected);
+  if (provided.length !== 32) return false;
+  for (const key of candidateWebhookKeys(secret)) {
+    const expected = createHmac("sha256", key).update(rawBody).digest();
+    if (expected.length === provided.length && timingSafeEqual(provided, expected)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function normalizeQrPrintEventHeader(value: string | string[] | undefined): string | null {
