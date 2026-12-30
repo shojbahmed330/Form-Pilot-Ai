@@ -189,7 +189,7 @@ describe("email workflows (Resend backend-only, manual token fallback)", () => {
 
   it("sends through Resend when domain-verified, retrying safe transient failures", async () => {
     const fake = createFakeSupabase();
-    const calls: Array<{ to: string; subject: string; text: string }> = [];
+    const calls: Array<{ to: string; subject: string; text: string; html?: string }> = [];
     let attempts = 0;
     const transport = liveTransport(async (message) => {
       calls.push(message);
@@ -228,6 +228,10 @@ describe("email workflows (Resend backend-only, manual token fallback)", () => {
       to: "customer@example.test",
       subject: "Application update: CSE Application",
     });
+    expect(calls[1]!.html).toContain("<!doctype html>");
+    expect(calls[1]!.html).toContain("APPLICATION UPDATE");
+    expect(calls[1]!.html).toContain("CSE Application");
+    expect(calls[1]!.html).toContain("ready for submission");
     expect(fake.outbox[0]).toMatchObject({
       status: "sent",
       attempt_count: 2,
@@ -312,7 +316,7 @@ describe("email workflows (Resend backend-only, manual token fallback)", () => {
 
   it("sends approval OTP codes by email without storing the code in outbox rows", async () => {
     const fake = createFakeSupabase();
-    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    const sent: Array<{ to: string; subject: string; text: string; html?: string }> = [];
     const workflows = service(fake, {
       transport: liveTransport(async (message) => {
         sent.push(message);
@@ -346,6 +350,9 @@ describe("email workflows (Resend backend-only, manual token fallback)", () => {
     });
     expect(sent[0]!.text).toContain("123456");
     expect(sent[0]!.text).toContain("University application");
+    expect(sent[0]!.html).toContain("123456");
+    expect(sent[0]!.html).toContain("University application");
+    expect(sent[0]!.html).toContain("APPROVAL CODE");
     expect(JSON.stringify(fake.outbox)).not.toContain("123456");
     expect(JSON.stringify(fake.outbox)).not.toContain("customer@example.test");
     expect(fake.outbox[0]).toMatchObject({

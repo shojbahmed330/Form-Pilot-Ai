@@ -161,7 +161,7 @@ function authService(
 describe("auth email workflows integration", () => {
   it("registers a customer through Supabase admin link generation and sends verification via EmailWorkflowService", async () => {
     const fake = createFakeBackend();
-    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    const sent: Array<{ to: string; subject: string; text: string; html?: string }> = [];
     const emailWorkflows = baseEmailWorkflows(fake, {
       live: true,
       send: async (message) => {
@@ -192,6 +192,9 @@ describe("auth email workflows integration", () => {
       subject: "Verify your FormPilot email address",
     });
     expect(sent[0]!.text).toContain("type=signup&token=hashed-token");
+    expect(sent[0]!.html).toContain("<!doctype html>");
+    expect(sent[0]!.html).toContain("VERIFY EMAIL");
+    expect(sent[0]!.html).toContain("Verify email address");
     expect(JSON.stringify(result)).not.toContain("hashed-token");
   });
 
@@ -303,7 +306,7 @@ describe("auth email workflows integration", () => {
 
   it("emails a linked customer a magic access invitation and fails closed when unlinked or disabled", async () => {
     const fake = createFakeBackend();
-    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    const sent: Array<{ to: string; subject: string; text: string; html?: string }> = [];
     const emailWorkflows = baseEmailWorkflows(fake, {
       live: true,
       send: async (message) => {
@@ -333,6 +336,9 @@ describe("auth email workflows integration", () => {
     expect(sent[0]!.text).toContain("Example Business");
     expect(sent[0]!.text).toContain("Owner Person");
     expect(sent[0]!.text).toContain("type=magiclink");
+    expect(sent[0]!.html).toContain("<!doctype html>");
+    expect(sent[0]!.html).toContain("PORTAL INVITE");
+    expect(sent[0]!.html).toContain("Open customer portal");
     expect(
       fake.calls.some(
         (call) =>

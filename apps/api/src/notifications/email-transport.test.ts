@@ -64,6 +64,49 @@ describe("provider-neutral email transport (Resend-compatible)", () => {
     expect(JSON.stringify(transport.config)).toContain("synthetic-resend-key-not-real");
   });
 
+  it("sends the optional HTML body to Resend and rejects malformed HTML", async () => {
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        text: string;
+        html?: string;
+      };
+      expect(body.html).toBe("<!doctype html><html><body><p>Hello</p></body></html>");
+      expect(body.text).toBe("Hello");
+      return new Response(JSON.stringify({ id: "email-html-1" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const transport = createEmailTransport(parseEmailTransportEnv(enabledEnv)!, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(
+      transport.send({
+        to: "customer@example.test",
+        subject: "Welcome",
+        text: "Hello",
+        html: "<!doctype html><html><body><p>Hello</p></body></html>",
+      }),
+    ).resolves.toEqual({ provider: "resend", providerMessageId: "email-html-1" });
+
+    await expect(
+      transport.send({
+        to: "customer@example.test",
+        subject: "Welcome",
+        text: "Hello",
+        html: "   ",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_email_message" });
+    await expect(
+      transport.send({
+        to: "customer@example.test",
+        subject: "Welcome",
+        text: "Hello",
+        html: `<p>${"a".repeat(100_001)}</p>`,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_email_message" });
+  });
+
   it("rejects invalid messages and classifies provider failures safely", async () => {
     const transport = createEmailTransport(parseEmailTransportEnv(enabledEnv)!, {
       fetchImpl: (async () => new Response("rate limited", { status: 429 })) as typeof fetch,

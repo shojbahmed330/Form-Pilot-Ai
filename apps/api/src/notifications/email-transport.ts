@@ -11,6 +11,8 @@ export type EmailMessage = {
   to: string;
   subject: string;
   text: string;
+  /** Optional branded HTML body; clients fall back to `text` when omitted. */
+  html?: string;
 };
 
 export type EmailSendResult = {
@@ -51,6 +53,15 @@ const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 function hasControlCharacter(value: string): boolean {
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
+    if (codePoint < 32 || codePoint === 127) return true;
+  }
+  return false;
+}
+
+function hasDisallowedHtmlControlCharacter(value: string): boolean {
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (codePoint === 9 || codePoint === 10 || codePoint === 13) continue;
     if (codePoint < 32 || codePoint === 127) return true;
   }
   return false;
@@ -209,10 +220,21 @@ function validateMessage(message: EmailMessage): EmailMessage {
   ) {
     throw new EmailTransportError("invalid_email_message", "Email message body is invalid.");
   }
+  if (message.html !== undefined) {
+    if (
+      typeof message.html !== "string" ||
+      message.html.trim().length === 0 ||
+      message.html.length > 100_000 ||
+      hasDisallowedHtmlControlCharacter(message.html)
+    ) {
+      throw new EmailTransportError("invalid_email_message", "Email HTML body is invalid.");
+    }
+  }
   return {
     to: message.to.trim(),
     subject: message.subject.trim(),
     text: message.text,
+    ...(message.html === undefined ? {} : { html: message.html }),
   };
 }
 
@@ -245,6 +267,7 @@ export function createEmailTransport(
             to: [validated.to],
             subject: validated.subject,
             text: validated.text,
+            ...(validated.html === undefined ? {} : { html: validated.html }),
           }),
           signal: controller.signal,
         });

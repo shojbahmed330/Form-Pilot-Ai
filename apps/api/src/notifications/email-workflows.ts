@@ -6,6 +6,7 @@ import {
   parseEmailTransportEnv,
   type EmailTransport,
 } from "./email-transport.js";
+import { renderEmailHtml } from "./email-templates.js";
 
 export const EMAIL_WORKFLOW_PURPOSES = [
   "staff_invitation",
@@ -459,6 +460,12 @@ export class EmailWorkflowService {
       .map((line) => interpolate(line, data))
       .join("\n")
       .slice(0, 20_000);
+    const html = renderEmailHtml({
+      purpose: input.purpose,
+      subject,
+      data,
+      ...(data.action_url === undefined ? {} : { actionUrl: data.action_url }),
+    });
 
     const manualDelivery: ManualDeliveryPayload = {
       subject,
@@ -520,6 +527,7 @@ export class EmailWorkflowService {
           to: recipient.email,
           subject,
           text,
+          html,
         });
         await this.updateOutboxRow(deliveryId, {
           status: "sent",
