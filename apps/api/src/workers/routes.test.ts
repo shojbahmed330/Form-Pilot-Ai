@@ -262,7 +262,7 @@ describe("worker API mediation routes", () => {
       url: "/internal/v1/workers/jwks",
       headers: { authorization: "Bearer wrong-token" },
     });
-    expect(wrong.statusCode).toBe(403);
+    expect(wrong.statusCode).toBe(401);
 
     const ok = await app.inject({
       method: "GET",
@@ -303,7 +303,7 @@ describe("worker API mediation routes", () => {
         authorization: "Bearer synthetic-shop-pc-3-token-0123456789abcdef",
       },
     });
-    expect(unknown.statusCode).toBe(403);
+    expect(unknown.statusCode).toBe(401);
     await app.close();
   });
 

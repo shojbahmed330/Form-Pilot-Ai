@@ -51,6 +51,7 @@ import {
 import { TextField } from "../portal/components/TextField";
 import { QrPrintPanel } from "./QrPrintPanel";
 import { StaffChatPanel } from "./StaffChatPanel";
+import { SuperAdminWorkerTokensPanel } from "./SuperAdminWorkerTokensPanel";
 
 type StaffPage =
   | "chat"
@@ -61,6 +62,7 @@ type StaffPage =
   | "integrations"
   | "qrprint"
   | "settings"
+  | "super-admin"
   | "not-found";
 
 const CUSTOMER_GRANT_PURPOSE_LABELS: Record<string, string> = {
@@ -362,6 +364,12 @@ const NAV_ITEMS: Array<{
     roles: ["owner", "admin"],
   },
   { id: "settings", href: "/app/settings", label: "Settings", roles: ["owner", "admin"] },
+  {
+    id: "super-admin",
+    href: "/app/super-admin",
+    label: "Worker Tokens",
+    roles: ["owner", "admin", "operator", "reviewer"],
+  },
 ];
 
 function resolvePage(pathname: string): StaffPage {
@@ -377,6 +385,7 @@ function resolvePage(pathname: string): StaffPage {
   if (normalized === "/app/integrations") return "integrations";
   if (normalized === "/app/qrprint") return "qrprint";
   if (normalized === "/app/settings") return "settings";
+  if (normalized === "/app/super-admin") return "super-admin";
   return "not-found";
 }
 
@@ -1203,8 +1212,17 @@ export function StaffApp({ pathname }: { pathname: string }) {
     );
   }
 
-  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(workspace.role));
-  const effectivePage = page === "chat" && workspace.role === "reviewer" ? "overview" : page;
+  const visibleNav = NAV_ITEMS.filter(
+    (item) =>
+      item.roles.includes(workspace.role) &&
+      (item.id !== "super-admin" || workspace.platformSuperAdmin),
+  );
+  const effectivePage =
+    page === "chat" && workspace.role === "reviewer"
+      ? "overview"
+      : page === "super-admin" && !workspace.platformSuperAdmin
+        ? "not-found"
+        : page;
   const applicationTasks = buildApplicationTasks(
     workspace.role,
     workspace.applications,
@@ -1399,7 +1417,9 @@ export function StaffApp({ pathname }: { pathname: string }) {
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
               {effectivePage === "qrprint"
                 ? "à¦¦à§‹à¦•à¦¾à¦¨à§‡à¦° QR Print à¦¸à¦‚à¦¯à§‹à¦—, à¦•à¦¾à¦¸à§à¦Ÿà¦®à¦¾à¦° QR/à¦²à¦¿à¦‚à¦•, à¦†à¦œà¦•à§‡à¦° à¦¹à¦¿à¦¸à¦¾à¦¬, à¦…à¦°à§à¦¡à¦¾à¦° à¦“ à¦¦à¦¾à¦® à¦à¦• à¦œà¦¾à¦¯à¦¼à¦—à¦¾à¦¯à¦¼ à¦¦à§‡à¦–à§à¦¨à¥¤"
-                : "Organization-scoped staff workspace. Server-side RLS and future API authorization remain authoritative."}
+                : effectivePage === "super-admin"
+                  ? "দোকানের Worker Token তৈরি, বাতিল ও রোটেট করুন।"
+                  : "Organization-scoped staff workspace. Server-side RLS and future API authorization remain authoritative."}
             </p>
           </div>
         )}
@@ -2869,6 +2889,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
         {effectivePage === "qrprint" ? (
           <QrPrintPanel shops={workspace.shops} organizationName={workspace.organization.name} />
         ) : null}
+
+        {effectivePage === "super-admin" ? <SuperAdminWorkerTokensPanel /> : null}
 
         {effectivePage === "not-found" ? (
           <PortalCard>

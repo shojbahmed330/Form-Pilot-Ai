@@ -15,7 +15,7 @@ import { createLoggerOptions } from "./observability/logger.js";
 import { resolveCorsAllowedOrigins } from "./http/cors.js";
 import { loadOrchestratorRuntime } from "./orchestrator/runtime.js";
 import { loadQrPrintService } from "./qrprint/service.js";
-import { loadWorkerApiDependencies } from "./workers/runtime.js";
+import { loadWorkerApiDependencies, loadWorkerTokenAdminService } from "./workers/runtime.js";
 
 const env = loadApiEnv();
 const corsAllowedOrigins = resolveCorsAllowedOrigins(process.env);
@@ -57,6 +57,7 @@ const handoffs = loadHandoffDependencies(process.env);
 const relay = loadBrowserRelayService(process.env);
 const auditArchives = loadAuditArchiveDependencies(process.env);
 const workerApi = loadWorkerApiDependencies(process.env);
+const workerTokenAdmin = loadWorkerTokenAdminService(process.env);
 if (workerApi !== undefined && orchestrator !== undefined) {
   workerApi.service.setAiCompletionHandler(async ({ tenantId, automationJobId }) => {
     await orchestrator.resumeAfterBackgroundAi({ tenantId, jobId: automationJobId });
@@ -81,6 +82,7 @@ const app = buildApp({
   ...(aiProvider === undefined ? {} : { aiProvider }),
   ...(auditArchives === undefined ? {} : { auditArchives }),
   ...(workerApi === undefined ? {} : { workerApi }),
+  ...(workerTokenAdmin === undefined ? {} : { workerTokenAdmin }),
 });
 
 if (documentUpload !== undefined && !documentScanEnabled) {

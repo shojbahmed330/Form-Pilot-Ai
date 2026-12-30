@@ -31,6 +31,8 @@ import { registerQrPrintRoutes } from "./qrprint/routes.js";
 import type { QrPrintService } from "./qrprint/service.js";
 import type { AutomationOrchestratorService } from "./orchestrator/engine.js";
 import { registerWorkerApiRoutes, type WorkerRouteDeps } from "./workers/routes.js";
+import { registerWorkerTokenAdminRoutes } from "./workers/token-admin-routes.js";
+import type { WorkerTokenAdminService } from "./workers/token-admin-service.js";
 import {
   buildHealthResponse,
   buildReadinessResponse,
@@ -63,6 +65,7 @@ export type AppDependencies = {
   aiProvider?: OpenRouterProvider;
   auditArchives?: AuditArchiveService;
   workerApi?: WorkerRouteDeps;
+  workerTokenAdmin?: WorkerTokenAdminService;
   corsAllowedOrigins?: readonly string[];
 };
 
@@ -191,6 +194,10 @@ export function buildApp(deps: AppDependencies = {}) {
 
   if (deps.workerApi !== undefined) {
     registerWorkerApiRoutes(app, deps.workerApi);
+  }
+
+  if (deps.workerTokenAdmin !== undefined) {
+    registerWorkerTokenAdminRoutes(app, { service: deps.workerTokenAdmin });
   }
 
   if (deps.aiProvider !== undefined) {

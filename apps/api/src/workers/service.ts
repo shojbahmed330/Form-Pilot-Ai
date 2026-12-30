@@ -261,7 +261,10 @@ export class WorkerApiService {
     this.ai.setCompletionHandler(handler);
   }
 
-  async claim(worker: WorkerIdentity): Promise<{ claim: JobClaim; jobToken: string } | null> {
+  async claim(
+    worker: WorkerIdentity,
+    options: { organizationId?: string } = {},
+  ): Promise<{ claim: JobClaim; jobToken: string } | null> {
     if (worker.pool === "ai") {
       return this.ai.claim(worker);
     }
@@ -269,15 +272,33 @@ export class WorkerApiService {
       return null;
     }
 
+    const organizationId = options.organizationId;
+    if (organizationId !== undefined && !isUuid(organizationId)) {
+      throw new ApiError("forbidden", "Worker token scope is invalid.");
+    }
+
     let raw: unknown;
     try {
-      raw = await this.client.json<unknown>("/rest/v1/rpc/worker_browser_job_claim", {
-        method: "POST",
-        body: JSON.stringify({
-          p_worker_id: worker.workerId,
-          p_lease_ms: DEFAULT_LEASE_MS,
-        }),
-      });
+      raw = await this.client.json<unknown>(
+        organizationId === undefined
+          ? "/rest/v1/rpc/worker_browser_job_claim"
+          : "/rest/v1/rpc/worker_browser_job_claim_for_org",
+        {
+          method: "POST",
+          body: JSON.stringify(
+            organizationId === undefined
+              ? {
+                  p_worker_id: worker.workerId,
+                  p_lease_ms: DEFAULT_LEASE_MS,
+                }
+              : {
+                  p_worker_id: worker.workerId,
+                  p_lease_ms: DEFAULT_LEASE_MS,
+                  p_organization_id: organizationId,
+                },
+          ),
+        },
+      );
     } catch {
       throw new ApiError("dependency_unavailable", "Worker job claim is unavailable.");
     }
@@ -442,13 +463,16 @@ export class WorkerApiService {
     ];
   }
 
-  async loadContext(input: {
-    jobId: string;
-    tenantId: string;
-    workerId: string;
-    instanceId: string;
-    leaseId: string;
-  }): Promise<AuthenticatedJobContextData> {
+  async loadContext(
+    input: {
+      jobId: string;
+      tenantId: string;
+      workerId: string;
+      instanceId: string;
+      leaseId: string;
+    },
+    allowedOrganizationId?: string,
+  ): Promise<AuthenticatedJobContextData> {
     if (
       !isUuid(input.jobId) ||
       !isUuid(input.tenantId) ||
@@ -457,6 +481,9 @@ export class WorkerApiService {
       input.instanceId.trim().length === 0
     ) {
       throw new ApiError("validation_error", "Worker context request is invalid.");
+    }
+    if (allowedOrganizationId !== undefined && input.tenantId !== allowedOrganizationId) {
+      throw new ApiError("forbidden", "Worker token is not authorized for this job.");
     }
 
     let rows: JobRow[];
@@ -519,7 +546,7 @@ export class WorkerApiService {
     };
   }
 
-  async heartbeat(leaseInput: Lease): Promise<Lease> {
+  async heartbeat(leaseInput: Lease, allowedOrganizationId?: string): Promise<Lease> {
     const lease = parseLease(leaseInput);
     if (!isUuid(lease.jobId) || !isUuid(lease.leaseId)) {
       throw new ApiError("validation_error", "Worker lease is invalid.");
@@ -548,13 +575,16 @@ export class WorkerApiService {
     ) {
       throw new ApiError("conflict", "Worker lease could not be renewed.");
     }
+    if (allowedOrganizationId !== undefined && row.tenant_id !== allowedOrganizationId) {
+      throw new ApiError("forbidden", "Worker token is not authorized for this job.");
+    }
 
     return { ...lease, attempt: row.attempt, expiresAt: row.lease_expires_at };
   }
 
-  async complete(leaseInput: Lease): Promise<void> {
+  async complete(leaseInput: Lease, allowedOrganizationId?: string): Promise<void> {
     const lease = parseLease(leaseInput);
-    const row = await this.requireLeasedJob(lease);
+    const row = await this.requireLeasedJob(lease, allowedOrganizationId);
 
     if (row.status !== "submitting") {
       await this.releaseLease(row.id, lease.leaseId, "completed");
@@ -605,17 +635,17 @@ export class WorkerApiService {
     }
   }
 
-  async fail(leaseInput: Lease, reason: string): Promise<void> {
+  async fail(leaseInput: Lease, reason: string, allowedOrganizationId?: string): Promise<void> {
     const lease = parseLease(leaseInput);
     const safeReason = safeErrorCode(reason, "worker_failed");
-    await this.requireLeasedJob(lease);
+    await this.requireLeasedJob(lease, allowedOrganizationId);
     await this.releaseLease(lease.jobId, lease.leaseId, "failed", safeReason);
     await this.recordAttemptResultSafe(lease.jobId, "failed", safeReason);
   }
 
-  async cancel(leaseInput: Lease): Promise<void> {
+  async cancel(leaseInput: Lease, allowedOrganizationId?: string): Promise<void> {
     const lease = parseLease(leaseInput);
-    const row = await this.requireLeasedJob(lease);
+    const row = await this.requireLeasedJob(lease, allowedOrganizationId);
 
     if (row.status === "submitting") {
       try {
@@ -715,9 +745,34 @@ export class WorkerApiService {
     throw new ApiError("dependency_unavailable", "Revocation provider response was invalid.");
   }
 
-  async revokeJob(jobId: string, reason: string): Promise<{ authorizationVersion: number }> {
+  async revokeJob(
+    jobId: string,
+    reason: string,
+    allowedOrganizationId?: string,
+  ): Promise<{ authorizationVersion: number }> {
     if (!isUuid(jobId)) {
       throw new ApiError("validation_error", "Job ID is invalid.");
+    }
+    if (allowedOrganizationId !== undefined) {
+      let rows: Array<{ tenant_id?: unknown }>;
+      try {
+        rows = await this.client.json(
+          `/rest/v1/automation_jobs?${query({
+            id: `eq.${jobId}`,
+            select: "tenant_id",
+            limit: "1",
+          })}`,
+        );
+      } catch {
+        throw new ApiError("dependency_unavailable", "Worker job state is unavailable.");
+      }
+      const tenantId = rows[0]?.tenant_id;
+      if (typeof tenantId !== "string") {
+        throw new ApiError("not_found", "Worker job was not found.");
+      }
+      if (tenantId !== allowedOrganizationId) {
+        throw new ApiError("forbidden", "Worker token is not authorized for this job.");
+      }
     }
     const safeReason = safeErrorCode(reason, "revoked");
 
@@ -1270,7 +1325,7 @@ export class WorkerApiService {
     }
   }
 
-  private async requireLeasedJob(lease: Lease): Promise<JobRow> {
+  private async requireLeasedJob(lease: Lease, allowedOrganizationId?: string): Promise<JobRow> {
     if (!isUuid(lease.jobId) || !isUuid(lease.leaseId)) {
       throw new ApiError("validation_error", "Worker lease is invalid.");
     }
@@ -1292,6 +1347,9 @@ export class WorkerApiService {
     const row = rows[0];
     if (row === undefined || row.lease_id !== lease.leaseId || row.lease_owner !== lease.workerId) {
       throw new ApiError("conflict", "Worker lease is invalid or expired.");
+    }
+    if (allowedOrganizationId !== undefined && row.tenant_id !== allowedOrganizationId) {
+      throw new ApiError("forbidden", "Worker token is not authorized for this job.");
     }
     return row;
   }

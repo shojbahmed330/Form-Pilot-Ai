@@ -133,3 +133,35 @@ Shop flow:
 - Playwright Chromium (~150+ MB) is downloaded during setup per PC; first setup needs internet.
 - Per-shop tokens rely on Render `WORKER_API_TOKENS` env; tokens share the same worker scope (no per-shop authorization separation inside the worker API yet), so distinct tokens provide revocation hygiene, not tenant isolation.
 - ClamAV/Vault scanning is disabled; QR Print desktop app and AI worker are not part of this package.
+
+## Shop-scoped Worker Tokens (Platform Super Admin panel, 2026-12-31)
+
+Platform Super Admin can create, revoke and rotate shop tokens from the staff web app instead of editing Render env per shop. The worker package and its zip are unchanged: the shop still pastes its token into `setup.bat` / `WORKER_API_TOKEN`, and the supervisor sends it as `Authorization: Bearer <token>`.
+
+### Database migration (create-only in repo; host apply needs owner approval)
+
+- File: `supabase/migrations/20261215780000_worker_tokens.sql` (SQL test: `supabase/tests/worker_tokens.sql`).
+- Adds `worker_tokens` (id, shop_id, organization_id, worker_id, token_hash, token_prefix, created_by, created_at, last_used_at, revoked_at, expires_at), enables RLS with no anon/authenticated policies, grants table access to `service_role` only, and adds `worker_browser_job_claim_for_org(p_worker_id, p_lease_ms, p_organization_id)` so a shop token claims jobs only for its own organization.
+- Hosted Supabase `rpxyaemdmcxwszulzhuw` is **not** migrated yet (as of this change). Until the owner applies this file, `/app/super-admin` loads through the API but token creation/revoke/rotation fails cleanly (`worker_tokens` missing); existing legacy env tokens continue to work.
+- Apply (owner, after explicit approval): `supabase db push --linked` (or paste the migration SQL in the Supabase SQL editor), then verify the `worker_tokens` table and `worker_browser_job_claim_for_org` RPC exist.
+- Rollback (only if no panel tokens are in use; revoking tokens is preferred): `DROP FUNCTION IF EXISTS public.worker_browser_job_claim_for_org(text, integer, uuid); DROP TRIGGER IF EXISTS worker_tokens_validate_shop_org_trigger ON public.worker_tokens; DROP FUNCTION IF EXISTS public.worker_tokens_validate_shop_org(); DROP TABLE IF EXISTS public.worker_tokens;` and remove the migration row from `supabase_migrations.schema_migrations`.
+
+### Token format and storage
+
+- Format: `fpw_` + 43 base64url characters from 32 bytes of `crypto.randomBytes` (256 bits).
+- Database stores only the SHA-256 hex hash (`token_hash`) and first 12 characters (`token_prefix`); the plain token is returned once by `POST /v1/platform/worker-tokens` / `.../rotate` with `Cache-Control: no-store`, and is never logged or listed again.
+- SHA-256 without a salt is sufficient here because the input is a 256-bit cryptographically random value (not a human password), so offline guessing is infeasible; hashing still prevents plaintext token disclosure from a database dump.
+
+### Panel and API
+
+- Web: `/app/super-admin` ("Worker Tokens") is rendered only when the workspace reports `platformSuperAdmin: true`; nav link and route are hidden/blocked for all other staff. Bengali UI supports shop select, create, one-time token display + copy button + warning, prefix-only list (created/last used/status), revoke confirmation and rotate confirmation.
+- API: `GET /v1/platform/worker-tokens`, `POST /v1/platform/worker-tokens` `{ shopId }`, `POST /v1/platform/worker-tokens/:tokenId/revoke`, `POST /v1/platform/worker-tokens/:tokenId/rotate`. Every request re-checks the user's Supabase access token through `platform_current_super_admin()`; non-Super-Admin callers get 403.
+- Worker auth: DB token is checked first (hash lookup, rejects revoked/expired/wrong tokens with 401 and a generic message), then legacy env `WORKER_API_TOKEN`/`WORKER_API_TOKENS` if enabled. `last_used_at` updates are throttled to at most once per 60 seconds per token. Brute-force guard: 25 failed auth attempts per client IP in 60 seconds blocks that IP for 60 seconds (429). Token values are never logged.
+- Shop scope: DB tokens are browser-pool only (AI endpoints reject them with 403). Claim uses `worker_browser_job_claim_for_org`; context, bundle, submission, handoff, documents, lease and job revoke routes verify the job's `tenant_id` equals the token's organization. **Limitation:** jobs carry `tenant_id = organization_id` only, so multiple shops inside the same organization share that organization's job pool; full per-shop job isolation would need a `shop_id` on jobs.
+- Legacy env tokens remain unrestricted across organizations (browser pool) and keep working for the owner's running `shop-pc-1` worker by default.
+
+### Turning legacy env tokens off later
+
+1. Create a panel token for each shop and paste it into that shop's `setup.bat` (or update the existing `WORKER_API_TOKEN` value in its `.env`), then restart/update the worker.
+2. Set `WORKER_LEGACY_TOKENS_ENABLED=false` on the Render API service (and restart/redeploy). Env tokens are then rejected with 401; DB tokens keep working.
+3. Optionally remove `WORKER_API_TOKEN` / `WORKER_API_TOKENS` from Render env after all shops are on panel tokens. Rotating/revoking a panel token takes effect immediately on the next worker request.

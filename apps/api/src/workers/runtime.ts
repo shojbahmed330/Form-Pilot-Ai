@@ -2,6 +2,8 @@ import { loadDocumentStorageRuntime } from "../documents/storage-runtime.js";
 import type { WorkerRouteDeps } from "./routes.js";
 import { parseJobTokenIssuerEnv } from "./job-token-issuer.js";
 import { WorkerApiService } from "./service.js";
+import { WorkerTokenAdminService } from "./token-admin-service.js";
+import { WorkerTokenService } from "./token-service.js";
 
 export type WorkerApiRuntimeOptions = {
   fetchImpl?: typeof fetch;
@@ -91,10 +93,46 @@ export function loadWorkerApiDependencies(
       }),
   });
 
+  const supabase = {
+    url,
+    serviceRoleKey,
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+  };
+  const tokenService = new WorkerTokenService({
+    supabase,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
+  // Legacy env tokens stay enabled by default so existing workers keep running.
+  // Set WORKER_LEGACY_TOKENS_ENABLED=false after all shops migrate to DB tokens.
+  const legacyWorkerTokensEnabled =
+    env.WORKER_LEGACY_TOKENS_ENABLED?.trim().toLowerCase() !== "false";
+
   return {
     service,
     issuer,
     workerApiToken,
     ...(workerApiTokens.length === 0 ? {} : { workerApiTokens }),
+    tokenService,
+    legacyWorkerTokensEnabled,
   };
+}
+
+export function loadWorkerTokenAdminService(
+  env: Record<string, string | undefined>,
+  options: { fetchImpl?: typeof fetch; now?: () => Date } = {},
+): WorkerTokenAdminService | undefined {
+  const url = env.SUPABASE_URL?.trim() ?? "";
+  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  if (url.length === 0 && serviceRoleKey.length === 0) return undefined;
+  if (url.length === 0 || serviceRoleKey.length === 0) {
+    throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured together.");
+  }
+  return new WorkerTokenAdminService({
+    supabase: {
+      url,
+      serviceRoleKey,
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    },
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
 }

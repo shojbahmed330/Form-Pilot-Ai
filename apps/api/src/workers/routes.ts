@@ -3,15 +3,33 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { JobClaim, Lease, WorkerIdentity } from "@formpilot/shared/jobs";
 import type { JobTokenClaims, WorkerPool } from "@formpilot/shared/job-token";
 import { ApiError } from "../http/errors.js";
+import { WorkerAuthRateLimiter } from "./auth-rate-limit.js";
 import type { JobTokenIssuer } from "./job-token-issuer.js";
 import type { WorkerApiService } from "./service.js";
+import type { DbWorkerTokenAuth } from "./token-service.js";
+
+export type WorkerRouteAuth =
+  | DbWorkerTokenAuth
+  | {
+      kind: "legacy";
+      tokenId: null;
+      shopId: null;
+      organizationId: null;
+      workerId: null;
+      tokenPrefix: null;
+    };
 
 export type WorkerRouteDeps = {
   service: WorkerApiService;
   issuer: JobTokenIssuer;
   workerApiToken: string;
-  /** Optional additional per-shop worker tokens accepted by the same guard. */
+  /** Optional additional legacy env tokens accepted by the same guard. */
   workerApiTokens?: readonly string[];
+  /** Database-backed shop-scoped token verification (Super Admin panel tokens). */
+  tokenService?: { authenticate(token: string): Promise<DbWorkerTokenAuth | null> };
+  /** When false, WORKER_API_TOKEN(S) are rejected (database tokens only). */
+  legacyWorkerTokensEnabled?: boolean;
+  authRateLimiter?: WorkerAuthRateLimiter;
 };
 
 const WORKER_POOLS: readonly WorkerPool[] = ["ai", "browser"];
@@ -22,18 +40,8 @@ function readBody(request: FastifyRequest): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
-function requireWorkerToken(
-  request: FastifyRequest,
-  expected: string,
-  additional: readonly string[] = [],
-): void {
-  const header = request.headers.authorization;
-  if (typeof header !== "string" || !header.startsWith("Bearer ")) {
-    throw new ApiError("unauthenticated", "Worker authentication is required.");
-  }
-  const provided = header.slice("Bearer ".length);
+function legacyTokenMatches(provided: string, candidates: readonly string[]): boolean {
   const providedBuffer = Buffer.from(provided, "utf8");
-  const candidates = [expected, ...additional];
   let matched = false;
   for (const candidate of candidates) {
     const expectedBuffer = Buffer.from(candidate, "utf8");
@@ -45,9 +53,7 @@ function requireWorkerToken(
       matched = true;
     }
   }
-  if (!matched) {
-    throw new ApiError("forbidden", "Worker authentication failed.");
-  }
+  return matched;
 }
 
 function requireJobToken(
@@ -150,23 +156,89 @@ function validateClaim(value: unknown): { claim: JobClaim; jobToken: string } | 
 
 export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteDeps): void {
   const additionalTokens = deps.workerApiTokens ?? [];
-  const guard = (request: FastifyRequest) =>
-    requireWorkerToken(request, deps.workerApiToken, additionalTokens);
+  const legacyTokensEnabled = deps.legacyWorkerTokensEnabled !== false;
+  const limiter = deps.authRateLimiter ?? new WorkerAuthRateLimiter();
+
+  const guard = async (request: FastifyRequest): Promise<WorkerRouteAuth> => {
+    const key = request.ip || "unknown";
+    if (limiter.isBlocked(key)) {
+      throw new ApiError("rate_limited", "Too many failed worker authentication attempts.");
+    }
+    const header = request.headers.authorization;
+    if (typeof header !== "string" || !header.startsWith("Bearer ")) {
+      limiter.recordFailure(key);
+      throw new ApiError("unauthenticated", "Worker authentication is required.");
+    }
+    const provided = header.slice("Bearer ".length).trim();
+    let auth: WorkerRouteAuth | null = null;
+    if (provided.length > 0 && deps.tokenService !== undefined) {
+      const dbAuth = await deps.tokenService.authenticate(provided);
+      if (dbAuth !== null) auth = dbAuth;
+    }
+    if (
+      auth === null &&
+      legacyTokensEnabled &&
+      provided.length > 0 &&
+      legacyTokenMatches(provided, [deps.workerApiToken, ...additionalTokens])
+    ) {
+      auth = {
+        kind: "legacy",
+        tokenId: null,
+        shopId: null,
+        organizationId: null,
+        workerId: null,
+        tokenPrefix: null,
+      };
+    }
+    if (auth === null) {
+      limiter.recordFailure(key);
+      throw new ApiError("unauthenticated", "Worker authentication failed.");
+    }
+    limiter.recordSuccess(key);
+    return auth;
+  };
+
+  const guardLegacy = async (request: FastifyRequest): Promise<void> => {
+    const auth = await guard(request);
+    if (auth.kind === "db") {
+      throw new ApiError("forbidden", "Worker token is only authorized for browser jobs.");
+    }
+  };
+
+  const assertOrgScope = (auth: WorkerRouteAuth, tenantId: string): void => {
+    if (auth.kind === "db" && auth.organizationId !== tenantId) {
+      throw new ApiError("forbidden", "Worker token is not authorized for this job.");
+    }
+  };
+
+  const assertClaimsScope = (auth: WorkerRouteAuth, claims: JobTokenClaims): void => {
+    assertOrgScope(auth, claims.tenant_id);
+  };
+
+  const scopedOrg = (auth: WorkerRouteAuth): string | undefined =>
+    auth.kind === "db" ? auth.organizationId : undefined;
 
   app.get("/internal/v1/workers/jwks", async (request, reply) => {
-    guard(request);
+    await guard(request);
     reply.send(deps.issuer.jwks());
   });
 
   app.post("/internal/v1/workers/claim", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const worker = parseWorker(readBody(request));
-    const claimed = await deps.service.claim(worker);
+    if (auth.kind === "db" && worker.pool !== "browser") {
+      throw new ApiError("forbidden", "Worker token is only authorized for browser jobs.");
+    }
+    const organizationId = scopedOrg(auth);
+    const claimed = await deps.service.claim(
+      worker,
+      organizationId === undefined ? {} : { organizationId },
+    );
     reply.send({ job: validateClaim(claimed) });
   });
 
   app.post("/internal/v1/workers/context", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     if (
       typeof body.jobId !== "string" ||
@@ -177,47 +249,51 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
     ) {
       throw new ApiError("validation_error", "Worker context request is invalid.");
     }
-    const context = await deps.service.loadContext({
-      jobId: body.jobId,
-      tenantId: body.tenantId,
-      workerId: body.workerId,
-      instanceId: body.instanceId,
-      leaseId: body.leaseId,
-    });
+    assertOrgScope(auth, body.tenantId);
+    const context = await deps.service.loadContext(
+      {
+        jobId: body.jobId,
+        tenantId: body.tenantId,
+        workerId: body.workerId,
+        instanceId: body.instanceId,
+        leaseId: body.leaseId,
+      },
+      scopedOrg(auth),
+    );
     reply.send({ context });
   });
 
   app.post("/internal/v1/workers/heartbeat", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
-    const lease = await deps.service.heartbeat(parseLeaseInput(body.lease));
+    const lease = await deps.service.heartbeat(parseLeaseInput(body.lease), scopedOrg(auth));
     reply.send({ lease });
   });
 
   app.post("/internal/v1/workers/complete", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
-    await deps.service.complete(parseLeaseInput(body.lease));
+    await deps.service.complete(parseLeaseInput(body.lease), scopedOrg(auth));
     reply.send({ ok: true });
   });
 
   app.post("/internal/v1/workers/fail", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const reason = typeof body.reason === "string" ? body.reason : "worker_failed";
-    await deps.service.fail(parseLeaseInput(body.lease), reason);
+    await deps.service.fail(parseLeaseInput(body.lease), reason, scopedOrg(auth));
     reply.send({ ok: true });
   });
 
   app.post("/internal/v1/workers/cancel", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
-    await deps.service.cancel(parseLeaseInput(body.lease));
+    await deps.service.cancel(parseLeaseInput(body.lease), scopedOrg(auth));
     reply.send({ ok: true });
   });
 
   app.post("/internal/v1/workers/replay/consume", async (request, reply) => {
-    guard(request);
+    await guard(request);
     const body = readBody(request);
     if (typeof body.jtiHash !== "string" || typeof body.expiresAt !== "number") {
       throw new ApiError("validation_error", "Replay request is invalid.");
@@ -227,7 +303,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/revocation/check", async (request, reply) => {
-    guard(request);
+    await guard(request);
     const body = readBody(request);
     if (
       typeof body.jtiHash !== "string" ||
@@ -251,7 +327,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/bundle", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const input = {
       tenantId: requireStringField(body, "tenantId"),
@@ -263,12 +339,13 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
       integrationId: requireStringField(body, "integrationId"),
     };
     const claims = requireJobToken(request, deps.issuer, input.jobId);
+    assertClaimsScope(auth, claims);
     const bundle = await deps.service.loadBrowserBundle(claims, input);
     reply.send({ bundle });
   });
 
   app.post("/internal/v1/workers/submission/authorize", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const input = {
       tenantId: requireStringField(body, "tenantId"),
@@ -282,12 +359,13 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
       idempotencyKey: requireStringField(body, "idempotencyKey"),
     };
     const claims = requireJobToken(request, deps.issuer, input.jobId);
+    assertClaimsScope(auth, claims);
     const decision = await deps.service.authorizeSubmission(claims, input);
     reply.send({ decision });
   });
 
   app.post("/internal/v1/workers/submission/mark-external-started", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const attemptId = requireStringField(body, "attemptId");
     const claims = requireJobToken(
@@ -295,12 +373,13 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
       deps.issuer,
       typeof body.jobId === "string" ? body.jobId : undefined,
     );
+    assertClaimsScope(auth, claims);
     await deps.service.markSubmissionExternalStarted(claims, attemptId);
     reply.send({ ok: true });
   });
 
   app.post("/internal/v1/workers/submission/record-result", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const attemptId = requireStringField(body, "attemptId");
     const status = requireStringField(body, "status");
@@ -324,6 +403,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
       deps.issuer,
       typeof body.jobId === "string" ? body.jobId : undefined,
     );
+    assertClaimsScope(auth, claims);
     await deps.service.recordSubmissionResult(claims, {
       attemptId,
       status,
@@ -337,7 +417,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/handoff", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const input = {
       tenantId: requireStringField(body, "tenantId"),
@@ -354,6 +434,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
       throw new ApiError("validation_error", "Handoff mode is invalid.");
     }
     const claims = requireJobToken(request, deps.issuer, input.jobId);
+    assertClaimsScope(auth, claims);
     const handoff = await deps.service.createHandoff(claims, {
       ...input,
       mode: input.mode,
@@ -362,12 +443,13 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.get("/internal/v1/workers/documents/:documentVersionId", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const params = request.params as { documentVersionId?: unknown };
     if (typeof params.documentVersionId !== "string") {
       throw new ApiError("validation_error", "Document version ID is invalid.");
     }
     const claims = requireJobToken(request, deps.issuer);
+    assertClaimsScope(auth, claims);
     const document = await deps.service.loadAuthorizedDocument(claims, params.documentVersionId);
     reply
       .header("content-type", document.mimeType)
@@ -377,7 +459,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/jobs/:jobId/revoke", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const params = request.params as { jobId?: unknown };
     const body = readBody(request);
     if (typeof params.jobId !== "string") {
@@ -386,13 +468,14 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
     const result = await deps.service.revokeJob(
       params.jobId,
       typeof body.reason === "string" ? body.reason : "revoked",
+      scopedOrg(auth),
     );
     reply.send({ ok: true, authorizationVersion: result.authorizationVersion });
   });
 
   // API-mediated background AI worker endpoints (Decision #8).
   app.post("/internal/v1/workers/ai/claim", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const worker = parseWorker(readBody(request));
     if (worker.pool !== "ai") {
       throw new ApiError("validation_error", "AI worker claim requires the ai pool.");
@@ -402,7 +485,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/context", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     if (
       typeof body.jobId !== "string" ||
@@ -424,21 +507,21 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/heartbeat", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const lease = await deps.service.ai.heartbeat(parseLeaseInput(body.lease));
     reply.send({ lease });
   });
 
   app.post("/internal/v1/workers/ai/complete", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     await deps.service.ai.complete(parseLeaseInput(body.lease));
     reply.send({ ok: true });
   });
 
   app.post("/internal/v1/workers/ai/fail", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const reason = typeof body.reason === "string" ? body.reason : "ai_job_failed";
     await deps.service.ai.fail(parseLeaseInput(body.lease), reason);
@@ -446,7 +529,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/retry", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const retryAfterMs =
       typeof body.retryAfterMs === "number" && Number.isFinite(body.retryAfterMs)
@@ -461,14 +544,14 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/cancel", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     await deps.service.ai.cancel(parseLeaseInput(body.lease));
     reply.send({ ok: true });
   });
 
   app.post("/internal/v1/workers/ai/inputs", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const claims = requireJobToken(
       request,
@@ -480,7 +563,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/consent", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const claims = requireJobToken(
       request,
@@ -497,7 +580,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.get("/internal/v1/workers/ai/documents/:documentVersionId", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const params = request.params as { documentVersionId?: unknown };
     if (typeof params.documentVersionId !== "string") {
       throw new ApiError("validation_error", "Document version ID is invalid.");
@@ -512,7 +595,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/audit", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const claims = requireJobToken(
       request,
@@ -525,7 +608,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/revocation/check", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     if (
       typeof body.jobId !== "string" ||
@@ -547,7 +630,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/ai/result", async (request, reply) => {
-    guard(request);
+    await guardLegacy(request);
     const body = readBody(request);
     const claims = requireJobToken(
       request,
@@ -561,13 +644,14 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
 
   // Browser relay session control (self-hosted CDP Screencast + WSS gateway).
   app.post("/internal/v1/workers/relay/sessions", async (request, reply) => {
-    guard(request);
+    const auth = await guard(request);
     const body = readBody(request);
     const claims = requireJobToken(
       request,
       deps.issuer,
       typeof body.jobId === "string" ? body.jobId : undefined,
     );
+    assertClaimsScope(auth, claims);
     const session = await deps.service.relay.createSessionForWorker({
       claims,
       handoffId: body.handoffId,
@@ -577,7 +661,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/relay/tickets/verify", async (request, reply) => {
-    guard(request);
+    await guard(request);
     const body = readBody(request);
     const session = await deps.service.relay.verifyTicketForGateway({
       ticket: body.ticket,
@@ -587,7 +671,7 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/relay/sessions/:sessionId/revoke", async (request, reply) => {
-    guard(request);
+    await guard(request);
     const params = request.params as { sessionId?: unknown };
     const body = readBody(request);
     if (typeof params.sessionId !== "string") {
@@ -601,13 +685,13 @@ export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteD
   });
 
   app.post("/internal/v1/workers/relay/expire", async (request, reply) => {
-    guard(request);
+    await guard(request);
     const expired = await deps.service.relay.expireDue();
     reply.send({ expired });
   });
 
   app.get("/internal/v1/workers/relay/sessions/:sessionId/status", async (request, reply) => {
-    guard(request);
+    await guard(request);
     const params = request.params as { sessionId?: unknown };
     if (typeof params.sessionId !== "string") {
       throw new ApiError("validation_error", "Relay session ID is invalid.");

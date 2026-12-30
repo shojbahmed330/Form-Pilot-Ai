@@ -31,6 +31,12 @@ const sendStaffApprovalCode = vi.fn();
 const verifyStaffApprovalCode = vi.fn();
 const getQrPrintOverview = vi.fn();
 
+vi.mock("./SuperAdminWorkerTokensPanel", () => ({
+  SuperAdminWorkerTokensPanel: () => (
+    <div data-testid="super-admin-worker-tokens-panel">Worker Token panel</div>
+  ),
+}));
+
 vi.mock("./qrprint-api", () => ({
   QRPRINT_PHOTO_QUANTITIES: ["4", "8", "12", "16", "20", "24"],
   QrPrintDataError: class QrPrintDataError extends Error {},
@@ -664,6 +670,47 @@ describe("StaffApp", () => {
     expect(
       await screen.findByText("Organization created: New Shop Org with shop New Main."),
     ).toBeInTheDocument();
+  });
+
+  it("shows the Worker Tokens tool and panel only to the Platform Super Admin", async () => {
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, platformSuperAdmin: true });
+    const superRender = renderApp("/app");
+    expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
+    const moreTools = screen.getByText("More tools").closest("details");
+    expect(moreTools).not.toBeNull();
+    expect(
+      within(moreTools as HTMLElement).getByRole("link", { name: "Worker Tokens", hidden: true }),
+    ).toHaveAttribute("href", "/app/super-admin");
+    superRender.unmount();
+
+    loadStaffWorkspace.mockResolvedValue({ ...workspace, platformSuperAdmin: true });
+    renderApp("/app/super-admin");
+    expect(await screen.findByTestId("super-admin-worker-tokens-panel")).toBeInTheDocument();
+  });
+
+  it("hides the Worker Tokens tool and panel from non-Super-Admin staff", async () => {
+    loadStaffWorkspace.mockResolvedValue({
+      ...workspace,
+      role: "owner",
+      platformSuperAdmin: false,
+    });
+    const regular = renderApp("/app");
+    expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
+    const moreTools = screen.getByText("More tools").closest("details");
+    expect(moreTools).not.toBeNull();
+    expect(
+      within(moreTools as HTMLElement).queryByRole("link", { name: "Worker Tokens", hidden: true }),
+    ).toBeNull();
+    regular.unmount();
+
+    loadStaffWorkspace.mockResolvedValue({
+      ...workspace,
+      role: "owner",
+      platformSuperAdmin: false,
+    });
+    renderApp("/app/super-admin");
+    expect(await screen.findByText("Workspace page not found")).toBeInTheDocument();
+    expect(screen.queryByTestId("super-admin-worker-tokens-panel")).toBeNull();
   });
 
   it("shows a clear no-membership state", async () => {
