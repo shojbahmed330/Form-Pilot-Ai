@@ -47,6 +47,26 @@ export function loadWorkerApiDependencies(
     throw new Error("WORKER_API_TOKEN must be at least 32 characters without whitespace.");
   }
 
+  // Optional per-shop worker tokens (comma/whitespace separated). The primary
+  // WORKER_API_TOKEN stays supported; each extra token lets a shop PC have its
+  // own revocable credential without changing the shared worker protocol.
+  const extraTokensRaw = env.WORKER_API_TOKENS?.trim() ?? "";
+  const workerApiTokens = [
+    ...new Set(
+      extraTokensRaw
+        .split(/[\s,]+/)
+        .map((token) => token.trim())
+        .filter((token) => token.length > 0),
+    ),
+  ];
+  for (const token of workerApiTokens) {
+    if (token.length < 32 || /\s/.test(token)) {
+      throw new Error(
+        "WORKER_API_TOKENS entries must be at least 32 characters without whitespace.",
+      );
+    }
+  }
+
   const issuer = parseJobTokenIssuerEnv(env, options);
   if (issuer === undefined) {
     return undefined;
@@ -75,5 +95,6 @@ export function loadWorkerApiDependencies(
     service,
     issuer,
     workerApiToken,
+    ...(workerApiTokens.length === 0 ? {} : { workerApiTokens }),
   };
 }

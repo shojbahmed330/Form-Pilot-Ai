@@ -11,4 +11,6 @@ Quick start (Node.js LTS only, no Docker):
 
 Logs: `scripts\windows-worker\logs\browser-worker.log`. The supervisor auto-restarts the worker if it stops. `SUPABASE_*`, `WORKER_JOB_TOKEN_PRIVATE_KEY`, and other Render API-only secrets are not needed on the PC and are ignored if copied into `.env`.
 
+Resale package build: `node scripts/build-worker-package.mjs --version 1.0.1` → `release\FormPilot-Browser-Worker-1.0.1.zip` (constant root folder `FormPilot-Browser-Worker/`; no `.env`/token/logs in zip).
+
 Full guide: [`docs/architecture/windows-browser-worker.md`](../../docs/architecture/windows-browser-worker.md)

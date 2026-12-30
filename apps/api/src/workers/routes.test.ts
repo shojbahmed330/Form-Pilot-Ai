@@ -90,6 +90,7 @@ function setup(
     applicationReviews?: unknown[];
     customerApprovals?: unknown[];
   } = {},
+  options: { workerApiTokens?: string[] } = {},
 ) {
   const { privateKey } = generateKeyPairSync("ed25519");
   const privatePem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
@@ -217,7 +218,14 @@ function setup(
   });
   const app = buildApp({
     logger: false,
-    workerApi: { service, issuer, workerApiToken: workerToken },
+    workerApi: {
+      service,
+      issuer,
+      workerApiToken: workerToken,
+      ...(options.workerApiTokens === undefined
+        ? {}
+        : { workerApiTokens: options.workerApiTokens }),
+    },
   });
   return { app, calls, issuer };
 }
@@ -267,6 +275,35 @@ describe("worker API mediation routes", () => {
         expect.objectContaining({ kty: "OKP", crv: "Ed25519", alg: "EdDSA", kid: "test-key-1" }),
       ],
     });
+    await app.close();
+  });
+
+  it("accepts optional per-shop worker tokens and still rejects unknown ones", async () => {
+    const extraToken = "synthetic-shop-pc-2-token-0123456789abcdef";
+    const { app } = setup({}, { workerApiTokens: [extraToken] });
+
+    const extra = await app.inject({
+      method: "GET",
+      url: "/internal/v1/workers/jwks",
+      headers: { authorization: `Bearer ${extraToken}` },
+    });
+    expect(extra.statusCode).toBe(200);
+
+    const primary = await app.inject({
+      method: "GET",
+      url: "/internal/v1/workers/jwks",
+      headers: { authorization: `Bearer ${workerToken}` },
+    });
+    expect(primary.statusCode).toBe(200);
+
+    const unknown = await app.inject({
+      method: "GET",
+      url: "/internal/v1/workers/jwks",
+      headers: {
+        authorization: "Bearer synthetic-shop-pc-3-token-0123456789abcdef",
+      },
+    });
+    expect(unknown.statusCode).toBe(403);
     await app.close();
   });
 

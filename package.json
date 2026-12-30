@@ -37,6 +37,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "verify:workspace": "node scripts/verify-workspace.mjs",
+    "pack:worker": "node scripts/build-worker-package.mjs",
     "check:env-example": "node scripts/check-env-example.mjs",
     "check:vite-env": "node scripts/check-vite-env.mjs",
     "check:vercel-env": "node scripts/check-vercel-env.mjs",

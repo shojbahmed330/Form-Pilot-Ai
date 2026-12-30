@@ -10,6 +10,8 @@ export type WorkerRouteDeps = {
   service: WorkerApiService;
   issuer: JobTokenIssuer;
   workerApiToken: string;
+  /** Optional additional per-shop worker tokens accepted by the same guard. */
+  workerApiTokens?: readonly string[];
 };
 
 const WORKER_POOLS: readonly WorkerPool[] = ["ai", "browser"];
@@ -20,19 +22,30 @@ function readBody(request: FastifyRequest): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
-function requireWorkerToken(request: FastifyRequest, expected: string): void {
+function requireWorkerToken(
+  request: FastifyRequest,
+  expected: string,
+  additional: readonly string[] = [],
+): void {
   const header = request.headers.authorization;
   if (typeof header !== "string" || !header.startsWith("Bearer ")) {
     throw new ApiError("unauthenticated", "Worker authentication is required.");
   }
   const provided = header.slice("Bearer ".length);
-  const expectedBuffer = Buffer.from(expected, "utf8");
   const providedBuffer = Buffer.from(provided, "utf8");
-  if (
-    expectedBuffer.length === 0 ||
-    providedBuffer.length !== expectedBuffer.length ||
-    !timingSafeEqual(expectedBuffer, providedBuffer)
-  ) {
+  const candidates = [expected, ...additional];
+  let matched = false;
+  for (const candidate of candidates) {
+    const expectedBuffer = Buffer.from(candidate, "utf8");
+    if (
+      expectedBuffer.length > 0 &&
+      providedBuffer.length === expectedBuffer.length &&
+      timingSafeEqual(expectedBuffer, providedBuffer)
+    ) {
+      matched = true;
+    }
+  }
+  if (!matched) {
     throw new ApiError("forbidden", "Worker authentication failed.");
   }
 }
@@ -136,7 +149,9 @@ function validateClaim(value: unknown): { claim: JobClaim; jobToken: string } | 
 }
 
 export function registerWorkerApiRoutes(app: FastifyInstance, deps: WorkerRouteDeps): void {
-  const guard = (request: FastifyRequest) => requireWorkerToken(request, deps.workerApiToken);
+  const additionalTokens = deps.workerApiTokens ?? [];
+  const guard = (request: FastifyRequest) =>
+    requireWorkerToken(request, deps.workerApiToken, additionalTokens);
 
   app.get("/internal/v1/workers/jwks", async (request, reply) => {
     guard(request);

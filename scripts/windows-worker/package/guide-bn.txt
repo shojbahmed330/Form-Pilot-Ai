@@ -1,0 +1,133 @@
+FormPilot Browser Worker — সহজ বাংলা গাইড
+================================================
+
+এই প্যাকেজটি FormPilot-এর Browser Worker। এটি দোকানের Windows PC-তে চলে,
+আপনার দোকানের জন্য অনুমোদিত আবেদন ফর্ম স্বয়ংক্রিয়ভাবে পূরণ করার কাজ করে।
+Docker লাগে না; শুধু Node.js LTS লাগে। Browser Worker কখনো নিজে থেকে ফর্ম
+সাবমিট করে না — FormPilot চ্যাটে অপারেটর Approve & Submit চাপলেই কেবল
+worker ফর্ম পূরণ ও সাবমিট করে।
+
+১. যা লাগবে
+------------
+- Windows 10 বা 11 (64-bit) ইন্টারনেট সংযোগসহ।
+- Node.js LTS (v20 বা তার বেশি; v26.13.0 বা সর্বশেষ LTS ভালো)। ডাউনলোড:
+  https://nodejs.org/en/download  — Windows Installer (.msi) ডাউনলোড করে
+  পরপর Next চেপে ইনস্টল করুন। ইনস্টল শেষে PC একবার রিস্টার্ট বা নতুন
+  Command Prompt খুলুন।
+- আপনার দোকানের জন্য FormPilot API-র WORKER_API_TOKEN (মালিকের কাছ থেকে
+  আলাদাভাবে পাবেন; চ্যাট, ছবি বা পাবলিক ফাইলে শেয়ার করবেন না)।
+- ইন্টারনেট থেকে Playwright Chromium নামবে (প্রথমবার কয়েক মিনিট লাগতে পারে)।
+
+২. প্রথমবার বসানো (নতুন দোকানের PC)
+---------------------------------
+১) zip ফাইলটি ডান-ক্লিক করে Extract All দিয়ে খুলুন, যেমন:
+   C:\FormPilotWorker\
+   (zip-এর ভেতরের ফাইলগুলো সরাসরি zip থেকে চালাবেন না; আগে খুলুন।)
+২) ফোল্ডারের ভেতরে setup.bat ফাইলে ডাবল-ক্লিক করুন।
+   - Node.js LTS না থাকলে setup নিজেই গাইড খুলে দেবে; Node ইনস্টল করে আবার
+     setup.bat চালান।
+   - setup বাংলায় জিজ্ঞেস করবে:
+       • দোকানের নাম (যেমন: জননী ফটোকপি)
+       • এই PC-র Worker ID (Enter চাপলে ডিফল্ট shop-pc-1; প্রতিটি দোকান/PC-তে
+         আলাদা রাখুন, যেমন shop-pc-2)
+       • WORKER_API_TOKEN — টাইপ করার সময় পর্দায় শুধু * দেখাবে; token কখনো
+         স্ক্রিনে বা লগে প্রিন্ট হবে না।
+   - এরপর setup নিজে থেকেই dependency ও Playwright Chromium বসাবে, .env
+     লিখবে, Windows অটোস্টার্ট বসাবে, worker চালু করবে এবং সবুজ
+     "✅ Health OK — FormPilot Browser Worker চালু আছে!" দেখাবে।
+৩) শেষ হলে Setup উইন্ডো বন্ধ করা যাবে; worker ব্যাকগ্রাউন্ডে চলতে থাকবে।
+
+৩. দৈনন্দিন ব্যবহার
+--------------------
+- PC চালু হলেই (Windows লগইন) worker নিজে থেকে চালু হবে।
+- worker বন্ধ/ক্র্যাশ করলে supervisor নিজেই ২–৩০ সেকেন্ডের মধ্যে আবার চালু করে।
+- অবস্থা দেখতে: status-worker.bat (অথবা ব্রাউজারে
+  http://127.0.0.1:3002/health )
+- হাতে বন্ধ করতে: stop-worker.bat
+- হাতে চালু করতে: start-worker.bat
+- লগ ফাইল: logs\browser-worker.log (token, OTP, গোপন তথ্য বা ডকুমেন্টের ভেতর
+  থাকে না; শুধু worker ID, ফলাফল ও error code থাকে)।
+
+৪. নতুন ভার্সন বসানো (Update)
+-----------------------------
+১) নতুন zip পুরোনো ফোল্ডারের ওপর Extract করে আগের ফাইলগুলো Replace করুন।
+   (.env, .run ও logs ফোল্ডার zip-এ নেই, তাই আগের token/সেটিংস/লগ মুছে যাবে না।)
+২) update-worker.bat ডাবল-ক্লিক করুন (অথবা setup.bat চালিয়ে দোকানের নাম ও
+   token-এর ঘরে শুধু Enter চাপুন)।
+৩) পুরোনো worker বন্ধ হয়ে নতুন কোডে আবার চালু হবে; .env, token ও আগের logs
+   থেকে যাবে। শেষে আবার "✅ Health OK" দেখাবে।
+
+৫. সরানো (Uninstall)
+--------------------
+- শুধু অটোস্টার্ট সরাতে: uninstall-worker-autostart.bat
+- সম্পূর্ণ সরাতে: uninstall.bat
+  → worker বন্ধ হবে, Windows Scheduled Task / Startup shortcut সরবে, এবং
+    জিজ্ঞেস করবে .env (token), .run ও logs মুছে ফেলবেন কিনা।
+- নতুন দোকানে বিক্রি/হস্তান্তরের আগে অবশ্যই uninstall.bat চালিয়ে token মুছে
+  ফেলুন এবং ফোল্ডারটি ডিলিট করুন।
+
+৬. প্রতি দোকানের জন্য আলাদা token (গুরুত্বপূর্ণ)
+-----------------------------------------------
+- FormPilot API-তে WORKER_API_TOKEN (ও ঐচ্ছিক WORKER_API_TOKENS) Render →
+  formpilot-api → Environment-এ থাকে। একাধিক দোকানের জন্য প্রতিটি দোকানে
+  আলাদা টোকেন ব্যবহার করাই ভালো:
+    * প্রতিটি দোকানের জন্য একটি করে দীর্ঘ (>৩২ অক্ষর) র্যান্ডম টোকেন বানান।
+    * Render-এ WORKER_API_TOKENS ভেরিয়েবলে কমা দিয়ে সব দোকানের টোকেন যোগ করুন
+      (যেমন: WORKER_API_TOKENS=shop1-token,shop2-token)। পুরোনো
+      WORKER_API_TOKEN-ও কাজ করতে থাকবে।
+    * প্রতিটি দোকানের PC-র setup-এ শুধু সেই দোকানের টোকেন দিন।
+    * কোনো দোকান বন্ধ হলে বা PC হারালে শুধু তার টোকেনটি Render থেকে সরিয়ে
+      দিন — অন্য দোকান প্রভাবিত হবে না।
+- একটি টোকেন কখনো একাধিক দোকানে শেয়ার করবেন না এবং চ্যাট/স্ক্রিনশট/হোয়াটসঅ্যাপে
+  পাঠাবেন না।
+
+৭. কী কাজ করে / কী করে না (সীমা)
+--------------------------------
+- Worker শুধু FormPilot API-র সাথে কথা বলে; Render API-তে WORKER_API_TOKEN ও
+  WORKER_JOB_TOKEN_PRIVATE_KEY সেট থাকতে হবে। PC-তে Supabase URL/key বা
+  job-token প্রাইভেট কী লাগে না; .env-এ থাকলেও supervisor সেগুলো worker-কে
+  দেয় না।
+- ফর্ম পূরণ/submit কেবল তখনই হয় যখন FormPilot-এ সাইট অনুমোদিত, ইন্টিগ্রেশন
+  revision অনুমোদিত, কাস্টমার consent ও অপারেটরের Approve & Submit সম্পন্ন।
+- CAPTCHA, OTP, লগইন, পেমেন্ট, পরিচয় যাচাই — এসব ধাপে worker থেমে human
+  handoff দেখায়; কোনো বাইপাস করে না।
+- Virus scan (ClamAV/Vault Worker) এই মুহূর্তে বন্ধ; API-তে
+  DOCUMENT_SCAN_ENABLED ডিফল্ট false, তাই আপলোড করা ডকুমেন্ট স্ক্যান ছাড়াই
+  গ্রহণ করা হয়। পরে ClamAV/Vault চালু হলে Render-এ DOCUMENT_SCAN_ENABLED=true
+  দিতে হবে।
+- এই প্যাকেজে QR Print desktop app নেই; QR Print আলাদা সার্ভিস/ডেস্কটপ অ্যাপ।
+- PC-তে ইন্টারনেট বন্ধ থাকলে বা Render API ঘুমিয়ে থাকলে (ফ্রি প্ল্যান) worker
+  সংযোগ পেতে দেরি হতে পারে; Render Starter প্ল্যান হলে দ্রুত ও নির্ভরযোগ্য।
+- কর্মী PC-র Windows ইউজার অ্যাকাউন্ট সক্রিয় থাকতে হবে (লগইন করা অবস্থায়)।
+
+৮. সমস্যা হলে
+-------------
+- "Node.js LTS not found" → https://nodejs.org/ থেকে Node LTS ইনস্টল করুন,
+  তারপর setup.bat আবার চালান।
+- "Worker সঠিকভাবে চালু হয়নি" → logs\browser-worker.log দেখুন; ইন্টারনেট,
+  WORKER_API_TOKEN (Render-এর সাথে মেলে কিনা) ও Render API সচল আছে কিনা
+  দেখুন; start-worker.bat চালিয়ে দেখুন।
+- "Worker API authentication failed" (403) → টোকেন Render-এর
+  WORKER_API_TOKEN / WORKER_API_TOKENS-এর সাথে মেলেনি; Render থেকে সঠিক টোকেন
+  নিয়ে setup.bat আবার চালান।
+- Chromium সংক্রান্ত সমস্যা → setup.bat আবার চালান (নিজেই
+  npx playwright install chromium চালায়)।
+- Windows Defender/SmartScreen সতর্কতা দিলে "More info → Run anyway" দিন,
+  অথবা ডান-ক্লিক করে Run as administrator ছাড়াই চালান।
+- কোনো টোকেন বা পাসওয়ার্ড কখনো কারো সাথে শেয়ার করবেন না; লগ ফাইল পাঠানোর
+  আগে দেখে নিন সেখানে গোপন কিছু নেই (worker কখনো টোকেন লগ করে না)।
+
+৯. ফোল্ডারের ফাইলগুলো
+---------------------
+setup.bat                — প্রথমবার সেটআপ (দোকানের নাম, token, Chromium, autostart, start)
+start-worker.bat         — worker চালু করে বাংলায় Health OK দেখায়
+stop-worker.bat          — worker বন্ধ করে
+status-worker.bat        — worker চলছে কিনা বাংলায় জানায়
+update-worker.bat        — নতুন zip বসানোর পর .env/token রাখে ও worker restart করে
+install-worker-autostart.bat / uninstall-worker-autostart.bat — autostart বসানো/সরানো
+uninstall.bat            — worker ও autostart সরায়; token মুছতে জিজ্ঞেস করে
+browser-worker-supervisor.cjs — worker-এর supervisor (auto-restart)
+app\                     — worker-এর প্রয়োজনীয় কোড ও dependency
+tools\                   — সেটআপ/স্টার্ট/আনইনস্টল স্ক্রিপ্ট
+logs\                    — (চালু হলে তৈরি) worker লগ
+.env                     — (সেটআপের পর তৈরি) আপনার দোকানের সেটিংস ও token; কাউকে দেবেন না

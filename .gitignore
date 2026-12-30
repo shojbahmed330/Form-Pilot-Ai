@@ -9,6 +9,7 @@ coverage/
 scripts/windows-worker/.env
 scripts/windows-worker/.run/
 scripts/windows-worker/logs/
+release/
 *.log
 supabase/.branches/
 supabase/.temp/

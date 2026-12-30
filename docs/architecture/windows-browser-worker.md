@@ -95,3 +95,41 @@ From the repo folder (`C:\Users\rajsh\Form-Pilot-Ai`):
 - **Render connectivity verified:** with `WORKER_API_BASE_URL=https://formpilot-api-ecor.onrender.com` and the Render `WORKER_API_TOKEN`, the worker started via `start-worker.bat`, fetched JWKS (`/internal/v1/workers/jwks` 200), logged `browser.worker.ready`, `/health` + `/ready` 200. Token was checked absent from `logs/browser-worker.log`.
 - **Autostart verified:** `install-worker-autostart.bat` registered Windows Scheduled Task `FormPilot Browser Worker` (State: Ready) to start hidden at logon with restart-on-failure settings; Startup-folder fallback exists if task registration is not permitted.
 - **Bundle:** `pnpm --filter @formpilot/worker build` + Chromium already installed via `npx playwright install chromium` (Playwright `chromium-1260`, headless shell present under `%LOCALAPPDATA%\ms-playwright`).
+
+## Sellable Windows package (zip)
+
+Build a self-contained resale zip (no repo, no Docker, no `.env`/logs/secrets) with:
+
+```powershell
+node scripts/build-worker-package.mjs --version 1.0.1
+# or: pnpm pack:worker -- --version 1.0.1
+```
+
+Output: `release\FormPilot-Browser-Worker-<version>.zip` + `.sha256` and extracted folder `release\FormPilot-Browser-Worker\` (gitignored). The zip contains a **constant root folder name** `FormPilot-Browser-Worker/` so a newer zip extracted over the existing folder merges files while keeping `.env`, `.run` (token file/PIDs) and `logs`.
+
+Package contents: `setup.bat`, `start-worker.bat`, `stop-worker.bat`, `status-worker.bat`, `update-worker.bat`, `install-worker-autostart.bat` / `uninstall-worker-autostart.bat`, `uninstall.bat`, `guide-bn.txt` (Bengali), `browser-worker-supervisor.cjs`, `tools\` (Node setup/start/status/stop/uninstall + autostart PowerShell/VBS), and `app\` (compiled worker `dist\{browser,runtime,observability,config}` + only runtime node_modules: `jose`, `ws`, `playwright`, `playwright-core`, `zod`, `fflate`, local `@formpilot/shared` package). No `SUPABASE_*`, no token, no `.env`, no logs are in the zip.
+
+Shop flow:
+1. Extract zip (e.g. `C:\FormPilotWorker\FormPilot-Browser-Worker`) and double-click `setup.bat`. If Node LTS is missing, `guide-bn.txt` opens.
+2. `setup.bat` -> `tools\setup.mjs`: Bengali prompts for shop name, Worker ID (default `shop-pc-1`), and hidden `WORKER_API_TOKEN` (only `*` shown; never printed/logged). Writes `.env` (gitignored/owner-only), runs `npx playwright install chromium` in `app`, installs Windows autostart (`FormPilot Browser Worker` Scheduled Task, Startup-folder fallback), stops any older worker, starts the supervisor hidden, and prints Bengali `✅ Health OK` + worker ID/health URL. Token input is hidden on TTY; piped stdin is supported for automated tests without echoing.
+3. Kill/restart: supervisor restarts the worker automatically; `stop-worker.bat` / `start-worker.bat` / `status-worker.bat` work by hand.
+4. Update: extract new zip over the same folder (`.env`/token/logs untouched) and run `update-worker.bat` (or `setup.bat`; update mode keeps existing values and restarts worker).
+5. Uninstall: `uninstall-worker-autostart.bat` removes autostart; `uninstall.bat` stops worker, removes autostart, asks whether to delete `.env`/token/logs. Hand over/resale only after token deletion.
+6. Per-shop tokens: Render API now accepts optional `WORKER_API_TOKENS` (comma/space-separated tokens, each >=32 chars) in addition to the primary `WORKER_API_TOKEN`; use one token per shop PC and set only that shop's token in its setup (removing a shop's token from Render revokes only that PC). Keep `WORKER_API_TOKEN` as the primary/admin token or set both.
+
+### Package verification (real run, 2026-12-31)
+
+- Clean folder extraction `C:\Users\rajsh\FormPilotPackageTest2\FormPilot-Browser-Worker` from `FormPilot-Browser-Worker-1.0.1.zip`; `setup.bat` with piped Bengali shop name `নতুন দোকান`, Worker ID `shop-pc-2`, real Render token -> exit 0, Bengali prompt/output, `✅ Health OK` from `http://127.0.0.1:3002/health` (`worker_id=shop-pc-2`, Render API), Scheduled Task action pointed to package `tools\start-worker-hidden.vbs`, token not present in output or package log.
+- Package worker real Playwright submit (clean-folder package 1.0.0 worker against local API on this PC + hosted Supabase + AI worker): job `a7795816-c295-4e92-af86-210e4018cfa2` -> `submitted`, receipt `https://httpbingo.org/post`, application `a1d4fbca-41d8-466b-aab2-72f634999355` -> `submitted`; package worker log `browser.job.outcome {"outcome":"submitted"}`; token not in log.
+- Kill/restart in clean folder: worker PID killed -> supervisor restarted new PID within ~2s, health 200.
+- Update: extracted 1.0.2 test zip over running 1.0.1 folder -> `version.txt` changed, `.env` unchanged, token same, log preserved/append, `update-worker.bat` restarted worker (new PID), health 200, token not in output/log; Chromium check ran.
+- Uninstall: `uninstall.bat` removed Scheduled Task, stopped worker (health stopped), deleted `.env`, `.run`, `logs` after `h` answer.
+- Owner's own running repo worker (`shop-pc-1`, Render API) was restored afterwards (health 200, repo Scheduled Task active); package tests did not leave the owner worker broken.
+
+### Package limits
+
+- `Setup.exe` is not produced in this pass (zip only; self-extracting EXE/IPExpress packaging can be added later). Windows SmartScreen may warn on downloaded zip/scripts; keep source trusted and verify SHA256.
+- The package still requires Node.js LTS on the PC (not bundled to keep the zip ~6.3 MB and avoid license/installer complexity).
+- Playwright Chromium (~150+ MB) is downloaded during setup per PC; first setup needs internet.
+- Per-shop tokens rely on Render `WORKER_API_TOKENS` env; tokens share the same worker scope (no per-shop authorization separation inside the worker API yet), so distinct tokens provide revocation hygiene, not tenant isolation.
+- ClamAV/Vault scanning is disabled; QR Print desktop app and AI worker are not part of this package.

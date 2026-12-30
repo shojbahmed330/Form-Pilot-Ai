@@ -266,8 +266,14 @@ function runSupervisor(argv) {
     }
   }
 
+  // Two supported layouts:
+  // - Repo dev layout: scripts/windows-worker/<this file> -> apps/worker/dist
+  // - Sold package layout: <package>/browser-worker-supervisor.cjs + app/dist
+  const isPackaged = fs.existsSync(path.join(__dirname, "app", "package.json"));
   const repoRoot = path.resolve(__dirname, "..", "..");
-  const workerDir = path.join(repoRoot, "apps", "worker");
+  const workerDir = isPackaged
+    ? path.join(__dirname, "app")
+    : path.join(repoRoot, "apps", "worker");
   const entry = path.join(workerDir, "dist", "browser", "main.js");
   const runDir = path.join(__dirname, ".run");
   const logsDir = path.join(__dirname, "logs");
