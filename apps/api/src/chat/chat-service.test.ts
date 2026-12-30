@@ -342,6 +342,9 @@ function createFakeBackend(
     if (url.pathname === "/rest/v1/operator_customer_sessions" && method === "PATCH") {
       return new Response("", { status: 200 });
     }
+    if (url.pathname === "/rest/v1/chat_connect_challenges" && method === "PATCH") {
+      return new Response("", { status: 200 });
+    }
     return jsonResponse({ message: `unhandled ${method} ${url.pathname}` }, 404);
   };
 
@@ -366,11 +369,12 @@ function stubEmail(live: boolean) {
   };
 }
 
-function stubSms(live: boolean) {
+function stubSms(live: boolean, errorCode?: string) {
   const deliver = vi.fn(async (input: { purpose: string; data?: Record<string, string> }) => ({
     deliveryId: "sms-1",
     purpose: input.purpose,
-    status: live ? ("sent" as const) : ("failed" as const),
+    status: live && errorCode === undefined ? ("sent" as const) : ("failed" as const),
+    ...(errorCode === undefined ? {} : { errorCode }),
   }));
   return {
     service: { liveDeliveryEnabled: live, deliver } as unknown as SmsWorkflowService,
@@ -609,6 +613,34 @@ describe("staff chat service", () => {
       }),
     );
     expect(email.deliver).not.toHaveBeenCalled();
+  });
+
+  it("reports an SMS provider timeout clearly and cancels the failed challenge", async () => {
+    const fake = createFakeBackend({
+      candidates: [
+        {
+          customer_id: customerId,
+          display_name: "Shojib Ahmed",
+          email: "rajshahi.jibon@gmail.com",
+          phone: "01700000000",
+        },
+      ],
+    });
+    const sms = stubSms(true, "sms_provider_timeout");
+    const service = createService(fake, { email: stubEmail(false), sms });
+
+    await expect(
+      service.handleMessage(operator, accessToken, {
+        message: "connect customer 01700000000",
+      }),
+    ).rejects.toMatchObject({
+      code: "dependency_unavailable",
+      message: expect.stringContaining("SMS provider did not respond (timeout)"),
+    });
+    const cancelCall = fake.calls.find(
+      (call) => call.url.startsWith("/rest/v1/chat_connect_challenges?") && call.method === "PATCH",
+    );
+    expect(cancelCall?.body).toEqual({ status: "cancelled" });
   });
 
   it("fails closed when no email/SMS delivery is configured", async () => {

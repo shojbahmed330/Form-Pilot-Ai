@@ -2366,6 +2366,7 @@ export class StaffChatService {
 
     const organizationName = await this.resolveOrganizationName(staff.tenantId);
     let delivered = false;
+    let failureCode: string | undefined;
     try {
       if (channel === "email" && email !== undefined) {
         const result = await this.emailWorkflows!.deliver({
@@ -2382,6 +2383,7 @@ export class StaffChatService {
           },
         });
         delivered = result.status === "sent";
+        if (!delivered) failureCode = result.errorCode;
       } else if (channel === "sms" && phone !== undefined) {
         const result = await this.smsWorkflows!.deliver({
           purpose: "connect_otp",
@@ -2391,15 +2393,35 @@ export class StaffChatService {
           data: { code, expires_minutes: String(Math.round(OTP_TTL_SECONDS / 60)) },
         });
         delivered = result.status === "sent";
+        if (!delivered) failureCode = result.errorCode;
       }
     } catch {
       delivered = false;
     }
     if (!delivered) {
-      throw new ApiError(
-        "dependency_unavailable",
-        "OTP could not be delivered. Check email/SMS provider configuration and try again.",
-      );
+      // Delivery failed, so the challenge cannot be completed; cancel it to keep
+      // the pending OTP state clean (best effort).
+      try {
+        await this.client.request(
+          `/rest/v1/chat_connect_challenges?id=eq.${encodeURIComponent(
+            challengeId,
+          )}&organization_id=eq.${encodeURIComponent(staff.tenantId)}`,
+          {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal", "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "cancelled" }),
+          },
+        );
+      } catch {
+        // Best effort; the failed challenge expires automatically.
+      }
+      const reason =
+        channel === "sms" && failureCode === "sms_provider_timeout"
+          ? "SMS provider did not respond (timeout). SMS Bangladesh may be down or unreachable — try again shortly or use email instead."
+          : channel === "sms" && failureCode === "sms_provider_failed"
+            ? "SMS provider rejected the request. Check SMS Bangladesh credentials/balance or try email instead."
+            : "Check email/SMS provider configuration and try again.";
+      throw new ApiError("dependency_unavailable", `OTP could not be delivered. ${reason}`);
     }
 
     return {
