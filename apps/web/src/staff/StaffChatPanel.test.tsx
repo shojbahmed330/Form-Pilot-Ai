@@ -133,7 +133,7 @@ describe("StaffChatPanel", () => {
     );
     expect(await screen.findByText("Apply for computer operator")).toBeInTheDocument();
     expect(screen.getByText("ai_processing")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open Autopilot" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Autopilot" })).not.toBeInTheDocument();
   });
 
   it("shows chat service errors as assistant messages", async () => {
@@ -157,13 +157,13 @@ describe("StaffChatPanel", () => {
     const scoped = within(log);
 
     expect(scoped.getByRole("button", { name: /Connect a customer/i })).toBeInTheDocument();
-    expect(scoped.getByRole("button", { name: /Apply for a role/i })).toBeInTheDocument();
+    expect(scoped.getByRole("button", { name: /Apply at a site/i })).toBeInTheDocument();
     expect(scoped.getByRole("button", { name: /Check job status/i })).toBeInTheDocument();
     expect(scoped.getByRole("button", { name: /Open settings/i })).toBeInTheDocument();
 
-    fireEvent.click(scoped.getByRole("button", { name: /Apply for a role/i }));
+    fireEvent.click(scoped.getByRole("button", { name: /Apply at a site/i }));
     const input = screen.getByLabelText("Message");
-    expect(input).toHaveValue("apply for ");
+    expect(input).toHaveValue("apply at ");
     expect(document.activeElement).toBe(input);
   });
 

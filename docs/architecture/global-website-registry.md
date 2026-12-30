@@ -43,13 +43,13 @@ No wildcard matching is performed; an unlisted subdomain remains denied even if 
 
 ## Staff & customer UX
 
-- Staff page `/app/website-registry` (nav item "Website registry") shows the registry, search/category/status filters, entry/hostname status, explicit hostname approval, add/edit form (Owner/Admin only), read-only mode for other staff, and support request review.
+- Website approval is chat-driven: Platform Super Admin sends `site approve <url/domain>` (or natural language such as "Please approve this site for apply www.ru.ac.bd" / "ei site approve koro www.ru.ac.bd"). The API checks real public HTTPS reachability, then creates/updates the registry entry and approves both the bare domain and `www.` hostname through the existing reasoned RPCs (HTTPS/ownership/ToS attested by the Super Admin, audit logged), covering all paths under those hostnames. Staff can still use `site check <url>` and `site request <url> [reason]` in chat; the standalone `/app/website-registry` page and nav item were removed (old URL opens Chat).
 - Customer portal `/portal/support` includes a "Request support for a website" form backed by the customer RPC.
 
 ## Initial Bangladesh seed entries
 
 The migration seeds **23 Bangladesh entries / 39 explicit hostnames** verified on 2026-12-20 for HTTPS reachability and official-source ownership review (National Portal, BPSC, Teletalk Alljobs, Bdjobs, education boards/results, DSHE/SHED/BANBEIS, and verified public/private university portals from official sources such as UGC listings).
 
-All seeded entries intentionally remain **`in_review` with `tos_status='unreviewed'` and `pending` hostnames**, so default-deny blocks automation until an Owner/Admin completes ToS review and explicit hostname/entry approval. Notes record observed anti-bot/challenge behavior on some education-board sites; challenges must never be bypassed (human handoff only).
+All seeded entries intentionally remain **`in_review` with `tos_status='unreviewed'` and `pending` hostnames**, so default-deny blocks automation until the Platform Super Admin approves the entry and hostnames (normally from chat with `site approve <url>`). Notes record observed anti-bot/challenge behavior on some education-board sites; challenges must never be bypassed (human handoff only).
 
 Domains that failed TLS/hostname checks during this verification (for example some `www.` variants with incomplete certificate chains or timeouts) were not seeded as verified; administrators can add them after re-verification through the same dynamic registry. ToS/legal review for every website remains a human decision; seeding is preparation, not approval for unrestricted automation.

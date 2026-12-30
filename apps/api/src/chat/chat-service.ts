@@ -1,4 +1,5 @@
 import { createHmac, randomInt, randomUUID } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { isUuid } from "@formpilot/shared/ids";
 import { AUTOMATION_ACTIVE_STATUSES } from "@formpilot/shared/orchestrator";
 import type { OpenRouterProvider } from "../ai/openrouter-provider.js";
@@ -35,6 +36,8 @@ export type StaffChatServiceOptions = {
   randomUuid?: () => string;
   rateLimitMax?: number;
   rateLimitWindowMs?: number;
+  /** HTTPS reachability verifier used by chat `site approve`. */
+  siteVerifier?: (url: string) => Promise<boolean>;
 };
 
 export type ChatConversationContext = {
@@ -130,7 +133,7 @@ const SESSION_TTL_SECONDS = 1800;
 const HELP_MESSAGE =
   "Here is what I can do:\n" +
   "? connect customer <email or phone> ? send OTP and connect for 30 minutes\n" +
-  "? apply for <role> at https://... ? start an AI application (optional: by YYYY-MM-DD)\n" +
+  "? apply at <link> (or apply for <role> at <link>) ? start an AI application (optional: by YYYY-MM-DD)\n" +
   "? status ? check the current job and get a QR/link for missing documents\n" +
   "? advance / approve ? advance the job or record approval and submit\n" +
   "? settings ? show organization, shops, staff, invitation and retention settings\n" +
@@ -200,11 +203,149 @@ function extractSiteTarget(message: string): { host: string; url?: string; raw: 
       return null;
     }
   }
+  // Bare domain with an optional path, e.g. `www.ru.ac.bd/mp/application`.
   const domainMatch =
-    /(?:^|\s)((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,})(?=\s|$|[,;:])/i.exec(message);
+    /(?:^|[^@\w.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,})(?::\d+)?(\/[^\s<>"')]*)?(?=[\s,;:]|$)/i.exec(
+      message,
+    );
   if (domainMatch?.[1] === undefined) return null;
-  const raw = domainMatch[1];
-  return { host: raw.toLowerCase(), raw };
+  const host = domainMatch[1].toLowerCase();
+  const pathPart = (domainMatch[2] ?? "").replace(/[.,;:!?)]+$/, "");
+  const raw = `${domainMatch[1]}${domainMatch[2] ?? ""}`;
+  if (pathPart.length > 0) {
+    return { host, url: `https://${host}${pathPart}`, raw };
+  }
+  return { host, raw };
+}
+
+function canonicalSiteDomain(host: string): string {
+  return host.startsWith("www.") ? host.slice(4) : host;
+}
+
+function siteHostnamesFor(host: string, canonicalDomain: string): string[] {
+  const base = canonicalSiteDomain(canonicalDomain);
+  const names = new Set<string>([base, `www.${base}`, canonicalDomain, host]);
+  return [...names].filter(
+    (name) => name === canonicalDomain || name.endsWith(`.${canonicalDomain}`),
+  );
+}
+
+function isPrivateAddress(address: string): boolean {
+  const value = address.toLowerCase();
+  if (value.includes(":")) {
+    if (value.startsWith("::ffff:")) {
+      const mapped = value.slice(7);
+      if (mapped.includes(".")) return isPrivateAddress(mapped);
+    }
+    return (
+      value === "::1" ||
+      value === "::" ||
+      value.startsWith("fc") ||
+      value.startsWith("fd") ||
+      value.startsWith("fe80") ||
+      value.startsWith("ff") ||
+      value.startsWith("::ffff:127.") ||
+      value.startsWith("::ffff:10.") ||
+      value.startsWith("::ffff:192.168.") ||
+      value.startsWith("::ffff:169.254.")
+    );
+  }
+  const parts = value.split(".").map(Number);
+  if (
+    parts.length !== 4 ||
+    parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+  ) {
+    return true;
+  }
+  const [a, b] = parts as [number, number, number, number];
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224
+  );
+}
+
+/**
+ * Real HTTPS reachability check for chat `site approve`: rejects non-HTTPS,
+ * local/private hosts, and hosts whose DNS points at private addresses before
+ * making a bounded GET request.
+ */
+async function defaultSiteVerifier(url: string): Promise<boolean> {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username.length > 0 || parsed.password.length > 0) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host.length === 0 ||
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host.endsWith(".localhost")
+    ) {
+      return false;
+    }
+    const addresses = await dnsLookup(host, { all: true, verbatim: true }).catch(() => []);
+    if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
+      return false;
+    }
+    const response = await fetch(parsed.toString(), {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(12_000),
+      headers: { "User-Agent": "FormPilotSiteApproval/1.0" },
+    });
+    void response.body?.cancel().catch(() => undefined);
+    // Any non-5xx HTTPS response (including a redirect or bot challenge) proves
+    // the host serves HTTPS publicly; redirects are not followed to avoid SSRF.
+    return response.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+function extractApplyUrl(message: string): { url: string; raw: string; index: number } | null {
+  const explicit = /https?:\/\/[^\s<>"')]+/i.exec(message);
+  if (explicit !== null) {
+    const raw = explicit[0].replace(/[.,;:!?)]+$/, "");
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+      parsed.protocol = "https:";
+      return { url: parsed.toString(), raw, index: explicit.index };
+    } catch {
+      return null;
+    }
+  }
+  const bare =
+    /(?:^|[\s(])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"')]*)?)(?=[\s,;:]|$)/i.exec(
+      message,
+    );
+  if (bare?.[1] === undefined) return null;
+  const raw = bare[1].replace(/[.,;:!?)]+$/, "");
+  const hostCandidate = raw.split("/")[0]?.toLowerCase() ?? "";
+  if (
+    hostCandidate.length === 0 ||
+    hostCandidate === "localhost" ||
+    hostCandidate.startsWith("127.") ||
+    !hostCandidate.includes(".")
+  ) {
+    return null;
+  }
+  try {
+    const parsed = new URL(`https://${raw}`);
+    if (parsed.hostname.split(".").length < 2) return null;
+    const index = message.indexOf(raw);
+    return { url: parsed.toString(), raw, index: index >= 0 ? index : 0 };
+  } catch {
+    return null;
+  }
 }
 
 function hasControlCharacter(value: string): boolean {
@@ -261,6 +402,7 @@ export class StaffChatService {
   private readonly randomUuid: () => string;
   private readonly rateLimitMax: number;
   private readonly rateLimitWindowMs: number;
+  private readonly siteVerifier: (url: string) => Promise<boolean>;
   private readonly rateEvents = new Map<string, number[]>();
 
   constructor(options: StaffChatServiceOptions) {
@@ -284,6 +426,7 @@ export class StaffChatService {
     this.randomUuid = options.randomUuid ?? (() => randomUUID());
     this.rateLimitMax = options.rateLimitMax ?? 30;
     this.rateLimitWindowMs = options.rateLimitWindowMs ?? 60_000;
+    this.siteVerifier = options.siteVerifier ?? defaultSiteVerifier;
     if (!Number.isInteger(this.rateLimitMax) || this.rateLimitMax < 1) {
       throw new Error("Chat rate limit must be positive.");
     }
@@ -481,6 +624,23 @@ export class StaffChatService {
       return await this.handleConnectRequest(staff, memberId, accessToken, identifier);
     }
 
+    // Natural-language site approval, e.g. "Please approve this site for apply
+    // www.ru.ac.bd" or "ei site approve koro www.ru.ac.bd". Must run before the
+    // generic `apply` check below.
+    const hasUrlOrDomain = /(?:https?:\/\/|(?:^|[^@\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,})/i.test(
+      message,
+    );
+    const approvesJob = /\b(?:approve|submit)\s+(?:the\s+)?(?:application|job)\b/i.test(message);
+    const asksSiteApproval =
+      hasUrlOrDomain &&
+      !approvesJob &&
+      (/\b(approve|allow|whitelist)\b/i.test(message) || /অনুমোদন|এপ্রুভ/i.test(message)) &&
+      (/\b(site|website|domain|link|url)\b/i.test(message) ||
+        /সাইট|ওয়েবসাইট|ডোমেইন/i.test(message));
+    if (asksSiteApproval) {
+      return await this.handleSiteApprove(accessToken, message);
+    }
+
     if (/\bapply\b/i.test(message)) {
       return await this.handleApplyCommand(staff, memberId, sessionId, message);
     }
@@ -518,7 +678,7 @@ export class StaffChatService {
     if (typeof jobIdInput !== "string" || !isUuid(jobIdInput)) {
       return {
         kind: "info",
-        reply: "No application job yet. Type `apply for <role> at https://...` to start one.",
+        reply: "No application job yet. Type `apply at <link>` to start one.",
       };
     }
     if (this.orchestrator === undefined) {
@@ -554,7 +714,7 @@ export class StaffChatService {
     if (typeof jobIdInput !== "string" || !isUuid(jobIdInput)) {
       return {
         kind: "info",
-        reply: "No application job yet. Type `apply for <role> at https://...` to start one.",
+        reply: "No application job yet. Type `apply at <link>` to start one.",
       };
     }
     if (this.orchestrator === undefined) {
@@ -1405,6 +1565,20 @@ export class StaffChatService {
     };
   }
 
+  private async isPlatformSuperAdmin(accessToken: string): Promise<boolean> {
+    try {
+      const raw = await this.postRpcWithUserToken("platform_current_super_admin", {}, accessToken);
+      if (raw === true) return true;
+      return (
+        typeof raw === "object" &&
+        raw !== null &&
+        (raw as Record<string, unknown>).is_super_admin === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
   private async handleCreateWorkspace(
     staff: StaffPrincipal,
     accessToken: string,
@@ -1413,13 +1587,7 @@ export class StaffChatService {
     shopName: string,
   ): Promise<ChatReply> {
     void staff;
-    let superAdmin = false;
-    try {
-      superAdmin =
-        (await this.postRpcWithUserToken("platform_current_super_admin", {}, accessToken)) === true;
-    } catch {
-      superAdmin = false;
-    }
+    const superAdmin = await this.isPlatformSuperAdmin(accessToken);
     if (!superAdmin) {
       throw new ApiError(
         "forbidden",
@@ -1753,7 +1921,7 @@ export class StaffChatService {
     if (entry === undefined) {
       return {
         kind: "info",
-        reply: `❌ ${host} is not in the Global Website Registry. I cannot approve sites from chat; an Owner/Admin can send \`site request ${host}\` and the Platform Super Admin must verify ownership, HTTPS, ToS/robots and approve exact hostnames.`,
+        reply: `❌ ${host} is not in the Global Website Registry yet. Platform Super Admin can approve it directly from chat with \`site approve ${host}\` — all paths under the approved hostname are then allowed automatically. Staff can also send \`site request ${host}\` for review.`,
       };
     }
     const entryApproved =
@@ -1776,7 +1944,7 @@ export class StaffChatService {
       `• Risk tier: ${String(entry.risk_tier ?? "standard")}`,
       allowed
         ? "Automation is allowed from the registry side. CAPTCHA/OTP/login/payment are still human handoff."
-        : "Automation is NOT allowed yet. Only Platform Super Admin can approve after verifying ownership, HTTPS, ToS/robots and exact hostnames.",
+        : `Automation is NOT allowed yet. Platform Super Admin can approve the site directly from chat: \`site approve ${host}\` (HTTPS is checked automatically; all paths under the hostname are then allowed).`,
     ];
     return { kind: "info", reply: lines.join("\n") };
   }
@@ -1833,167 +2001,193 @@ export class StaffChatService {
   }
 
   private async handleSiteApprove(accessToken: string, message: string): Promise<ChatReply> {
-    let isSuperAdmin = false;
-    try {
-      const raw = await this.postRpcWithUserToken("platform_current_super_admin", {}, accessToken);
-      isSuperAdmin = raw === true;
-    } catch {
-      isSuperAdmin = false;
-    }
+    const isSuperAdmin = await this.isPlatformSuperAdmin(accessToken);
     if (!isSuperAdmin) {
       throw new ApiError(
         "forbidden",
-        "Only the Platform Super Admin can approve websites from chat.",
+        "Only the Platform Super Admin can approve websites from chat. You can send `site request <link>` to request review.",
       );
     }
     const target = extractSiteTarget(message);
     if (target === null) {
       return {
         kind: "info",
-        reply: "Send a site URL or domain, e.g. `site approve https://example.com/apply`.",
+        reply:
+          "Send the site link or domain you want to approve, e.g. `site approve https://www.ru.ac.bd` or `Please approve this site for apply www.ru.ac.bd`.",
       };
     }
     const host = target.host;
-    const fallbackHost = host.startsWith("www.") ? host.slice(4) : host;
-    let hostnameRow:
-      | { id?: unknown; entry_id?: unknown; status?: unknown; https_verified?: unknown }
-      | undefined;
+    // Verify the host root over HTTPS (not the deep link path, which may 404).
+    const verifyUrl = `https://${host}/`;
+    let httpsOk = false;
     try {
-      const rows = await this.client.json<
-        Array<{ id?: unknown; entry_id?: unknown; status?: unknown; https_verified?: unknown }>
-      >(
-        `/rest/v1/website_registry_hostnames?hostname=eq.${encodeURIComponent(
-          host,
-        )}&select=id,entry_id,status,https_verified&limit=1`,
-      );
-      hostnameRow = rows[0];
+      httpsOk = await this.siteVerifier(verifyUrl);
     } catch {
-      hostnameRow = undefined;
+      httpsOk = false;
     }
-    let entry:
-      | {
-          id?: unknown;
-          canonical_domain?: unknown;
-          status?: unknown;
-          ownership_verified?: unknown;
-          https_verified?: unknown;
-          tos_status?: unknown;
-        }
-      | undefined;
+    if (!httpsOk) {
+      return {
+        kind: "info",
+        reply: `❌ ${host} HTTPS check failed (no reachable public HTTPS response). Site was not approved. Check the link and try again.`,
+      };
+    }
+
+    const canonical = canonicalSiteDomain(host);
+    const selectFields =
+      "id,canonical_domain,category_key,country_code,region,display_name,official_url,description,tos_url,risk_tier,notes,status,ownership_verified,https_verified,tos_status";
+    let existing: Record<string, unknown> | undefined;
     try {
-      if (typeof hostnameRow?.entry_id === "string") {
-        const rows = await this.client.json<
-          Array<{
-            id?: unknown;
-            canonical_domain?: unknown;
-            status?: unknown;
-            ownership_verified?: unknown;
-            https_verified?: unknown;
-            tos_status?: unknown;
-          }>
-        >(
-          `/rest/v1/website_registry_entries?id=eq.${encodeURIComponent(
-            hostnameRow.entry_id,
-          )}&select=id,canonical_domain,status,ownership_verified,https_verified,tos_status&limit=1`,
+      const lookupDomains = [...new Set([canonical, host])];
+      for (const domain of lookupDomains) {
+        const rows = await this.client.json<Array<Record<string, unknown>>>(
+          `/rest/v1/website_registry_entries?canonical_domain=eq.${encodeURIComponent(domain)}&select=${selectFields}&limit=1`,
         );
-        entry = rows[0];
-      } else {
-        for (const candidate of [host, fallbackHost]) {
-          const rows = await this.client.json<
-            Array<{
-              id?: unknown;
-              canonical_domain?: unknown;
-              status?: unknown;
-              ownership_verified?: unknown;
-              https_verified?: unknown;
-              tos_status?: unknown;
-            }>
-          >(
-            `/rest/v1/website_registry_entries?canonical_domain=eq.${encodeURIComponent(
-              candidate,
-            )}&select=id,canonical_domain,status,ownership_verified,https_verified,tos_status&limit=1`,
+        if (rows[0] !== undefined) {
+          existing = rows[0];
+          break;
+        }
+      }
+      if (existing === undefined) {
+        // Legacy entries may be keyed by `www.` or a subdomain; find an existing
+        // hostname row (for the host or its `www.`/bare alias) and reuse its entry.
+        const candidateHosts = [
+          ...new Set([canonical, host, `www.${canonical}`, canonical.replace(/^www\./, "")]),
+        ];
+        const hostRows = await this.client.json<Array<{ entry_id?: unknown }>>(
+          `/rest/v1/website_registry_hostnames?hostname=in.(${candidateHosts
+            .map((name) => encodeURIComponent(name))
+            .join(",")})&select=entry_id&limit=5`,
+        );
+        for (const hostRow of hostRows) {
+          if (typeof hostRow.entry_id !== "string") continue;
+          const rows = await this.client.json<Array<Record<string, unknown>>>(
+            `/rest/v1/website_registry_entries?id=eq.${encodeURIComponent(hostRow.entry_id)}&select=${selectFields}&limit=1`,
           );
           if (rows[0] !== undefined) {
-            entry = rows[0];
+            existing = rows[0];
             break;
           }
         }
       }
     } catch {
-      entry = undefined;
+      throw new ApiError(
+        "dependency_unavailable",
+        "Website Registry lookup failed. Please try again.",
+      );
     }
-    if (entry === undefined || typeof entry.id !== "string") {
-      return {
-        kind: "info",
-        reply: `❌ ${host} is not in the Website Registry yet. Add/verify the entry in More tools → Website registry first (or send site request ${host}), then run site approve again.`,
-      };
-    }
-    if (hostnameRow === undefined && typeof entry.id === "string") {
-      try {
-        const rows = await this.client.json<
-          Array<{ id?: unknown; hostname?: unknown; status?: unknown; https_verified?: unknown }>
-        >(
-          `/rest/v1/website_registry_hostnames?entry_id=eq.${encodeURIComponent(
-            entry.id,
-          )}&select=id,hostname,status,https_verified&is_primary=eq.true&limit=1`,
-        );
-        hostnameRow = rows[0];
-      } catch {
-        hostnameRow = undefined;
-      }
-    }
-    const missing: string[] = [];
-    if (entry.ownership_verified !== true) missing.push("ownership verification");
-    if (entry.https_verified !== true) missing.push("entry HTTPS verification");
-    if (entry.tos_status !== "approved") missing.push("ToS/robots approval");
-    if (hostnameRow === undefined || typeof hostnameRow.id !== "string") {
-      missing.push("exact hostname entry");
-    } else if (hostnameRow.https_verified !== true) {
-      missing.push("hostname HTTPS verification");
-    }
-    if (missing.length > 0) {
-      return {
-        kind: "info",
-        reply: `⚠️ Cannot approve ${host} yet. Missing: ${missing.join(", ")}. Complete verification in More tools → Website registry first (legal/ToS and ownership must be verified before approval); then run \`site approve ${host}\` again.`,
-      };
-    }
-    const hostnameApproved = hostnameRow?.status === "approved";
-    const entryApproved = entry.status === "approved";
-    if (hostnameApproved && entryApproved) {
-      return { kind: "info", reply: `✅ ${host} is already approved in the Website Registry.` };
-    }
-    const afterHost = message.split(host).slice(1).join(host).trim();
+
+    const existingId = typeof existing?.id === "string" ? existing.id : null;
+    const canonicalDomain =
+      typeof existing?.canonical_domain === "string"
+        ? canonicalSiteDomain(existing.canonical_domain)
+        : canonical;
+    const hostnames = siteHostnamesFor(host, canonicalDomain);
+    const isBd = canonicalDomain.endsWith(".bd");
+    const reasonRaw = message
+      .split(target.raw)
+      .slice(1)
+      .join(target.raw)
+      .replace(/^[\s,:-]+/, "")
+      .trim();
     const reason = (
-      afterHost.length > 0 ? afterHost : "Approved via chat after verification checks"
-    ).slice(0, 500);
+      reasonRaw.length > 0
+        ? reasonRaw
+        : "Approved via chat by Platform Super Admin after HTTPS check"
+    ).slice(0, 400);
+    const nonEmptyString = (value: unknown): string | undefined =>
+      typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+
+    let entryId = existingId;
     try {
-      if (!hostnameApproved && hostnameRow !== undefined && typeof hostnameRow.id === "string") {
-        await this.postRpcWithUserToken(
-          "staff_website_registry_set_hostname_status_reasoned",
-          { p_hostname_id: hostnameRow.id, p_status: "approved", p_reason: reason },
+      const response = await this.postRpcWithUserToken(
+        "staff_website_registry_upsert_entry",
+        {
+          p_entry_id: existingId,
+          p_canonical_domain: canonicalDomain,
+          p_category_key: nonEmptyString(existing?.category_key) ?? "other",
+          p_country_code: nonEmptyString(existing?.country_code) ?? (isBd ? "BD" : "US"),
+          p_region: nonEmptyString(existing?.region) ?? (isBd ? "South Asia" : "North America"),
+          p_display_name: nonEmptyString(existing?.display_name) ?? canonicalDomain,
+          p_official_url: `https://${host}/`,
+          p_description:
+            nonEmptyString(existing?.description) ?? "Approved via chat by Platform Super Admin",
+          p_ownership_verified: true,
+          p_ownership_verification_method: "platform_super_admin_chat_approval",
+          p_ownership_evidence_url: `https://${host}/`,
+          p_https_verified: true,
+          p_tos_status: "approved",
+          p_tos_url: nonEmptyString(existing?.tos_url) ?? null,
+          p_risk_tier: existing?.risk_tier === "high" ? "high" : "standard",
+          p_notes:
+            `Approved via chat by Platform Super Admin (${reason}). HTTPS reachability checked; all paths under ${hostnames.join(", ")} allowed.`.slice(
+              0,
+              2000,
+            ),
+          p_hostnames: hostnames,
+        },
+        accessToken,
+      );
+      const record =
+        typeof response === "object" && response !== null && !Array.isArray(response)
+          ? (response as Record<string, unknown>)
+          : null;
+      if (typeof record?.id === "string") entryId = record.id;
+    } catch {
+      throw new ApiError(
+        "conflict",
+        "Website entry could not be saved/approved. Check the link and try again.",
+      );
+    }
+    if (entryId === null) {
+      throw new ApiError(
+        "dependency_unavailable",
+        "Website Registry did not return the saved entry.",
+      );
+    }
+
+    try {
+      for (const hostname of hostnames) {
+        const row = await this.postRpcWithUserToken(
+          "staff_website_registry_upsert_hostname",
+          {
+            p_entry_id: entryId,
+            p_hostname: hostname,
+            p_https_verified: true,
+            p_is_primary: hostname === canonicalDomain,
+          },
           accessToken,
         );
+        const record =
+          typeof row === "object" && row !== null && !Array.isArray(row)
+            ? (row as Record<string, unknown>)
+            : null;
+        if (typeof record?.id === "string" && record.status !== "approved") {
+          await this.postRpcWithUserToken(
+            "staff_website_registry_set_hostname_status_reasoned",
+            { p_hostname_id: record.id, p_status: "approved", p_reason: reason },
+            accessToken,
+          );
+        }
       }
-      if (!entryApproved && typeof entry.id === "string") {
+      if (existing?.status !== "approved") {
         await this.postRpcWithUserToken(
           "staff_website_registry_set_entry_status_reasoned",
-          { p_entry_id: entry.id, p_status: "approved", p_reason: reason },
+          { p_entry_id: entryId, p_status: "approved", p_reason: reason },
           accessToken,
         );
       }
     } catch {
       throw new ApiError(
         "conflict",
-        "Website could not be approved. Verify all checks in Website registry and try again.",
+        "Website could not be approved. Verify the domain and try again.",
       );
     }
-    const domain = typeof entry.canonical_domain === "string" ? entry.canonical_domain : host;
+
     return {
       kind: "info",
-      reply: `✅ Approved ${domain} / ${host} in the Global Website Registry. Global auto-enable will apply to all active and future businesses; audit log recorded.`,
+      reply: `✅ Approved ${canonicalDomain} / ${hostnames.join(", ")} in the Global Website Registry. All paths under these hostnames (for example https://${host}/...) are now allowed for autofill; Global auto-enable applies to every business. Operator can now run: apply at ${verifyUrl}`,
     };
   }
-
   private async handleInviteStaff(
     staff: StaffPrincipal,
     accessToken: string,
@@ -2291,7 +2485,7 @@ export class StaffChatService {
       : SESSION_TTL_SECONDS;
     return {
       kind: "connected",
-      reply: `${contact.name} is connected for ${Math.round(expiresInSeconds / 60)} minutes. You can now type e.g. "apply for Computer Operator at https://example.com/apply".${linkWarning}`,
+      reply: `${contact.name} is connected for ${Math.round(expiresInSeconds / 60)} minutes. You can now type e.g. "apply at https://example.com/apply" (or "apply for Computer Operator at https://example.com/apply").${linkWarning}`,
       session: {
         id: sessionId,
         customerId,
@@ -2314,30 +2508,29 @@ export class StaffChatService {
       return {
         kind: "info",
         reply:
-          "Connect a customer first: type `connect customer <email or phone>` and verify the OTP. Then send your apply command.",
+          "Connect a customer first: type `connect customer <email or phone>` and verify the OTP. Then send `apply at <application link>`.",
       };
     }
     const session = await this.requireActiveSession(staff, memberId, sessionIdInput);
-    const urlMatch = URL_PATTERN.exec(message);
-    if (urlMatch === null) {
+    const match = extractApplyUrl(message);
+    if (match === null) {
       return {
         kind: "info",
-        reply: "Please include the application page URL starting with https://",
+        reply:
+          "Please include the application link, e.g. `apply at https://example.com/apply` or `Please apply at www.example.com/apply`.",
       };
     }
-    const url = urlMatch[0].replace(/[.,;:!?)]+$/, "");
+    const url = match.url;
     const beforeUrl = message
-      .slice(0, urlMatch.index)
-      .replace(/\s+at\s*$/i, "")
+      .slice(0, match.index)
+      .replace(/\b(?:at|to|on|link|url)\s*$/i, "")
       .trim();
-    const programMatch = /apply\s+for\s+(.+)$/i.exec(beforeUrl);
-    const program = programMatch?.[1]?.trim();
-    if (program === undefined || program.length === 0) {
-      return {
-        kind: "info",
-        reply: "Tell me the role/program: e.g. `apply for Computer Operator at https://...`",
-      };
-    }
+    const programMatch = /\bapply\s+for\s+(.+)$/i.exec(beforeUrl);
+    const programRaw = programMatch?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+    const program =
+      programRaw.length > 0 && !hasControlCharacter(programRaw)
+        ? programRaw.slice(0, 120)
+        : "Online Application";
     const deadlineMatch = /\bby\s+(\d{4}-\d{2}-\d{2})\b/i.exec(message);
     const deadline =
       deadlineMatch?.[1] ?? localDate(new Date(this.now().getTime() + 14 * 86_400_000));
@@ -2346,13 +2539,10 @@ export class StaffChatService {
     try {
       hostname = new URL(url).hostname;
     } catch {
-      // URL_PATTERN already restricts to https://; fall through to default label.
+      // URL extraction already validated; keep the fallback label.
     }
     const instruction =
-      `Apply for ${contact.name} to ${program.replace(/\s+/g, " ")} at ${hostname} by ${deadline} ${url}`.slice(
-        0,
-        2000,
-      );
+      `Apply for ${contact.name} to ${program} at ${hostname} by ${deadline} ${url}`.slice(0, 2000);
     if (this.orchestrator === undefined) {
       throw new ApiError("dependency_unavailable", "Autopilot service is not configured.");
     }
@@ -2376,12 +2566,11 @@ export class StaffChatService {
       const advanced = await this.orchestrator.advanceJob(staff, job.id);
       job = advanced;
     } catch {
-      // Job still exists in its current state; operator can open Autopilot to continue.
+      // Job still exists in its current state; the chat card shows its status.
     }
     const title = `Apply for ${program}`;
     return await this.buildJobReply(staff, job, title, contact.name, true);
   }
-
   private async buildJobReply(
     staff: StaffPrincipal,
     job: AutomationJob,
@@ -2410,11 +2599,38 @@ export class StaffChatService {
       }
     }
     const statusLabel = job.status.replace(/_/g, " ");
+    const failureNotes: Record<string, string> = {
+      website_not_allowlisted:
+        "This site is not approved yet. Platform Super Admin can approve it from chat with `site approve <site link>` (HTTPS is checked automatically).",
+      website_allowlist_unavailable:
+        "Website allowlist check was unavailable. Try `advance` again in a moment.",
+      discovery_unavailable:
+        "Site discovery failed. Check that the link opens a public HTTPS page with an application form.",
+      discovery_fetch_failed:
+        "Could not open the application page. Check the link and try `advance` again.",
+      integration_not_approved: "The site integration is not approved yet.",
+      budget_exceeded: "The job reached its AI cost budget.",
+    };
+    const failureCode = job.errorCode ?? "";
+    const failureNote =
+      job.status === "failed"
+        ? (failureNotes[failureCode] ?? (failureCode.length > 0 ? `Reason: ${failureCode}.` : ""))
+        : "";
+    const nextStep =
+      job.status === "awaiting_approval"
+        ? " Review the filled form, then type `approve` (or press Approve & Submit) yourself - nothing is submitted automatically."
+        : job.status === "awaiting_documents"
+          ? documentRequest === undefined
+            ? " Waiting for the customer to upload the requested document; type `status` after upload."
+            : " The customer must upload the missing document using the QR/link below; type `status` after upload."
+          : failureNote.length > 0
+            ? ` ${failureNote}`
+            : "";
     const reply = justCreated
-      ? `Started application for ${customerName}: ${title.replace(/^Apply for /, "")}. Job status: ${statusLabel}.${documentRequest === undefined ? "" : " The customer must upload the missing document using the QR/link below; type 'status' after upload."}`
+      ? `Started application for ${customerName}: ${title.replace(/^Apply for /, "")}. Job status: ${statusLabel}.${nextStep}`
       : documentRequest === undefined
-        ? `Job status: ${statusLabel}.${job.status === "awaiting_documents" ? " Waiting for the customer to upload the requested document." : ""}`
-        : `Job status: ${statusLabel}. Missing document — share the QR/link below with the customer, then type \`status\` again.`;
+        ? `Job status: ${statusLabel}.${nextStep}`
+        : `Job status: ${statusLabel}. Missing document - share the QR/link below with the customer, then type \`status\` again.`;
     return {
       kind: "job_created",
       reply,

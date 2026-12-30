@@ -42,6 +42,9 @@ function createFakeBackend(
     candidates?: unknown[];
     entryStatus?: string;
     hostnameStatus?: string;
+    superAdmin?: boolean;
+    registryEntries?: Array<Record<string, unknown>>;
+    hostnameRows?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const calls: Array<{
@@ -202,7 +205,7 @@ function createFakeBackend(
       });
     }
     if (url.pathname === "/rest/v1/website_registry_hostnames") {
-      return jsonResponse([
+      const rows = options.hostnameRows ?? [
         {
           id: "hostname-1",
           entry_id: "entry-1",
@@ -210,10 +213,23 @@ function createFakeBackend(
           status: options.hostnameStatus ?? "approved",
           https_verified: true,
         },
-      ]);
+      ];
+      const hostnameFilter = url.searchParams.get("hostname");
+      if (hostnameFilter?.startsWith("eq.")) {
+        const target = hostnameFilter.slice(3).toLowerCase();
+        return jsonResponse(rows.filter((row) => row.hostname === target));
+      }
+      if (hostnameFilter?.startsWith("in.(")) {
+        const targets = hostnameFilter
+          .slice(4, -1)
+          .split(",")
+          .map((value) => decodeURIComponent(value).toLowerCase());
+        return jsonResponse(rows.filter((row) => targets.includes(String(row.hostname))));
+      }
+      return jsonResponse(rows);
     }
     if (url.pathname === "/rest/v1/website_registry_entries") {
-      return jsonResponse([
+      const rows = options.registryEntries ?? [
         {
           id: "entry-1",
           canonical_domain: "httpbingo.org",
@@ -225,13 +241,47 @@ function createFakeBackend(
           risk_tier: "standard",
           official_url: "https://httpbingo.org/",
         },
-      ]);
+      ];
+      const domainFilter = url.searchParams.get("canonical_domain");
+      if (domainFilter?.startsWith("eq.")) {
+        const target = domainFilter.slice(3).toLowerCase();
+        return jsonResponse(rows.filter((row) => row.canonical_domain === target));
+      }
+      const idFilter = url.searchParams.get("id");
+      if (idFilter?.startsWith("eq.")) {
+        const target = idFilter.slice(3);
+        return jsonResponse(rows.filter((row) => row.id === target));
+      }
+      return jsonResponse(rows);
     }
     if (url.pathname === "/rest/v1/rpc/staff_website_registry_request") {
       return jsonResponse({ ok: true, request_id: "req-1", status: "pending" });
     }
     if (url.pathname === "/rest/v1/rpc/platform_current_super_admin") {
-      return jsonResponse(true);
+      return jsonResponse({ is_super_admin: options.superAdmin ?? true });
+    }
+    if (url.pathname === "/rest/v1/rpc/staff_website_registry_upsert_entry") {
+      const existingId = typeof body.p_entry_id === "string" ? body.p_entry_id : "entry-new";
+      return jsonResponse({
+        id: existingId,
+        canonical_domain: body.p_canonical_domain,
+        display_name: body.p_display_name,
+        status: "in_review",
+        ownership_verified: body.p_ownership_verified,
+        https_verified: body.p_https_verified,
+        tos_status: body.p_tos_status,
+        hostnames: body.p_hostnames,
+      });
+    }
+    if (url.pathname === "/rest/v1/rpc/staff_website_registry_upsert_hostname") {
+      const hostname = String(body.p_hostname ?? "");
+      return jsonResponse({
+        id: hostname === "httpbingo.org" ? "hostname-1" : `hostname:${hostname}`,
+        entry_id: body.p_entry_id,
+        hostname,
+        status: "pending",
+        https_verified: body.p_https_verified,
+      });
     }
     if (
       url.pathname === "/rest/v1/rpc/staff_website_registry_set_hostname_status_reasoned" ||
@@ -328,7 +378,9 @@ function stubSms(live: boolean) {
   };
 }
 
-function stubOrchestrator() {
+function stubOrchestrator(
+  options: { advanceStatus?: string; advanceErrorCode?: string | null } = {},
+) {
   const job = {
     id: jobId,
     tenantId,
@@ -370,7 +422,11 @@ function stubOrchestrator() {
     job: { ...job, instructionText: input.instruction },
     created: true,
   }));
-  const advanceJob = vi.fn(async () => ({ ...job, status: "ai_processing" }));
+  const advanceJob = vi.fn(async () => ({
+    ...job,
+    status: options.advanceStatus ?? "ai_processing",
+    errorCode: options.advanceErrorCode ?? null,
+  }));
   const getJob = vi.fn(async () => ({
     job: {
       ...job,
@@ -412,6 +468,7 @@ function createService(
     documentRequests?: ReturnType<typeof stubDocumentRequests>;
     aiProvider?: OpenRouterProvider;
     rateLimitMax?: number;
+    siteVerifier?: (url: string) => Promise<boolean>;
   } = {},
 ) {
   return new StaffChatService({
@@ -432,6 +489,7 @@ function createService(
     randomIntImpl: () => 123456,
     randomUuid: () => challengeId,
     ...(options.rateLimitMax === undefined ? {} : { rateLimitMax: options.rateLimitMax }),
+    siteVerifier: options.siteVerifier ?? (async () => true),
   });
 }
 
@@ -663,6 +721,132 @@ describe("staff chat service", () => {
       message: "site check httpbingo.org",
     });
     expect(already.reply).toContain("Registry entry");
+  });
+
+  it("approves a brand-new site directly from natural-language chat (all paths, bare + www aliases)", async () => {
+    const fake = createFakeBackend({ registryEntries: [], hostnameRows: [] });
+    const service = createService(fake, { email: stubEmail(true) });
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+
+    const reply = await service.handleMessage(owner, accessToken, {
+      message: "Please approve this site for apply www.ru.ac.bd",
+    });
+    expect(reply.reply).toContain("Approved ru.ac.bd / ru.ac.bd, www.ru.ac.bd");
+    expect(reply.reply).toContain("All paths under these hostnames");
+    expect(reply.reply).toContain("apply at https://www.ru.ac.bd/");
+
+    const upsertEntry = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_website_registry_upsert_entry",
+    );
+    expect(upsertEntry?.headers.authorization).toBe(`Bearer ${accessToken}`);
+    expect(upsertEntry?.body).toMatchObject({
+      p_entry_id: null,
+      p_canonical_domain: "ru.ac.bd",
+      p_official_url: "https://www.ru.ac.bd/",
+      p_ownership_verified: true,
+      p_ownership_verification_method: "platform_super_admin_chat_approval",
+      p_https_verified: true,
+      p_tos_status: "approved",
+      p_hostnames: ["ru.ac.bd", "www.ru.ac.bd"],
+    });
+
+    const hostnameApprovals = fake.calls
+      .filter(
+        (call) => call.url === "/rest/v1/rpc/staff_website_registry_set_hostname_status_reasoned",
+      )
+      .map((call) => call.body);
+    expect(hostnameApprovals).toEqual([
+      expect.objectContaining({ p_hostname_id: "hostname:ru.ac.bd", p_status: "approved" }),
+      expect.objectContaining({ p_hostname_id: "hostname:www.ru.ac.bd", p_status: "approved" }),
+    ]);
+    const entryApproval = fake.calls.find(
+      (call) => call.url === "/rest/v1/rpc/staff_website_registry_set_entry_status_reasoned",
+    );
+    expect(entryApproval?.body).toMatchObject({ p_entry_id: "entry-new", p_status: "approved" });
+  });
+
+  it("does not approve a site when the HTTPS verifier fails or the caller is not Super Admin", async () => {
+    const fake = createFakeBackend({ registryEntries: [], hostnameRows: [] });
+    const failing = createService(fake, {
+      email: stubEmail(true),
+      siteVerifier: async () => false,
+    });
+    const owner: StaffPrincipal = { ...operator, role: "owner" };
+    const failed = await failing.handleMessage(owner, accessToken, {
+      message: "ei site approve koro www.ru.ac.bd",
+    });
+    expect(failed.reply).toContain("HTTPS check failed");
+    expect(
+      fake.calls.some((call) => call.url === "/rest/v1/rpc/staff_website_registry_upsert_entry"),
+    ).toBe(false);
+
+    const notAdminFake = createFakeBackend({ superAdmin: false });
+    const denied = createService(notAdminFake, { email: stubEmail(true) });
+    await expect(
+      denied.handleMessage(operator, accessToken, { message: "site approve www.ru.ac.bd" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("applies at a bare URL without asking for a role and never auto-submits", async () => {
+    const fake = createFakeBackend();
+    fake.setActiveSession({
+      id: sessionId,
+      customer_id: customerId,
+      status: "active",
+      expires_at: sessionExpiresAt,
+    });
+    const orchestrator = stubOrchestrator();
+    const service = createService(fake, { email: stubEmail(true), orchestrator });
+
+    const reply = await service.handleMessage(operator, accessToken, {
+      message: "Please apply at www.ru.ac.bd/mp/application",
+      sessionId,
+    });
+    expect(reply.kind).toBe("job_created");
+    expect(orchestrator.createJob).toHaveBeenCalledWith(
+      operator,
+      expect.objectContaining({
+        customerId,
+        instruction:
+          "Apply for Shojib Ahmed to Online Application at www.ru.ac.bd by 2027-01-12 https://www.ru.ac.bd/mp/application",
+      }),
+    );
+    expect(orchestrator.advanceJob).toHaveBeenCalledWith(operator, jobId);
+
+    const approveOrchestrator = stubOrchestrator({ advanceStatus: "awaiting_approval" });
+    const awaitingApproval = createService(fake, {
+      email: stubEmail(true),
+      orchestrator: approveOrchestrator,
+    });
+    const ready = await awaitingApproval.handleMessage(operator, accessToken, {
+      message: "apply at https://www.ru.ac.bd/mp/application",
+      sessionId,
+    });
+    expect(ready.reply).toContain("awaiting approval");
+    expect(ready.reply).toContain("nothing is submitted automatically");
+    expect(ready.job).toMatchObject({ status: "awaiting_approval", canApprove: true });
+  });
+
+  it("explains a not-allowlisted site failure and points to chat site approval", async () => {
+    const fake = createFakeBackend();
+    fake.setActiveSession({
+      id: sessionId,
+      customer_id: customerId,
+      status: "active",
+      expires_at: sessionExpiresAt,
+    });
+    const orchestrator = stubOrchestrator({
+      advanceStatus: "failed",
+      advanceErrorCode: "website_not_allowlisted",
+    });
+    const service = createService(fake, { email: stubEmail(true), orchestrator });
+    const reply = await service.handleMessage(operator, accessToken, {
+      message: "apply at https://clsi.org/create-account",
+      sessionId,
+    });
+    expect(reply.reply).toContain("failed");
+    expect(reply.reply).toContain("not approved yet");
+    expect(reply.reply).toContain("site approve");
   });
 
   it("shows settings summary and uses OpenRouter AI to understand natural-language settings updates", async () => {

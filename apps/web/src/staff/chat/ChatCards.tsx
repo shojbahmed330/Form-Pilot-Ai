@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { encode as encodeQr } from "uqr";
-import { navigate } from "../../lib/navigate";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -44,9 +43,6 @@ const SECONDARY_BUTTON =
 
 const PRIMARY_BUTTON =
   "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200 disabled:cursor-not-allowed disabled:opacity-50";
-
-const DARK_BUTTON =
-  "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-50";
 
 export function ChatUploadQr({ value, expired = false }: { value: string; expired?: boolean }) {
   let qr: ReturnType<typeof encodeQr>;
@@ -463,9 +459,6 @@ export function JobCard({
               Approve &amp; Submit
             </button>
           ) : null}
-          <button type="button" onClick={() => navigate("/app/autopilot")} className={DARK_BUTTON}>
-            Open Autopilot
-          </button>
         </div>
       )}
     </div>

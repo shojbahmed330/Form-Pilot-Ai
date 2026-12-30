@@ -383,7 +383,7 @@ export function StaffChatPanel({
     pendingChallengeId !== null
       ? "Enter the 6-digit OTP from the customer..."
       : activeSession !== null
-        ? "Message FormPilot — e.g. apply for Computer Operator at https://..."
+        ? "Message FormPilot — e.g. apply at www.example.com/apply"
         : "Message FormPilot — connect customer, change settings, or ask anything...";
 
   const activeConversation = conversations.find((entry) => entry.id === conversationId) ?? null;

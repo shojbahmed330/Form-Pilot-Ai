@@ -21,15 +21,6 @@ const acceptStaffInvitation = vi.fn();
 const loadStaffIntegrationRegistry = vi.fn();
 const setStaffIntegrationEnablement = vi.fn();
 const setStaffIntegrationKillSwitch = vi.fn();
-const loadStaffAutomationJobs = vi.fn();
-const createStaffAutomationJob = vi.fn();
-const pauseStaffAutomationJob = vi.fn();
-const resumeStaffAutomationJob = vi.fn();
-const retryStaffAutomationJob = vi.fn();
-const cancelStaffAutomationJob = vi.fn();
-const approveStaffAutomationJob = vi.fn();
-const advanceStaffAutomationJob = vi.fn();
-const createStaffDocumentUploadToken = vi.fn();
 const setStaffActiveOrganization = vi.fn();
 const createStaffShop = vi.fn();
 const createOrganizationWithShop = vi.fn();
@@ -55,15 +46,6 @@ vi.mock("./api", () => ({
   loadStaffIntegrationRegistry: (...args: unknown[]) => loadStaffIntegrationRegistry(...args),
   setStaffIntegrationEnablement: (...args: unknown[]) => setStaffIntegrationEnablement(...args),
   setStaffIntegrationKillSwitch: (...args: unknown[]) => setStaffIntegrationKillSwitch(...args),
-  loadStaffAutomationJobs: (...args: unknown[]) => loadStaffAutomationJobs(...args),
-  createStaffAutomationJob: (...args: unknown[]) => createStaffAutomationJob(...args),
-  pauseStaffAutomationJob: (...args: unknown[]) => pauseStaffAutomationJob(...args),
-  resumeStaffAutomationJob: (...args: unknown[]) => resumeStaffAutomationJob(...args),
-  retryStaffAutomationJob: (...args: unknown[]) => retryStaffAutomationJob(...args),
-  cancelStaffAutomationJob: (...args: unknown[]) => cancelStaffAutomationJob(...args),
-  approveStaffAutomationJob: (...args: unknown[]) => approveStaffAutomationJob(...args),
-  advanceStaffAutomationJob: (...args: unknown[]) => advanceStaffAutomationJob(...args),
-  createStaffDocumentUploadToken: (...args: unknown[]) => createStaffDocumentUploadToken(...args),
   setStaffActiveOrganization: (...args: unknown[]) => setStaffActiveOrganization(...args),
   createStaffShop: (...args: unknown[]) => createStaffShop(...args),
   createOrganizationWithShop: (...args: unknown[]) => createOrganizationWithShop(...args),
@@ -296,63 +278,6 @@ function registryFixture(
   };
 }
 
-function automationJobFixture(overrides: Record<string, unknown> = {}) {
-  return {
-    id: "auto-1",
-    customerId: "11111111-1111-4111-8111-111111111111",
-    applicationId: "app-1",
-    operatorMemberId: "m-1",
-    status: "awaiting_documents",
-    instructionText: "Apply for Karim Rahman to CSE department at XYZ University by 2027-01-15",
-    plan: { readyForPlanning: true, customerName: "Karim Rahman" },
-    integrationId: null,
-    requirementSetId: null,
-    gapReportId: null,
-    documentRequestId: "request-1",
-    snapshotId: null,
-    snapshotHash: null,
-    receiptReference: null,
-    attempt: 2,
-    maxAttempts: 5,
-    costBudgetCents: 500,
-    costSpentCents: 25,
-    approvalRequired: false,
-    approvalGrantedAt: null,
-    approvalGrantedByMemberId: null,
-    pauseReason: null,
-    resumeStatus: null,
-    errorCode: null,
-    createdAt: "2026-12-16T10:00:00.000Z",
-    updatedAt: "2026-12-16T10:05:00.000Z",
-    finishedAt: null,
-    stages: [
-      {
-        id: "stage-1",
-        jobId: "auto-1",
-        stage: "site_discovery",
-        status: "succeeded",
-        attempt: 1,
-        outputRefs: { integrationId: "int-1" },
-        errorCode: null,
-        createdAt: "2026-12-16T10:01:00.000Z",
-      },
-    ],
-    events: [
-      {
-        id: "event-1",
-        jobId: "auto-1",
-        stage: null,
-        event: "status_changed",
-        actorType: "system",
-        actorMemberId: null,
-        metadata: { status: "awaiting_documents" },
-        createdAt: "2026-12-16T10:05:00.000Z",
-      },
-    ],
-    ...overrides,
-  };
-}
-
 function renderApp(pathname = "/app", overrides: Partial<AuthContextValue> = {}) {
   return render(
     <AuthContext.Provider value={{ ...baseAuth, ...overrides }}>
@@ -380,15 +305,6 @@ beforeEach(() => {
   loadStaffIntegrationRegistry.mockReset();
   setStaffIntegrationEnablement.mockReset();
   setStaffIntegrationKillSwitch.mockReset();
-  loadStaffAutomationJobs.mockReset();
-  createStaffAutomationJob.mockReset();
-  pauseStaffAutomationJob.mockReset();
-  resumeStaffAutomationJob.mockReset();
-  retryStaffAutomationJob.mockReset();
-  cancelStaffAutomationJob.mockReset();
-  approveStaffAutomationJob.mockReset();
-  advanceStaffAutomationJob.mockReset();
-  createStaffDocumentUploadToken.mockReset();
   setStaffActiveOrganization.mockReset();
   createStaffShop.mockReset();
   createOrganizationWithShop.mockReset();
@@ -480,29 +396,6 @@ describe("StaffApp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy customer ID for Shojib Ahmed" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(linkedCustomer.customerId));
     expect(await screen.findByText("Customer ID copied.")).toBeInTheDocument();
-  });
-
-  it("lets staff choose a linked customer in the autopilot form", async () => {
-    const linkedCustomer = {
-      customerId: "e8429e1e-1b2f-4ff3-b493-2de229be02fd",
-      displayName: "Shojib Ahmed",
-      email: null,
-      phone: null,
-      shopId: "shop-1",
-      shopName: "Main Shop",
-      localCustomerNumber: "FP-0001",
-      linkedAt: null,
-      grantId: "grant-1",
-      grantPurposes: ["applications.manage"],
-    };
-    loadStaffWorkspace.mockResolvedValue({ ...workspace, customers: [linkedCustomer] });
-    loadStaffAutomationJobs.mockResolvedValue([]);
-
-    renderApp("/app/autopilot");
-
-    const select = await screen.findByLabelText("Choose a linked customer");
-    fireEvent.change(select, { target: { value: linkedCustomer.customerId } });
-    expect(screen.getByLabelText("Customer ID")).toHaveValue(linkedCustomer.customerId);
   });
 
   it("links a customer by email with scoped purposes and revokes access", async () => {
@@ -636,8 +529,6 @@ describe("StaffApp", () => {
 
   it("opens on the full-height chat shell by default with old tools tucked into More tools", async () => {
     loadStaffWorkspace.mockResolvedValue({ ...workspace, role: "operator" });
-    loadStaffAutomationJobs.mockResolvedValue([]);
-
     renderApp("/app");
 
     expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
@@ -662,12 +553,14 @@ describe("StaffApp", () => {
       "/app/customers",
     );
     expect(scoped.queryByRole("link", { name: "Staff", hidden: true })).toBeNull();
+    expect(scoped.queryByRole("link", { name: "Autopilot", hidden: true })).toBeNull();
+    expect(scoped.queryByRole("link", { name: "Website registry", hidden: true })).toBeNull();
     // Welcome screen with quick-start suggestion cards.
     const chatLog = screen.getByRole("log", { name: "Chat messages" });
     expect(
       within(chatLog).getByRole("button", { name: /Connect a customer/i }),
     ).toBeInTheDocument();
-    expect(within(chatLog).getByRole("button", { name: /Apply for a role/i })).toBeInTheDocument();
+    expect(within(chatLog).getByRole("button", { name: /Apply at a site/i })).toBeInTheDocument();
 
     // Handy chat pieces live inside the shell.
     expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
@@ -1353,170 +1246,18 @@ describe("StaffApp", () => {
     expect(loadStaffIntegrationRegistry).not.toHaveBeenCalled();
   });
 
-  it("previews an operator instruction and creates an autopilot job", async () => {
+  it("keeps Autopilot and Website Registry out of More tools and opens Chat for their old links", async () => {
     loadStaffWorkspace.mockResolvedValue(workspace);
-    loadStaffAutomationJobs.mockResolvedValue([automationJobFixture()]);
-    createStaffAutomationJob.mockResolvedValue({
-      jobId: "auto-2",
-      created: true,
-      status: "instruction_received",
-    });
+    const legacy = renderApp("/app/autopilot");
+    expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
+    const moreTools = screen.getByText("More tools").closest("details");
+    expect(moreTools).not.toBeNull();
+    const scoped = within(moreTools as HTMLElement);
+    expect(scoped.queryByRole("link", { name: "Autopilot", hidden: true })).toBeNull();
+    expect(scoped.queryByRole("link", { name: "Website registry", hidden: true })).toBeNull();
+    legacy.unmount();
 
-    renderApp("/app/autopilot");
-
-    expect(await screen.findByRole("heading", { name: "Autopilot" })).toBeInTheDocument();
-    expect(
-      await screen.findByText(/Apply for Karim Rahman to CSE department/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText("awaiting documents")).toBeInTheDocument();
-    expect(screen.getByText(/status_changed/)).toBeInTheDocument();
-    expect(loadStaffAutomationJobs).toHaveBeenCalledTimes(1);
-
-    fireEvent.change(screen.getByLabelText("Operator instruction"), {
-      target: { value: "Apply for Karim to CSE at XYZ University by 2027-01-15" },
-    });
-    fireEvent.change(screen.getByLabelText("Customer ID"), {
-      target: { value: "11111111-1111-4111-8111-111111111111" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Preview plan" }));
-
-    const preview = await screen.findByRole("region", { name: "Plan preview" });
-    expect(within(preview).getByText("Karim")).toBeInTheDocument();
-    expect(within(preview).getByText("XYZ University")).toBeInTheDocument();
-    expect(within(preview).getByText(/Ready for planning/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Create autopilot job" }));
-
-    await waitFor(() =>
-      expect(createStaffAutomationJob).toHaveBeenCalledWith(
-        expect.objectContaining({
-          customerId: "11111111-1111-4111-8111-111111111111",
-          instruction: "Apply for Karim to CSE at XYZ University by 2027-01-15",
-          idempotencyKey: expect.stringMatching(/^ui-/),
-        }),
-      ),
-    );
-    await waitFor(() => expect(loadStaffAutomationJobs).toHaveBeenCalledTimes(2));
-  });
-
-  it("approves and advances autopilot jobs from the operator console", async () => {
-    loadStaffWorkspace.mockResolvedValue(workspace);
-    loadStaffAutomationJobs.mockResolvedValue([
-      automationJobFixture({
-        id: "auto-approve",
-        status: "awaiting_approval",
-        approvalRequired: true,
-        snapshotId: "snapshot-1",
-        snapshotHash: "a".repeat(64),
-      }),
-      automationJobFixture({
-        id: "auto-active",
-        status: "planning",
-      }),
-    ]);
-    approveStaffAutomationJob.mockResolvedValue(undefined);
-    advanceStaffAutomationJob.mockResolvedValue(undefined);
-
-    renderApp("/app/autopilot");
-
-    fireEvent.click(await screen.findByRole("button", { name: "Approve & Submit" }));
-    await waitFor(() => expect(approveStaffAutomationJob).toHaveBeenCalledWith("auto-approve"));
-    expect(
-      await screen.findByText("Autopilot job approved and queued for submission."),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Advance job" }));
-    await waitFor(() => expect(advanceStaffAutomationJob).toHaveBeenCalledWith("auto-active"));
-    expect(await screen.findByText("Autopilot job advanced.")).toBeInTheDocument();
-  });
-
-  it("creates and displays a customer document upload link for a waiting job", async () => {
-    const requestId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    const uploadUrl = "http://127.0.0.1:5173/portal/document-requests/synthetic-upload-token";
-    loadStaffWorkspace.mockResolvedValue(workspace);
-    loadStaffAutomationJobs.mockResolvedValue([
-      automationJobFixture({
-        id: "auto-doc",
-        status: "awaiting_documents",
-        documentRequestId: requestId,
-      }),
-    ]);
-    createStaffDocumentUploadToken.mockResolvedValue({
-      requestId,
-      token: "synthetic-upload-token",
-      url: uploadUrl,
-      expiresAt: "2026-12-28T12:30:00.000Z",
-    });
-
-    renderApp("/app/autopilot");
-
-    fireEvent.click(await screen.findByRole("button", { name: "Create upload link" }));
-    await waitFor(() => expect(createStaffDocumentUploadToken).toHaveBeenCalledWith(requestId));
-    expect(
-      await screen.findByRole("textbox", { name: "Document upload link for auto-doc" }),
-    ).toHaveValue(uploadUrl);
-    expect(await screen.findByText(/Expires .*2026/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("img", { name: "QR code for document upload link auto-doc" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Scan the QR code or share the link/i)).toBeInTheDocument();
-    expect(
-      screen.getByText("Document upload link created. Share it with the customer."),
-    ).toBeInTheDocument();
-  });
-
-  it("supports pause and cancel autopilot job actions", async () => {
-    loadStaffWorkspace.mockResolvedValue(workspace);
-    loadStaffAutomationJobs.mockResolvedValue([automationJobFixture()]);
-    pauseStaffAutomationJob.mockResolvedValue(undefined);
-    cancelStaffAutomationJob.mockResolvedValue(undefined);
-
-    renderApp("/app/autopilot");
-
-    const reasonInput = await screen.findByLabelText("Action reason for auto-1");
-    fireEvent.change(reasonInput, { target: { value: "Operator review" } });
-    fireEvent.click(screen.getByRole("button", { name: "Pause job" }));
-    await waitFor(() =>
-      expect(pauseStaffAutomationJob).toHaveBeenCalledWith("auto-1", "Operator review"),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel job" }));
-    await waitFor(() => expect(cancelStaffAutomationJob).toHaveBeenCalledWith("auto-1", undefined));
-  });
-
-  it("supports resume and retry autopilot job actions", async () => {
-    loadStaffWorkspace.mockResolvedValue(workspace);
-    loadStaffAutomationJobs.mockResolvedValue([
-      automationJobFixture({
-        id: "auto-paused",
-        status: "paused",
-        resumeStatus: "awaiting_documents",
-      }),
-      automationJobFixture({
-        id: "auto-failed",
-        status: "failed",
-        errorCode: "discovery_unavailable",
-      }),
-    ]);
-    resumeStaffAutomationJob.mockResolvedValue(undefined);
-    retryStaffAutomationJob.mockResolvedValue(undefined);
-
-    renderApp("/app/autopilot");
-
-    fireEvent.click(await screen.findByRole("button", { name: "Resume job" }));
-    await waitFor(() => expect(resumeStaffAutomationJob).toHaveBeenCalledWith("auto-paused"));
-    fireEvent.click(screen.getByRole("button", { name: "Retry job" }));
-    await waitFor(() => expect(retryStaffAutomationJob).toHaveBeenCalledWith("auto-failed"));
-  });
-
-  it("denies the autopilot console to reviewers", async () => {
-    loadStaffWorkspace.mockResolvedValue({ ...workspace, role: "reviewer" });
-
-    renderApp("/app/autopilot");
-
-    expect(
-      await screen.findByText(/Only Owners, Admins, and Operators can use the Autopilot/i),
-    ).toBeInTheDocument();
-    expect(loadStaffAutomationJobs).not.toHaveBeenCalled();
+    renderApp("/app/website-registry");
+    expect(await screen.findByText("FormPilot Chat")).toBeInTheDocument();
   });
 });

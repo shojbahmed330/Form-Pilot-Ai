@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { diffIntegrationSpecs } from "@formpilot/shared/integrations";
-import { encode as encodeQr } from "uqr";
-import {
-  AUTOMATION_ACTIVE_STATUSES,
-  parseOperatorInstruction,
-} from "@formpilot/shared/orchestrator";
 import { useAuth } from "../auth/context";
 import { navigate } from "../lib/navigate";
 import { Alert } from "../portal/components/Alert";
@@ -19,23 +14,14 @@ import { formatPortalDate } from "../portal/validation";
 import {
   CUSTOMER_GRANT_PURPOSES,
   acceptStaffInvitation,
-  advanceStaffAutomationJob,
-  approveStaffAutomationJob,
-  cancelStaffAutomationJob,
   createOrganizationWithShop,
   createStaffApplication,
   createStaffAssignment,
-  createStaffAutomationJob,
-  createStaffDocumentUploadToken,
   createStaffInvitation,
   createStaffShop,
   linkStaffCustomerByEmail,
-  loadStaffAutomationJobs,
   loadStaffWorkspace,
   loadStaffIntegrationRegistry,
-  pauseStaffAutomationJob,
-  resumeStaffAutomationJob,
-  retryStaffAutomationJob,
   revokeStaffCustomerGrant,
   sendCustomerInvitationEmail,
   sendStaffApprovalCode,
@@ -58,8 +44,6 @@ import {
   updateOrganizationSettings,
   updateStaffMemberRole,
   type StaffApprovalOtpChannel,
-  type StaffAutomationJob,
-  type StaffDocumentUploadLink,
   type StaffIntegrationEntry,
   type StaffIntegrationRegistry,
   type StaffWorkspace,
@@ -67,7 +51,6 @@ import {
 import { TextField } from "../portal/components/TextField";
 import { QrPrintPanel } from "./QrPrintPanel";
 import { StaffChatPanel } from "./StaffChatPanel";
-import { WebsiteRegistryPanel } from "./WebsiteRegistryPanel";
 
 type StaffPage =
   | "chat"
@@ -75,10 +58,8 @@ type StaffPage =
   | "staff"
   | "customers"
   | "applications"
-  | "autopilot"
   | "integrations"
   | "qrprint"
-  | "website-registry"
   | "settings"
   | "not-found";
 
@@ -369,12 +350,6 @@ const NAV_ITEMS: Array<{
     roles: ["owner", "admin", "operator", "reviewer"],
   },
   {
-    id: "autopilot",
-    href: "/app/autopilot",
-    label: "Autopilot",
-    roles: ["owner", "admin", "operator"],
-  },
-  {
     id: "integrations",
     href: "/app/integrations",
     label: "Integrations",
@@ -385,12 +360,6 @@ const NAV_ITEMS: Array<{
     href: "/app/qrprint",
     label: "QR Print",
     roles: ["owner", "admin"],
-  },
-  {
-    id: "website-registry",
-    href: "/app/website-registry",
-    label: "Website registry",
-    roles: ["owner", "admin", "operator", "reviewer"],
   },
   { id: "settings", href: "/app/settings", label: "Settings", roles: ["owner", "admin"] },
 ];
@@ -403,65 +372,21 @@ function resolvePage(pathname: string): StaffPage {
   if (normalized === "/app/staff") return "staff";
   if (normalized === "/app/customers") return "customers";
   if (normalized === "/app/applications") return "applications";
-  if (normalized === "/app/autopilot") return "autopilot";
+  // Autopilot and Website Registry are chat-driven now; old links open Chat.
+  if (normalized === "/app/autopilot" || normalized === "/app/website-registry") return "chat";
   if (normalized === "/app/integrations") return "integrations";
   if (normalized === "/app/qrprint") return "qrprint";
-  if (normalized === "/app/website-registry") return "website-registry";
   if (normalized === "/app/settings") return "settings";
   return "not-found";
 }
 
 function truncateDiffValue(value: string, maxLength = 70): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
-}
-
-function newAutomationIdempotencyKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `ui-${crypto.randomUUID()}`;
-  }
-
-  return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function automationStatusLabel(status: string): string {
-  return status.replace(/_/g, " ");
+  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}â€¦` : value;
 }
 
 function staffError(error: unknown): string {
   if (error instanceof StaffDataError) return error.message;
   return "We couldn't load the staff workspace. Please try again.";
-}
-
-function DocumentUploadQr({ value, label }: { value: string; label: string }) {
-  let qr: ReturnType<typeof encodeQr>;
-  try {
-    qr = encodeQr(value, { ecc: "M", border: 2 });
-  } catch {
-    return (
-      <p role="note" className="text-xs text-rose-700">
-        QR code could not be generated. Copy the link below.
-      </p>
-    );
-  }
-  const segments: string[] = [];
-  for (let y = 0; y < qr.data.length; y += 1) {
-    const row = qr.data[y]!;
-    for (let x = 0; x < row.length; x += 1) {
-      if (row[x]) segments.push(`M${x} ${y}h1v1h-1z`);
-    }
-  }
-  return (
-    <svg
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${qr.size} ${qr.size}`}
-      className="h-36 w-36 shrink-0 rounded-lg border border-slate-200 bg-white p-1"
-      shapeRendering="crispEdges"
-    >
-      <rect width={qr.size} height={qr.size} fill="#ffffff" />
-      <path d={segments.join("")} fill="#0f172a" />
-    </svg>
-  );
 }
 
 export function StaffApp({ pathname }: { pathname: string }) {
@@ -501,21 +426,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
   const [integrationsError, setIntegrationsError] = useState<string | null>(null);
   const [integrationBusyId, setIntegrationBusyId] = useState<string | null>(null);
   const [killSwitchReason, setKillSwitchReason] = useState<Record<string, string>>({});
-  const [automationJobs, setAutomationJobs] = useState<StaffAutomationJob[] | null>(null);
-  const [automationLoading, setAutomationLoading] = useState(false);
-  const [automationError, setAutomationError] = useState<string | null>(null);
-  const [automationBusyId, setAutomationBusyId] = useState<string | null>(null);
-  const [instructionText, setInstructionText] = useState("");
-  const [instructionCustomerId, setInstructionCustomerId] = useState("");
-  const [instructionPreview, setInstructionPreview] = useState<ReturnType<
-    typeof parseOperatorInstruction
-  > | null>(null);
-  const [automationInstructionError, setAutomationInstructionError] = useState<string | null>(null);
-  const [automationActionReason, setAutomationActionReason] = useState<Record<string, string>>({});
-  const [documentUploadLinks, setDocumentUploadLinks] = useState<
-    Record<string, StaffDocumentUploadLink>
-  >({});
-  const [documentLinkBusyId, setDocumentLinkBusyId] = useState<string | null>(null);
   const [inviteAcceptToken, setInviteAcceptToken] = useState("");
   const [inviteAcceptBusy, setInviteAcceptBusy] = useState(false);
   const [inviteAcceptError, setInviteAcceptError] = useState<string | null>(null);
@@ -601,33 +511,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
   useEffect(() => {
     void loadIntegrations();
   }, [loadIntegrations]);
-
-  const loadAutomationJobs = useCallback(async () => {
-    if (
-      !configured ||
-      status !== "authenticated" ||
-      page !== "autopilot" ||
-      workspace === null ||
-      !["owner", "admin", "operator"].includes(workspace.role)
-    ) {
-      return;
-    }
-
-    setAutomationLoading(true);
-    setAutomationError(null);
-
-    try {
-      setAutomationJobs(await loadStaffAutomationJobs());
-    } catch (loadError) {
-      setAutomationError(staffError(loadError));
-    } finally {
-      setAutomationLoading(false);
-    }
-  }, [configured, page, status, workspace]);
-
-  useEffect(() => {
-    void loadAutomationJobs();
-  }, [loadAutomationJobs]);
 
   useEffect(() => {
     if (workspace !== null) {
@@ -1215,125 +1098,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
     }
   };
 
-  const handlePreviewInstruction = () => {
-    setAutomationInstructionError(null);
-
-    try {
-      setInstructionPreview(parseOperatorInstruction(instructionText));
-    } catch {
-      setInstructionPreview(null);
-      setAutomationInstructionError("Enter an instruction between 1 and 2000 characters.");
-    }
-  };
-
-  const handleCreateAutomationJob = async () => {
-    if (automationBusyId !== null) return;
-    const instruction = instructionText.trim();
-    const customerId = instructionCustomerId.trim();
-
-    if (instruction.length === 0) {
-      setAutomationInstructionError("Enter an operator instruction first.");
-      return;
-    }
-
-    if (customerId.length === 0) {
-      setAutomationInstructionError("Enter the customer ID resolved for this instruction.");
-      return;
-    }
-
-    setAutomationBusyId("create");
-    setNotice(null);
-    setAutomationInstructionError(null);
-
-    try {
-      const result = await createStaffAutomationJob({
-        customerId,
-        instruction,
-        idempotencyKey: newAutomationIdempotencyKey(),
-      });
-      setNotice({
-        variant: "success",
-        message: result.created
-          ? "Autopilot job created from the operator instruction."
-          : "Existing autopilot job reused for this instruction.",
-      });
-      setInstructionText("");
-      setInstructionCustomerId("");
-      setInstructionPreview(null);
-      await loadAutomationJobs();
-    } catch (actionError) {
-      setAutomationInstructionError(staffError(actionError));
-    } finally {
-      setAutomationBusyId(null);
-    }
-  };
-
-  const handleAutomationAction = async (
-    job: StaffAutomationJob,
-    action: "pause" | "resume" | "retry" | "cancel" | "approve" | "advance",
-  ) => {
-    if (automationBusyId !== null) return;
-    const reason = (automationActionReason[job.id] ?? "").trim();
-
-    if (action === "pause" && reason.length === 0) {
-      setNotice({ variant: "error", message: "Enter a reason before pausing the job." });
-      return;
-    }
-
-    setAutomationBusyId(job.id);
-    setNotice(null);
-
-    try {
-      if (action === "pause") {
-        await pauseStaffAutomationJob(job.id, reason);
-      } else if (action === "resume") {
-        await resumeStaffAutomationJob(job.id);
-      } else if (action === "retry") {
-        await retryStaffAutomationJob(job.id);
-      } else if (action === "approve") {
-        await approveStaffAutomationJob(job.id);
-      } else if (action === "advance") {
-        await advanceStaffAutomationJob(job.id);
-      } else {
-        await cancelStaffAutomationJob(job.id, reason.length > 0 ? reason : undefined);
-      }
-
-      setAutomationActionReason((current) => ({ ...current, [job.id]: "" }));
-      setNotice({
-        variant: "success",
-        message:
-          action === "approve"
-            ? "Autopilot job approved and queued for submission."
-            : action === "advance"
-              ? "Autopilot job advanced."
-              : `Autopilot job ${action === "retry" ? "retry requested" : `${action}d`}.`,
-      });
-      await loadAutomationJobs();
-    } catch (actionError) {
-      setNotice({ variant: "error", message: staffError(actionError) });
-    } finally {
-      setAutomationBusyId(null);
-    }
-  };
-
-  const handleCreateUploadLink = async (requestId: string) => {
-    if (documentLinkBusyId !== null) return;
-    setDocumentLinkBusyId(requestId);
-    setNotice(null);
-    try {
-      const issued = await createStaffDocumentUploadToken(requestId);
-      setDocumentUploadLinks((current) => ({ ...current, [requestId]: issued }));
-      setNotice({
-        variant: "success",
-        message: "Document upload link created. Share it with the customer.",
-      });
-    } catch (linkError) {
-      setNotice({ variant: "error", message: staffError(linkError) });
-    } finally {
-      setDocumentLinkBusyId(null);
-    }
-  };
-
   const handleAcceptInvitation = async () => {
     if (inviteAcceptBusy) return;
     const token = inviteAcceptToken.trim();
@@ -1527,7 +1291,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
               {workspace.organization.name}
             </h1>
             <p className="text-xs text-slate-600">
-              {ROLE_LABELS[workspace.role] ?? workspace.role} · {workspace.organization.status}
+              {ROLE_LABELS[workspace.role] ?? workspace.role} Â· {workspace.organization.status}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1634,7 +1398,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
               {effectivePage === "qrprint"
-                ? "দোকানের QR Print সংযোগ, কাস্টমার QR/লিংক, আজকের হিসাব, অর্ডার ও দাম এক জায়গায় দেখুন।"
+                ? "à¦¦à§‹à¦•à¦¾à¦¨à§‡à¦° QR Print à¦¸à¦‚à¦¯à§‹à¦—, à¦•à¦¾à¦¸à§à¦Ÿà¦®à¦¾à¦° QR/à¦²à¦¿à¦‚à¦•, à¦†à¦œà¦•à§‡à¦° à¦¹à¦¿à¦¸à¦¾à¦¬, à¦…à¦°à§à¦¡à¦¾à¦° à¦“ à¦¦à¦¾à¦® à¦à¦• à¦œà¦¾à¦¯à¦¼à¦—à¦¾à¦¯à¦¼ à¦¦à§‡à¦–à§à¦¨à¥¤"
                 : "Organization-scoped staff workspace. Server-side RLS and future API authorization remain authoritative."}
             </p>
           </div>
@@ -1702,7 +1466,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           {member.displayName ?? "Unnamed member"}
                         </span>
                         <span className="text-xs text-slate-600">
-                          {ROLE_LABELS[member.role] ?? member.role} · {member.status} · Added{" "}
+                          {ROLE_LABELS[member.role] ?? member.role} Â· {member.status} Â· Added{" "}
                           {formatPortalDate(member.createdAt)}
                         </span>
                       </div>
@@ -1811,9 +1575,9 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span>
-                          <span className="font-semibold text-slate-900">{invitation.email}</span> ·{" "}
-                          {ROLE_LABELS[invitation.role] ?? invitation.role} · {invitation.status} ·
-                          expires {formatPortalDate(invitation.expiresAt)}
+                          <span className="font-semibold text-slate-900">{invitation.email}</span>{" "}
+                          Â· {ROLE_LABELS[invitation.role] ?? invitation.role} Â·{" "}
+                          {invitation.status} Â· expires {formatPortalDate(invitation.expiresAt)}
                         </span>
                         {invitation.status === "pending" ? (
                           <Button
@@ -1895,7 +1659,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
           <>
             <PortalCard
               title="Linked customers"
-              description="Customers linked to your organization with an active profile.read grant. Copy the Customer ID for application or autopilot forms."
+              description="Customers linked to your organization with an active profile.read grant. Link or apply from Chat."
             >
               {workspace.customers.length === 0 ? (
                 <EmptyState
@@ -1917,7 +1681,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           </p>
                           <p className="mt-1 text-xs text-slate-600">
                             {customer.email ?? "Email not in profile"}
-                            {customer.phone === null ? "" : ` · ${customer.phone}`}
+                            {customer.phone === null ? "" : ` Â· ${customer.phone}`}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1970,10 +1734,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
                       <p className="mt-2 text-xs leading-5 text-slate-600">
                         {[customer.shopName, customer.localCustomerNumber]
                           .filter((item): item is string => item !== null && item.length > 0)
-                          .join(" · ")}
+                          .join(" Â· ")}
                         {customer.grantPurposes.length === 0
                           ? ""
-                          : ` · Access: ${customer.grantPurposes.join(", ")}`}
+                          : ` Â· Access: ${customer.grantPurposes.join(", ")}`}
                       </p>
                     </li>
                   ))}
@@ -2090,10 +1854,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700"
                     >
                       <span className="font-mono text-slate-900">
-                        Customer {assignment.customerId.slice(0, 8)}…
+                        Customer {assignment.customerId.slice(0, 8)}â€¦
                       </span>
                       <span>
-                        {assignment.assignmentRole} · assigned{" "}
+                        {assignment.assignmentRole} Â· assigned{" "}
                         {formatPortalDate(assignment.createdAt)}
                       </span>
                       {workspace.role === "owner" || workspace.role === "admin" ? (
@@ -2240,8 +2004,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           {application.title}
                         </span>
                         <span className="text-xs text-slate-600">
-                          {application.status.replaceAll("_", " ")} · Customer{" "}
-                          {application.customerId.slice(0, 8)}…
+                          {application.status.replaceAll("_", " ")} Â· Customer{" "}
+                          {application.customerId.slice(0, 8)}â€¦
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">
@@ -2272,11 +2036,11 @@ export function StaffApp({ pathname }: { pathname: string }) {
                                         ? "Approved internally"
                                         : "Changes requested"}
                                     </span>
-                                    {" · "}
+                                    {" Â· "}
                                     {reviewer?.displayName ?? "Reviewer"}
-                                    {" · "}
+                                    {" Â· "}
                                     {formatPortalDate(review.createdAt)}
-                                    {review.note ? ` · ${review.note}` : ""}
+                                    {review.note ? ` Â· ${review.note}` : ""}
                                   </li>
                                 );
                               })}
@@ -2576,448 +2340,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
           </>
         ) : null}
 
-        {effectivePage === "autopilot" ? (
-          !["owner", "admin", "operator"].includes(workspace.role) ? (
-            <Alert variant="error" title="Operator role required">
-              Only Owners, Admins, and Operators can use the Autopilot console.
-            </Alert>
-          ) : (
-            <>
-              <Alert variant="info" title="AI Application Autopilot">
-                Send one operator instruction to create a durable, resumable job. The orchestrator
-                records each stage, pauses for missing documents or optional exact-snapshot
-                approval, and supports pause/resume/retry/cancel with an audit timeline.
-              </Alert>
-
-              <PortalCard
-                title="New autopilot job"
-                description="Natural-language instruction plus the resolved customer ID."
-              >
-                <div className="space-y-4">
-                  <TextField
-                    label="Operator instruction"
-                    value={instructionText}
-                    onChange={(event) => setInstructionText(event.target.value)}
-                    placeholder="Apply for Karim to CSE at XYZ University by 2027-01-15"
-                    hint="Include customer name, institution/site, program or post, and deadline when known."
-                    disabled={automationBusyId !== null}
-                  />
-                  {workspace.customers.length === 0 ? null : (
-                    <div>
-                      <label
-                        htmlFor="autopilot-linked-customer"
-                        className="block text-sm font-medium text-slate-700"
-                      >
-                        Choose a linked customer
-                      </label>
-                      <select
-                        id="autopilot-linked-customer"
-                        value={
-                          workspace.customers.some(
-                            (customer) => customer.customerId === instructionCustomerId,
-                          )
-                            ? instructionCustomerId
-                            : ""
-                        }
-                        onChange={(event) => setInstructionCustomerId(event.target.value)}
-                        disabled={automationBusyId !== null}
-                        className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                      >
-                        <option value="">Select a linked customer (optional)</option>
-                        {workspace.customers.map((customer) => (
-                          <option key={customer.customerId} value={customer.customerId}>
-                            {customer.displayName} — {customer.customerId}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="mt-1.5 text-xs text-slate-600">
-                        Select to fill Customer ID automatically, or paste a UUID below.
-                      </p>
-                    </div>
-                  )}
-                  <TextField
-                    label="Customer ID"
-                    value={instructionCustomerId}
-                    onChange={(event) => setInstructionCustomerId(event.target.value)}
-                    hint="UUID of the customer this instruction applies to; server RPC enforces assignment and grant authorization."
-                    disabled={automationBusyId !== null}
-                  />
-                  {automationInstructionError === null ? null : (
-                    <Alert variant="error" title="Instruction">
-                      {automationInstructionError}
-                    </Alert>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={automationBusyId !== null}
-                      onClick={handlePreviewInstruction}
-                    >
-                      Preview plan
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="portal"
-                      loading={automationBusyId === "create"}
-                      disabled={automationBusyId !== null}
-                      onClick={() => void handleCreateAutomationJob()}
-                    >
-                      Create autopilot job
-                    </Button>
-                  </div>
-
-                  {instructionPreview === null ? null : (
-                    <section
-                      aria-label="Plan preview"
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700"
-                    >
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        Structured plan preview
-                      </h3>
-                      <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-                        <div>
-                          <dt className="font-semibold text-slate-500">Customer</dt>
-                          <dd>{instructionPreview.customerName ?? "Needs clarification"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-semibold text-slate-500">Institution / site</dt>
-                          <dd>{instructionPreview.institutionName ?? "Needs clarification"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-semibold text-slate-500">Program / post</dt>
-                          <dd>{instructionPreview.programName ?? "Needs clarification"}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-semibold text-slate-500">Deadline</dt>
-                          <dd>{instructionPreview.deadline ?? "Needs clarification"}</dd>
-                        </div>
-                        {instructionPreview.siteUrl === undefined ? null : (
-                          <div className="sm:col-span-2">
-                            <dt className="font-semibold text-slate-500">Site URL</dt>
-                            <dd className="break-all">{instructionPreview.siteUrl}</dd>
-                          </div>
-                        )}
-                      </dl>
-                      {instructionPreview.clarificationQuestions.length === 0 ? (
-                        <p className="mt-3 text-emerald-800">
-                          Ready for planning. The job will still require consent, integration
-                          approval, and policy gates at execution time.
-                        </p>
-                      ) : (
-                        <div className="mt-3">
-                          <p className="font-semibold text-amber-900">Clarification questions</p>
-                          <ul
-                            className="mt-1 list-disc space-y-1 pl-5"
-                            aria-label="Clarification questions"
-                          >
-                            {instructionPreview.clarificationQuestions.map((question) => (
-                              <li key={question}>{question}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </section>
-                  )}
-                </div>
-              </PortalCard>
-
-              {automationError !== null ? (
-                <>
-                  <Alert variant="error" title="Autopilot jobs unavailable">
-                    {automationError}
-                  </Alert>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void loadAutomationJobs()}
-                  >
-                    Try again
-                  </Button>
-                </>
-              ) : automationLoading && automationJobs === null ? (
-                <LoadingSkeletonCard label="Loading autopilot jobs" />
-              ) : automationJobs === null || automationJobs.length === 0 ? (
-                <PortalCard>
-                  <EmptyState
-                    icon="sparkles"
-                    title="No autopilot jobs yet"
-                    description="Create a job from an operator instruction to see its stage timeline here."
-                  />
-                </PortalCard>
-              ) : (
-                <ul className="space-y-4" aria-label="Autopilot jobs">
-                  {automationJobs.map((job) => {
-                    const reasonDraft = automationActionReason[job.id] ?? "";
-                    const canPause = !["paused", "submitted", "cancelled", "failed"].includes(
-                      job.status,
-                    );
-                    const canResume =
-                      job.status === "paused" || job.status === "awaiting_human_handoff";
-                    const canRetry = job.status === "failed" || job.status === "needs_review";
-                    const canCancel = !["submitted", "cancelled"].includes(job.status);
-                    const canApprove = job.status === "awaiting_approval";
-                    const canAdvance = (AUTOMATION_ACTIVE_STATUSES as readonly string[]).includes(
-                      job.status,
-                    );
-
-                    return (
-                      <li
-                        key={job.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                              Job {job.id}
-                            </p>
-                            <h3 className="mt-1 text-base font-semibold text-slate-950">
-                              {job.instructionText}
-                            </h3>
-                          </div>
-                          <Badge
-                            tone={
-                              job.status === "submitted"
-                                ? "success"
-                                : job.status === "failed"
-                                  ? "danger"
-                                  : job.status === "cancelled"
-                                    ? "neutral"
-                                    : "info"
-                            }
-                          >
-                            {automationStatusLabel(job.status)}
-                          </Badge>
-                        </div>
-
-                        <dl className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
-                          <div>
-                            <dt className="font-semibold text-slate-500">Customer / application</dt>
-                            <dd className="break-all font-mono">
-                              {job.customerId} · {job.applicationId}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-semibold text-slate-500">Attempts / budget</dt>
-                            <dd>
-                              {job.attempt}/{job.maxAttempts} · $
-                              {(job.costSpentCents / 100).toFixed(2)} / $
-                              {(job.costBudgetCents / 100).toFixed(2)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-semibold text-slate-500">References</dt>
-                            <dd className="break-all">
-                              {[
-                                job.requirementSetId ? `req ${job.requirementSetId}` : null,
-                                job.gapReportId ? `gap ${job.gapReportId}` : null,
-                                job.documentRequestId ? `request ${job.documentRequestId}` : null,
-                                job.snapshotId ? `snapshot ${job.snapshotId}` : null,
-                                job.receiptReference ? `receipt ${job.receiptReference}` : null,
-                              ]
-                                .filter((item): item is string => item !== null)
-                                .join(" · ") || "—"}
-                            </dd>
-                          </div>
-                        </dl>
-
-                        {job.errorCode === null && job.pauseReason === null ? null : (
-                          <Alert
-                            variant={job.errorCode === null ? "info" : "error"}
-                            title={job.errorCode === null ? "Paused" : "Failure"}
-                          >
-                            {job.errorCode ?? job.pauseReason}
-                          </Alert>
-                        )}
-
-                        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                          <div>
-                            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                              Stages
-                            </h4>
-                            <ol
-                              className="mt-1 space-y-1 text-xs text-slate-700"
-                              aria-label={`Stages for ${job.id}`}
-                            >
-                              {job.stages.map((stage) => (
-                                <li key={stage.id}>
-                                  {stage.stage} · {stage.status} · attempt {stage.attempt}
-                                  {stage.errorCode === null ? "" : ` · ${stage.errorCode}`}
-                                </li>
-                              ))}
-                            </ol>
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                              Timeline
-                            </h4>
-                            <ol
-                              className="mt-1 space-y-1 text-xs text-slate-700"
-                              aria-label={`Timeline for ${job.id}`}
-                            >
-                              {job.events.map((event) => {
-                                const statusValue =
-                                  typeof event.metadata.status === "string"
-                                    ? event.metadata.status
-                                    : null;
-                                const errorValue =
-                                  typeof event.metadata.error_code === "string"
-                                    ? event.metadata.error_code
-                                    : null;
-                                return (
-                                  <li key={event.id}>
-                                    {event.event}
-                                    {event.stage === null ? "" : ` · ${event.stage}`}
-                                    {statusValue === null ? "" : ` · ${statusValue}`}
-                                    {errorValue === null ? "" : ` · ${errorValue}`}
-                                  </li>
-                                );
-                              })}
-                            </ol>
-                          </div>
-                        </div>
-
-                        {job.documentRequestId !== null && job.status === "awaiting_documents" ? (
-                          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="font-semibold text-slate-900">
-                                Customer document request
-                              </p>
-                              <Button
-                                type="button"
-                                variant="portal"
-                                loading={documentLinkBusyId === job.documentRequestId}
-                                disabled={documentLinkBusyId !== null}
-                                onClick={() => void handleCreateUploadLink(job.documentRequestId!)}
-                              >
-                                Create upload link
-                              </Button>
-                            </div>
-                            <p className="mt-1">
-                              Share this 30-minute link with the customer. They must sign in to the
-                              portal to upload the requested documents.
-                            </p>
-                            {documentUploadLinks[job.documentRequestId] === undefined ? null : (
-                              <div className="mt-3 flex flex-wrap items-start gap-3">
-                                <DocumentUploadQr
-                                  value={documentUploadLinks[job.documentRequestId]!.url}
-                                  label={`QR code for document upload link ${job.id}`}
-                                />
-                                <div className="min-w-0 flex-1 space-y-1">
-                                  <input
-                                    readOnly
-                                    aria-label={`Document upload link for ${job.id}`}
-                                    value={documentUploadLinks[job.documentRequestId]!.url}
-                                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-800"
-                                    onFocus={(event) => event.currentTarget.select()}
-                                  />
-                                  <p>
-                                    Expires{" "}
-                                    {new Date(
-                                      documentUploadLinks[job.documentRequestId]!.expiresAt,
-                                    ).toLocaleString()}
-                                  </p>
-                                  <p>
-                                    Scan the QR code or share the link. The customer must sign in to
-                                    the portal to upload the requested document(s).
-                                  </p>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        ) : null}
-
-                        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
-                          <TextField
-                            label={`Action reason for ${job.id}`}
-                            value={reasonDraft}
-                            onChange={(event) =>
-                              setAutomationActionReason((current) => ({
-                                ...current,
-                                [job.id]: event.target.value,
-                              }))
-                            }
-                            hint="Required to pause; optional for cancel."
-                            disabled={automationBusyId !== null}
-                          />
-                          <div className="flex flex-wrap gap-2">
-                            {canApprove ? (
-                              <Button
-                                type="button"
-                                variant="portal"
-                                loading={automationBusyId === job.id}
-                                disabled={automationBusyId !== null}
-                                onClick={() => void handleAutomationAction(job, "approve")}
-                              >
-                                Approve &amp; Submit
-                              </Button>
-                            ) : null}
-                            {canAdvance ? (
-                              <Button
-                                type="button"
-                                variant="portal"
-                                loading={automationBusyId === job.id}
-                                disabled={automationBusyId !== null}
-                                onClick={() => void handleAutomationAction(job, "advance")}
-                              >
-                                Advance job
-                              </Button>
-                            ) : null}
-                            {canPause ? (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                loading={automationBusyId === job.id}
-                                disabled={automationBusyId !== null}
-                                onClick={() => void handleAutomationAction(job, "pause")}
-                              >
-                                Pause job
-                              </Button>
-                            ) : null}
-                            {canResume ? (
-                              <Button
-                                type="button"
-                                variant="portal"
-                                loading={automationBusyId === job.id}
-                                disabled={automationBusyId !== null}
-                                onClick={() => void handleAutomationAction(job, "resume")}
-                              >
-                                Resume job
-                              </Button>
-                            ) : null}
-                            {canRetry ? (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                loading={automationBusyId === job.id}
-                                disabled={automationBusyId !== null}
-                                onClick={() => void handleAutomationAction(job, "retry")}
-                              >
-                                Retry job
-                              </Button>
-                            ) : null}
-                            {canCancel ? (
-                              <Button
-                                type="button"
-                                variant="danger"
-                                loading={automationBusyId === job.id}
-                                disabled={automationBusyId !== null}
-                                onClick={() => void handleAutomationAction(job, "cancel")}
-                              >
-                                Cancel job
-                              </Button>
-                            ) : null}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </>
-          )
-        ) : null}
-
         {effectivePage === "integrations" ? (
           workspace.role !== "owner" && workspace.role !== "admin" ? (
             <Alert variant="error" title="Owner/Admin required">
@@ -3103,7 +2425,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                       <PortalCard
                         key={entry.id}
                         title={entry.displayName}
-                        description={`${entry.canonicalDomain} · ${entry.canonicalUrl}`}
+                        description={`${entry.canonicalDomain} Â· ${entry.canonicalUrl}`}
                       >
                         <div
                           className="flex flex-wrap gap-2"
@@ -3152,8 +2474,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
                             </dt>
                             <dd className="mt-1 text-slate-800">
                               {currentRevision === undefined
-                                ? "—"
-                                : `v${currentRevision.version} · ${currentRevision.status}`}
+                                ? "â€”"
+                                : `v${currentRevision.version} Â· ${currentRevision.status}`}
                             </dd>
                           </div>
                           <div>
@@ -3167,7 +2489,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                               Auth method
                             </dt>
                             <dd className="mt-1 text-slate-800">
-                              {currentRevision?.spec.authMethod ?? "—"}
+                              {currentRevision?.spec.authMethod ?? "â€”"}
                             </dd>
                           </div>
                         </dl>
@@ -3194,10 +2516,10 @@ export function StaffApp({ pathname }: { pathname: string }) {
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-semibold text-slate-900">
-                                      v{revision.version} · {revision.status}
+                                      v{revision.version} Â· {revision.status}
                                     </span>
                                     <span className="font-mono text-[11px] text-slate-500">
-                                      {revision.specHash.slice(0, 12)}…
+                                      {revision.specHash.slice(0, 12)}â€¦
                                     </span>
                                   </div>
                                   {previous === undefined ? (
@@ -3216,7 +2538,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                                           <span className="font-mono font-semibold text-slate-800">
                                             {change.path}
                                           </span>
-                                          : {truncateDiffValue(change.before)} →{" "}
+                                          : {truncateDiffValue(change.before)} â†’{" "}
                                           {truncateDiffValue(change.after)}
                                         </li>
                                       ))}
@@ -3410,7 +2732,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                   <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Slug
                   </dt>
-                  <dd className="mt-1 text-slate-900">{workspace.organization.slug ?? "—"}</dd>
+                  <dd className="mt-1 text-slate-900">{workspace.organization.slug ?? "â€”"}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -3446,7 +2768,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     label="Slug"
                     value={orgSlug}
                     onChange={(event) => setOrgSlug(event.target.value)}
-                    hint="Lowercase letters, numbers, and hyphens (2–63 characters)."
+                    hint="Lowercase letters, numbers, and hyphens (2â€“63 characters)."
                     disabled={orgBusy}
                   />
                 </div>
@@ -3479,7 +2801,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     type="number"
                     value={securityMaxExpiryDays}
                     onChange={(event) => setSecurityMaxExpiryDays(event.target.value)}
-                    hint="1–30 days; new invitations cannot exceed this limit."
+                    hint="1â€“30 days; new invitations cannot exceed this limit."
                     disabled={securityBusy}
                     required
                   />
@@ -3488,7 +2810,7 @@ export function StaffApp({ pathname }: { pathname: string }) {
                     type="number"
                     value={securityRetentionDays}
                     onChange={(event) => setSecurityRetentionDays(event.target.value)}
-                    hint="30–3650 days."
+                    hint="30â€“3650 days."
                     disabled={securityBusy}
                     required
                   />
@@ -3532,8 +2854,8 @@ export function StaffApp({ pathname }: { pathname: string }) {
                           </span>
                         </div>
                         <p className="mt-1 text-slate-600">
-                          {actor?.displayName ?? event.actorType} · {event.targetType}
-                          {event.targetId ? ` ${event.targetId.slice(0, 8)}…` : ""}
+                          {actor?.displayName ?? event.actorType} Â· {event.targetType}
+                          {event.targetId ? ` ${event.targetId.slice(0, 8)}â€¦` : ""}
                         </p>
                       </li>
                     );
@@ -3542,19 +2864,6 @@ export function StaffApp({ pathname }: { pathname: string }) {
               )}
             </PortalCard>
           </>
-        ) : null}
-
-        {effectivePage === "website-registry" ? (
-          <WebsiteRegistryPanel
-            role={workspace.role}
-            organizationId={workspace.organization.id}
-            members={workspace.members.map((member) => ({
-              id: member.id,
-              displayName: member.displayName,
-              role: member.role,
-              status: member.status,
-            }))}
-          />
         ) : null}
 
         {effectivePage === "qrprint" ? (

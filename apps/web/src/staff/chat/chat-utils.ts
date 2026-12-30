@@ -45,7 +45,7 @@ export type ChatStarter = {
 export const STARTERS: readonly ChatStarter[] = [
   { key: "email", label: "Connect by email", value: "connect customer " },
   { key: "phone", label: "Connect by phone", value: "connect customer 01" },
-  { key: "apply", label: "Apply for a role", value: "apply for " },
+  { key: "apply", label: "Apply at a site", value: "apply at " },
   { key: "status", label: "Check status", value: "status" },
   { key: "settings", label: "Settings", value: "settings" },
   { key: "site", label: "Verify site", value: "site check " },
@@ -88,9 +88,9 @@ export const WELCOME_CARDS: readonly WelcomeCard[] = [
   },
   {
     key: "apply",
-    title: "Apply for a role",
-    hint: "Paste the application URL to start",
-    value: "apply for ",
+    title: "Apply at a site",
+    hint: "Paste the application link to start",
+    value: "apply at ",
     icon: "edit",
   },
   {
