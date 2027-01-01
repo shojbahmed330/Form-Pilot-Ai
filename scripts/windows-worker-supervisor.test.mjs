@@ -87,10 +87,13 @@ test("buildWorkerEnv fails clearly when the worker API token is missing or too s
 });
 
 test("buildWorkerEnv accepts WORKER_API_TOKEN_FILE and rejects non-local HTTP API URLs", () => {
+  // Use an absolute path in the current OS format so the test behaves the same
+  // on Windows PCs and the Linux CI runner (buildWorkerEnv path.resolve()s it).
+  const tokenFile = path.resolve(path.parse(process.cwd()).root, "secrets", "worker-token.txt");
   const result = supervisor.buildWorkerEnv(
     {
       WORKER_ID: "shop-pc-1",
-      WORKER_API_TOKEN_FILE: "C:\\secrets\\worker-token.txt",
+      WORKER_API_TOKEN_FILE: tokenFile,
       WORKER_API_BASE_URL: "http://127.0.0.1:8081",
       WORKER_POOL: "ai",
     },
@@ -99,7 +102,7 @@ test("buildWorkerEnv accepts WORKER_API_TOKEN_FILE and rejects non-local HTTP AP
   assert.equal(result.env.WORKER_POOL, "browser");
   assert.equal(result.poolChanged, true);
   assert.equal(result.tokenToWrite, undefined);
-  assert.equal(result.env.WORKER_API_TOKEN_FILE, "C:\\secrets\\worker-token.txt");
+  assert.equal(result.env.WORKER_API_TOKEN_FILE, tokenFile);
   assert.equal(result.env.WORKER_API_BASE_URL, "http://127.0.0.1:8081");
   assert.throws(
     () =>
