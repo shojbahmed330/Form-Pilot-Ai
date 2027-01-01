@@ -40,7 +40,7 @@ const connectedOverview: QrPrintOverview = {
   connected: true,
   connection: {
     qrprintShopId: "qrp_shop_1",
-    customerUrl: "https://qr.print.example/shop/qrp_shop_1",
+    customerUrl: "https://print.livocal.tech/s/shop-a4943803/",
     connectedAt: "2026-12-29T09:00:00.000Z",
     webhookConfigured: true,
   },
@@ -139,7 +139,7 @@ describe("QrPrintPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "কাস্টমার পেজ খুলুন" })).toHaveAttribute(
       "href",
-      "https://qr.print.example/shop/qrp_shop_1",
+      "https://print.livocal.tech/s/shop-a4943803/",
     );
 
     // Dismissing hides the pairing token permanently.
@@ -195,7 +195,7 @@ describe("QrPrintPanel", () => {
   it("creates a one-time customer print link with the selected expiry", async () => {
     getQrPrintOverview.mockResolvedValue(connectedOverview);
     createQrPrintLink.mockResolvedValue({
-      printUrl: "https://qr.print.example/print/pl_1",
+      printUrl: "https://print.livocal.tech/s/shop-a4943803/?pl=pl_1",
       expiresAt: "2026-12-29T11:30:00.000Z",
     });
 
@@ -206,10 +206,12 @@ describe("QrPrintPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "একবারের প্রিন্ট লিংক তৈরি করুন" }));
 
     await waitFor(() => expect(createQrPrintLink).toHaveBeenCalledWith("shop-1", 60));
-    expect(await screen.findByText("https://qr.print.example/print/pl_1")).toBeInTheDocument();
+    expect(
+      await screen.findByText("https://print.livocal.tech/s/shop-a4943803/?pl=pl_1"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "লিংক খুলুন" })).toHaveAttribute(
       "href",
-      "https://qr.print.example/print/pl_1",
+      "https://print.livocal.tech/s/shop-a4943803/?pl=pl_1",
     );
     expect(screen.getByText(/একবারই ব্যবহার করা যাবে/)).toBeInTheDocument();
   });

@@ -142,6 +142,33 @@ process.on("SIGTERM", () => {
 try {
   await app.listen({ host: env.host, port: env.port });
 
+  // Startup auto-migration: rewrite any previously saved old QR Print
+  // customer URLs (e.g. the legacy qr-print-cloud.onrender.com host) to the
+  // configured public domain so the shopkeeper does not have to change anything.
+  if (qrPrint !== undefined) {
+    void qrPrint
+      .migrateLegacyCustomerUrls()
+      .then((result) => {
+        if (result.migrated > 0 || result.failed > 0) {
+          app.log.info(
+            {
+              event: "qrprint.customer_url.migrated",
+              checked: result.checked,
+              migrated: result.migrated,
+              failed: result.failed,
+            },
+            "QR Print customer URL migration finished",
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        app.log.error(
+          { errorName: error instanceof Error ? error.name : "UnknownError" },
+          "QR Print customer URL migration failed",
+        );
+      });
+  }
+
   // PostgreSQL remains authoritative: periodically resume automation jobs whose
   // document request became ready after a clean vault scan.
   if (orchestrator !== undefined) {

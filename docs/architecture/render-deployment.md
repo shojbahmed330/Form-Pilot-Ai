@@ -40,7 +40,8 @@ Environment variables (Render → Environment):
 | `AI_PROVIDER_PROMPT_VERSION` | `2026-12-20` (or the value used locally) |
 | `APP_PUBLIC_URL` | `https://<static-site>.onrender.com` (fill in after step 2) |
 | `DOCUMENT_REQUEST_QR_BASE_URL` | `https://<static-site>.onrender.com` |
-| `QRPRINT_BASE_URL` | `https://qr-print-cloud.onrender.com` |
+| `QRPRINT_PUBLIC_BASE_URL` | `https://print.livocal.tech` (customer-facing QR/poster/customer page/share link base) |
+| `QRPRINT_BASE_URL` | `https://print.livocal.tech` (server-to-server API base; old Render host only for internal compatibility) |
 | `QRPRINT_ADMIN_TOKEN` | QR Print admin token (owner-provided) |
 | `QRPRINT_STORAGE_KEY` | QR Print storage key (same as local) |
 | `QRPRINT_WEBHOOK_BASE_URL` | `https://<formpilot-api>.onrender.com` (this API service's own URL) |
@@ -101,7 +102,9 @@ Deploy, then keep the static site URL (`https://<formpilot-web>.onrender.com`).
    - `APP_PUBLIC_URL=https://<formpilot-web>.onrender.com` (exact origin; production CORS allows only this origin)
    - `DOCUMENT_REQUEST_QR_BASE_URL=https://<formpilot-web>.onrender.com`
    - `QRPRINT_WEBHOOK_BASE_URL=https://<formpilot-api>.onrender.com`
-   Save → Render redeploys the API.
+   - `QRPRINT_PUBLIC_BASE_URL=https://print.livocal.tech` (customer QR/poster/share links; default is already this)
+   - `QRPRINT_BASE_URL=https://print.livocal.tech` (server-to-server API base; default is already this)
+   Save → Render redeploys the API. On startup the API auto-migrates any old saved `qrprint_shop_links.customer_url` values to the public base.
 2. **Static site → Environment:** confirm `VITE_API_BASE_URL=https://<formpilot-api>.onrender.com`, then **Manual Deploy → Deploy latest commit** (static site env changes apply only on a new build).
 3. **Supabase → Authentication → URL Configuration:**
    - Site URL: `https://<formpilot-web>.onrender.com`

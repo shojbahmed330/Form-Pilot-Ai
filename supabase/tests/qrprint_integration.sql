@@ -44,7 +44,7 @@ values
     'f3000000-0000-4000-8000-000000000010',
     'f3000000-0000-4000-8000-000000000001',
     'qrp_shop_1',
-    'https://qr-print-cloud.onrender.com/shop/qrp_shop_1',
+    'https://print.livocal.tech/shop/qrp_shop_1',
     'v1:aaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:cccccccccccccccc',
     null
   );
@@ -60,7 +60,7 @@ begin
         'f3000000-0000-4000-8000-000000000011',
         'f3000000-0000-4000-8000-000000000001',
         'qrp_shop_1',
-        'https://qr-print-cloud.onrender.com/shop/qrp_shop_1',
+        'https://print.livocal.tech/shop/qrp_shop_1',
         'v1:aaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:cccccccccccccccc'
       );
     raise exception 'duplicate qrprint_shop_id should have been rejected';

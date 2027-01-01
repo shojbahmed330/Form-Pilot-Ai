@@ -5,9 +5,12 @@ import { SupabaseRestClient, type SupabaseServerConfig } from "../documents/supa
 import { ApiError } from "../http/errors.js";
 import {
   DEFAULT_QRPRINT_BASE_URL,
+  DEFAULT_QRPRINT_PUBLIC_BASE_URL,
   normalizeQrPrintBaseUrl,
+  normalizeQrPrintPublicBaseUrl,
   QrPrintApiError,
   QrPrintClient,
+  rebaseQrPrintPublicUrl,
 } from "./client.js";
 import { decryptQrPrintSecret, encryptQrPrintSecret } from "./crypto.js";
 import {
@@ -106,9 +109,17 @@ export type QrPrintSettingsUpdateResult = {
   warnings: string[];
 };
 
+export type QrPrintCustomerUrlMigrationResult = {
+  checked: number;
+  migrated: number;
+  failed: number;
+};
+
 export type QrPrintServiceOptions = {
   supabase: SupabaseServerConfig;
   baseUrl?: string;
+  /** Customer-facing base for QR/poster/customer page/share links (default https://print.livocal.tech). */
+  publicBaseUrl?: string;
   adminToken?: string;
   storageKey?: string;
   fetchImpl?: typeof fetch;
@@ -298,6 +309,7 @@ function normalizeStoredStatus(value: string): QrPrintOrderStatus {
 export class QrPrintService {
   private readonly supabase: SupabaseRestClient;
   private readonly qrPrint: QrPrintClient;
+  private readonly publicBaseUrl: string;
   private readonly adminConfigured: boolean;
   private readonly storageKey: string | undefined;
   private readonly webhookBaseUrl: string | undefined;
@@ -317,6 +329,9 @@ export class QrPrintService {
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     });
+    this.publicBaseUrl = normalizeQrPrintPublicBaseUrl(
+      options.publicBaseUrl ?? DEFAULT_QRPRINT_PUBLIC_BASE_URL,
+    );
 
     const rawStorageKey = (options.storageKey ?? options.adminToken)?.trim() ?? "";
     if (rawStorageKey.length > 0 && rawStorageKey.length < 16) {
@@ -357,7 +372,7 @@ export class QrPrintService {
 
     const connection: QrPrintConnectionView = {
       qrprintShopId: link.qrprint_shop_id,
-      customerUrl: link.customer_url,
+      customerUrl: this.toPublicCustomerUrl(link.customer_url),
       connectedAt: link.created_at,
       webhookConfigured: link.webhook_secret_encrypted !== null,
     };
@@ -470,11 +485,12 @@ export class QrPrintService {
 
     const nowIso = this.now().toISOString();
     const storageKey = this.requireStorageKey();
+    const customerUrl = this.toPublicCustomerUrl(created.customerUrl);
     const row: QrPrintLinkRow = {
       shop_id: shop.id,
       organization_id: staff.tenantId,
       qrprint_shop_id: created.shopId,
-      customer_url: created.customerUrl,
+      customer_url: customerUrl,
       api_key_encrypted: encryptQrPrintSecret(created.apiKey, storageKey),
       webhook_secret_encrypted: null,
       connected_by_member_id: staff.memberId ?? null,
@@ -506,7 +522,7 @@ export class QrPrintService {
       shop: { id: shop.id, name: shop.name },
       connection: {
         qrprintShopId: created.shopId,
-        customerUrl: created.customerUrl,
+        customerUrl,
         connectedAt: nowIso,
         webhookConfigured,
       },
@@ -602,10 +618,60 @@ export class QrPrintService {
     const link = await this.requireLink(shop.id);
     const apiKey = this.decrypt(link.api_key_encrypted);
     try {
-      return await this.qrPrint.createPrintLink(apiKey, link.qrprint_shop_id, input.ttlMinutes);
+      const created = await this.qrPrint.createPrintLink(
+        apiKey,
+        link.qrprint_shop_id,
+        input.ttlMinutes,
+      );
+      return { ...created, printUrl: this.toPublicCustomerUrl(created.printUrl) };
     } catch (error) {
       throw this.mapQrPrintError(error);
     }
+  }
+
+  /**
+   * Rewrites previously saved QR Print customer URLs (for example old
+   * qr-print-cloud.onrender.com/s/shop-xxxx/ rows) to the configured public
+   * base. Called once at API startup so shop owners do not have to reconnect or
+   * edit anything manually. Safe and idempotent; already-canonical rows are
+   * left untouched.
+   */
+  async migrateLegacyCustomerUrls(): Promise<QrPrintCustomerUrlMigrationResult> {
+    type LinkUrlRow = { shop_id?: unknown; customer_url?: unknown };
+    let rows: LinkUrlRow[] | null;
+    try {
+      rows = await this.supabaseJson<LinkUrlRow[]>(
+        "GET",
+        "/rest/v1/qrprint_shop_links?select=shop_id,customer_url&limit=5000",
+      );
+    } catch {
+      return { checked: 0, migrated: 0, failed: 1 };
+    }
+    let checked = 0;
+    let migrated = 0;
+    let failed = 0;
+    for (const row of rows ?? []) {
+      if (typeof row.shop_id !== "string" || typeof row.customer_url !== "string") continue;
+      checked += 1;
+      let next: string;
+      try {
+        next = this.toPublicCustomerUrl(row.customer_url);
+      } catch {
+        failed += 1;
+        continue;
+      }
+      if (next === row.customer_url) continue;
+      try {
+        await this.patchLink(row.shop_id, {
+          customer_url: next,
+          updated_at: this.now().toISOString(),
+        });
+        migrated += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { checked, migrated, failed };
   }
 
   // ---------------------------------------------------------------------------
@@ -912,6 +978,10 @@ export class QrPrintService {
     return shop;
   }
 
+  private toPublicCustomerUrl(value: string): string {
+    return rebaseQrPrintPublicUrl(value, this.publicBaseUrl);
+  }
+
   private async loadLink(shopId: string): Promise<QrPrintLinkRow | null> {
     const rows = await this.supabaseJson<QrPrintLinkRow[]>(
       "GET",
@@ -1015,6 +1085,9 @@ export function loadQrPrintService(
   const baseUrl = normalizeQrPrintBaseUrl(
     readOptionalTrimmed(env.QRPRINT_BASE_URL) ?? DEFAULT_QRPRINT_BASE_URL,
   );
+  const publicBaseUrl = normalizeQrPrintPublicBaseUrl(
+    readOptionalTrimmed(env.QRPRINT_PUBLIC_BASE_URL) ?? DEFAULT_QRPRINT_PUBLIC_BASE_URL,
+  );
   const webhookBaseRaw = readOptionalTrimmed(env.QRPRINT_WEBHOOK_BASE_URL);
   const webhookBaseUrl =
     webhookBaseRaw === undefined ? undefined : normalizeWebhookBaseUrl(webhookBaseRaw);
@@ -1022,6 +1095,7 @@ export function loadQrPrintService(
   return new QrPrintService({
     supabase: { url, serviceRoleKey },
     baseUrl,
+    publicBaseUrl,
     ...(adminToken === undefined ? {} : { adminToken }),
     ...(storageKey === undefined ? {} : { storageKey }),
     ...(webhookBaseUrl === undefined ? {} : { webhookBaseUrl }),

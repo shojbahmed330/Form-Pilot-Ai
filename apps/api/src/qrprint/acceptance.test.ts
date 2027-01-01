@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import type { SessionResolver } from "../auth/session.js";
 import type { StaffPrincipal } from "../auth/principal.js";
-import { QrPrintApiError, QrPrintClient } from "./client.js";
+import {
+  DEFAULT_QRPRINT_BASE_URL,
+  DEFAULT_QRPRINT_PUBLIC_BASE_URL,
+  QrPrintApiError,
+  QrPrintClient,
+} from "./client.js";
 import { QrPrintService, loadQrPrintService } from "./service.js";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -11,6 +16,8 @@ const ORG2_ID = "22222222-2222-4222-8222-222222222222";
 const SHOP_ID = "33333333-3333-4333-8333-333333333333";
 const MEMBER_ID = "44444444-4444-4444-8444-444444444444";
 const QRPRINT_ORIGIN = "https://qrprint.test";
+const PUBLIC_ORIGIN = "https://print.livocal.tech";
+const LEGACY_ORIGIN = "https://qr-print-cloud.onrender.com";
 const SUPABASE_ORIGIN = "https://supabase.test";
 const ADMIN_TOKEN = "test-admin-token-0123456789";
 const STORAGE_KEY = "test-storage-key-0123456789abcdef";
@@ -56,6 +63,8 @@ class FakeWorld {
   readonly printLinks = new Map<string, { qrprintShopId: string; used: boolean }>();
   readonly requestCounts = { summary: 0, orders: 0, settingsGet: 0, settingsPut: 0 };
   failQrPrint = false;
+  /** Simulates QR Print returning links with the legacy Render hostname. */
+  useLegacyHost = false;
   private shopCounter = 0;
   private keyCounter = 0;
   private tokenCounter = 0;
@@ -72,7 +81,9 @@ class FakeWorld {
     const headers = new Headers(init?.headers as HeadersInit | undefined);
     const bodyText = typeof init?.body === "string" ? init.body : "";
     if (url.origin === SUPABASE_ORIGIN) return this.handleSupabase(url, method, headers, bodyText);
-    if (url.origin === QRPRINT_ORIGIN) return this.handleQrPrint(url, method, headers, bodyText);
+    if (url.origin === QRPRINT_ORIGIN || url.origin === PUBLIC_ORIGIN) {
+      return this.handleQrPrint(url, method, headers, bodyText);
+    }
     return new Response("not found", { status: 404 });
   };
 
@@ -114,7 +125,7 @@ class FakeWorld {
         shopName: body.shop_name,
         pairingToken: `pair_${this.shopCounter}_${"x".repeat(12)}`,
         apiKey: `qrp_live_${this.shopCounter}_${"k".repeat(16)}`,
-        customerUrl: `${QRPRINT_ORIGIN}/shop/${shopId}`,
+        customerUrl: `${this.useLegacyHost ? LEGACY_ORIGIN : QRPRINT_ORIGIN}/shop/${shopId}`,
         webhookSecret: null,
         settings: {
           prices_taka: { "4": 20, "8": 40, "12": 55, "16": 70, "20": 85, "24": 100 },
@@ -241,7 +252,7 @@ class FakeWorld {
       const token = `pl_${this.tokenCounter}_${"t".repeat(10)}`;
       this.printLinks.set(token, { qrprintShopId: shop.shopId, used: false });
       return jsonResponse({
-        print_url: `${QRPRINT_ORIGIN}/print/${token}`,
+        print_url: `${this.useLegacyHost ? LEGACY_ORIGIN : QRPRINT_ORIGIN}/print/${token}`,
         expires_at: new Date(Date.now() + body.ttl_minutes * 60_000).toISOString(),
       });
     }
@@ -408,7 +419,7 @@ describe("QR Print integration acceptance", () => {
     expect(connect.statusCode).toBe(201);
     const body = connect.json();
     expect(body.pairingToken).toMatch(/^pair_/);
-    expect(body.connection.customerUrl).toBe(`${QRPRINT_ORIGIN}/shop/qrp_shop_1`);
+    expect(body.connection.customerUrl).toBe(`${PUBLIC_ORIGIN}/shop/qrp_shop_1`);
     expect(body.connection.webhookConfigured).toBe(true);
 
     // QR Print was called with the webhook URL derived from the public HTTPS API origin.
@@ -419,6 +430,7 @@ describe("QR Print integration acceptance", () => {
     // Pairing token is shown once and never stored; API key + webhook secret are encrypted at rest.
     const linkRow = world.links.get(SHOP_ID);
     expect(linkRow).toBeDefined();
+    expect(linkRow?.customer_url).toBe(`${PUBLIC_ORIGIN}/shop/qrp_shop_1`);
     const storedLinkText = JSON.stringify(linkRow);
     expect(storedLinkText).not.toContain(qrShop?.apiKey ?? "__missing__");
     expect(storedLinkText).not.toContain(qrShop?.webhookSecret ?? "__missing__");
@@ -443,7 +455,7 @@ describe("QR Print integration acceptance", () => {
     expect(overview.body).not.toContain(body.pairingToken);
     const overviewBody = overview.json();
     expect(overviewBody.connected).toBe(true);
-    expect(overviewBody.connection.customerUrl).toBe(`${QRPRINT_ORIGIN}/shop/qrp_shop_1`);
+    expect(overviewBody.connection.customerUrl).toBe(`${PUBLIC_ORIGIN}/shop/qrp_shop_1`);
     expect(overviewBody.connection.webhookConfigured).toBe(true);
     expect(overviewBody.summary).toMatchObject({ orders: 0, incomeTaka: 0 });
     expect(overviewBody.orders).toEqual([]);
@@ -540,7 +552,7 @@ describe("QR Print integration acceptance", () => {
     });
     expect(created.statusCode).toBe(200);
     const { printUrl, expiresAt } = created.json();
-    expect(printUrl).toMatch(/^https:\/\/qrprint\.test\/print\//);
+    expect(printUrl).toMatch(/^https:\/\/print\.livocal\.tech\/print\//);
     expect(Number.isFinite(Date.parse(expiresAt))).toBe(true);
 
     const first = await world.fetchImpl(printUrl);
@@ -839,6 +851,88 @@ describe("QR Print integration acceptance", () => {
     expect(replace.json().connection.qrprintShopId).toBe("qrp_shop_2");
     expect(world.links.get(SHOP_ID)?.qrprint_shop_id).toBe("qrp_shop_2");
   });
+
+  it("rewrites legacy Render links to the new public domain and auto-migrates saved old customer URLs", async () => {
+    world.useLegacyHost = true;
+    const connect = await connectShop();
+    expect(connect.statusCode).toBe(201);
+    expect(connect.json().connection.customerUrl).toBe(`${PUBLIC_ORIGIN}/shop/qrp_shop_1`);
+    expect(world.shops.get("qrp_shop_1")?.customerUrl).toBe(`${LEGACY_ORIGIN}/shop/qrp_shop_1`);
+    expect(world.links.get(SHOP_ID)?.customer_url).toBe(`${PUBLIC_ORIGIN}/shop/qrp_shop_1`);
+
+    const createdLink = await app.inject({
+      method: "POST",
+      url: `/v1/staff/qrprint/shops/${SHOP_ID}/print-link`,
+      headers: authHeaders("owner-token"),
+      payload: { ttlMinutes: 30 },
+    });
+    expect(createdLink.statusCode).toBe(200);
+    expect(createdLink.json().printUrl).toMatch(/^https:\/\/print\.livocal\.tech\/print\//);
+
+    // Simulate an old row saved before the domain change (live DB shape).
+    const oldSaved = `${LEGACY_ORIGIN}/s/shop-a4943803/`;
+    world.links.get(SHOP_ID)!.customer_url = oldSaved;
+
+    // Read path already returns the canonical link even before the DB rewrite.
+    const before = await app.inject({
+      method: "GET",
+      url: `/v1/staff/qrprint/shops/${SHOP_ID}/overview`,
+      headers: authHeaders("owner-token"),
+    });
+    expect(before.statusCode).toBe(200);
+    expect(before.json().connection.customerUrl).toBe(`${PUBLIC_ORIGIN}/s/shop-a4943803/`);
+    expect(before.body).not.toContain(LEGACY_ORIGIN);
+
+    // Startup migration persists the rewritten URL and is idempotent.
+    await expect(service.migrateLegacyCustomerUrls()).resolves.toEqual({
+      checked: 1,
+      migrated: 1,
+      failed: 0,
+    });
+    expect(world.links.get(SHOP_ID)?.customer_url).toBe(`${PUBLIC_ORIGIN}/s/shop-a4943803/`);
+    await expect(service.migrateLegacyCustomerUrls()).resolves.toEqual({
+      checked: 1,
+      migrated: 0,
+      failed: 0,
+    });
+  });
+
+  it("uses a configured QRPRINT_PUBLIC_BASE_URL override for customer and print links", async () => {
+    const customWorld = new FakeWorld();
+    const customService = new QrPrintService({
+      supabase: {
+        url: SUPABASE_ORIGIN,
+        serviceRoleKey: customWorld.serviceRoleKey,
+        fetchImpl: customWorld.fetchImpl,
+      },
+      baseUrl: QRPRINT_ORIGIN,
+      publicBaseUrl: "https://qr.example",
+      adminToken: customWorld.adminToken,
+      storageKey: STORAGE_KEY,
+      fetchImpl: customWorld.fetchImpl,
+    });
+    const customApp = buildApp({ logger: false, sessionResolver, qrPrint: customService });
+    try {
+      const connect = await customApp.inject({
+        method: "POST",
+        url: `/v1/staff/qrprint/shops/${SHOP_ID}/connect`,
+        headers: authHeaders("owner-token"),
+        payload: { shopName: "Test Print Shop" },
+      });
+      expect(connect.statusCode).toBe(201);
+      expect(connect.json().connection.customerUrl).toBe("https://qr.example/shop/qrp_shop_1");
+      const print = await customApp.inject({
+        method: "POST",
+        url: `/v1/staff/qrprint/shops/${SHOP_ID}/print-link`,
+        headers: authHeaders("owner-token"),
+        payload: { ttlMinutes: 30 },
+      });
+      expect(print.statusCode).toBe(200);
+      expect(print.json().printUrl).toMatch(/^https:\/\/qr\.example\/print\//);
+    } finally {
+      await customApp.close();
+    }
+  });
 });
 
 describe("QR Print client and env loading", () => {
@@ -857,16 +951,27 @@ describe("QR Print client and env loading", () => {
     }
   });
 
-  it("loads the service from env and validates base/webhook URLs", () => {
+  it("loads the service from env and validates base/webhook/public URLs", () => {
     const baseEnv = {
       SUPABASE_URL: SUPABASE_ORIGIN,
       SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
     };
+    expect(DEFAULT_QRPRINT_BASE_URL).toBe("https://print.livocal.tech");
+    expect(DEFAULT_QRPRINT_PUBLIC_BASE_URL).toBe("https://print.livocal.tech");
     expect(loadQrPrintService({})).toBeUndefined();
     expect(loadQrPrintService(baseEnv)).toBeInstanceOf(QrPrintService);
     expect(() =>
       loadQrPrintService({ ...baseEnv, QRPRINT_BASE_URL: "http://qrprint.example.com" }),
     ).toThrow(/HTTPS/);
+    expect(() =>
+      loadQrPrintService({ ...baseEnv, QRPRINT_PUBLIC_BASE_URL: "http://qrprint.example.com" }),
+    ).toThrow(/HTTPS/);
+    expect(() =>
+      loadQrPrintService({
+        ...baseEnv,
+        QRPRINT_PUBLIC_BASE_URL: "https://print.livocal.tech/some-path",
+      }),
+    ).toThrow(/origin/);
     expect(() =>
       loadQrPrintService({ ...baseEnv, QRPRINT_WEBHOOK_BASE_URL: "https://api.example.com/path" }),
     ).toThrow(/origin/);

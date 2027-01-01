@@ -13,7 +13,16 @@ import {
   type QrPrintSummaryData,
 } from "./types.js";
 
-export const DEFAULT_QRPRINT_BASE_URL = "https://qr-print-cloud.onrender.com";
+// Central customer-facing QR Print domain (QR codes, posters, customer pages,
+// share/print links). Override with QRPRINT_PUBLIC_BASE_URL when the domain changes.
+export const DEFAULT_QRPRINT_PUBLIC_BASE_URL = "https://print.livocal.tech";
+
+// Server-to-server QR Print API base. Defaults to the canonical domain too.
+// If the internal API is still reachable only through the old Render host
+// (qr-print-cloud.onrender.com), the owner may set QRPRINT_BASE_URL to that
+// host explicitly for internal calls; it is intentionally not hardcoded here
+// because customer-facing links always use QRPRINT_PUBLIC_BASE_URL.
+export const DEFAULT_QRPRINT_BASE_URL = DEFAULT_QRPRINT_PUBLIC_BASE_URL;
 
 export type QrPrintApiErrorKind =
   | "not_configured"
@@ -68,6 +77,35 @@ export function normalizeQrPrintBaseUrl(value: string): string {
     throw new Error("QR Print base URL must not contain credentials, query, or fragment.");
   }
   return url.toString().replace(/\/+$/, "");
+}
+
+export function normalizeQrPrintPublicBaseUrl(value: string): string {
+  const normalized = normalizeQrPrintBaseUrl(value);
+  const url = new URL(normalized);
+  if (url.pathname !== "/" && url.pathname !== "") {
+    throw new Error("QR Print public base URL must be an origin without path.");
+  }
+  return url.origin;
+}
+
+/**
+ * Converts any customer-facing URL returned by QR Print (customer page, print
+ * share link, or an old value saved in the database) to the canonical public
+ * base while keeping path, query and hash (e.g. /s/shop-xxxx/?pl=token).
+ * This guarantees the old host can never leak into a QR code or link.
+ */
+export function rebaseQrPrintPublicUrl(value: string, publicBaseUrl: string): string {
+  const base = normalizeQrPrintPublicBaseUrl(publicBaseUrl);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new QrPrintApiError("invalid_response", "QR Print returned an invalid customer URL.");
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalHostname(url.hostname))) {
+    throw new QrPrintApiError("invalid_response", "QR Print returned an invalid customer URL.");
+  }
+  return `${base}${url.pathname}${url.search}${url.hash}`;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
